@@ -155,6 +155,24 @@ test("host rejection mutes the same turn without connecting audio", async t => {
   assert.deepEqual(calls[0].headers, starts[0].headers);
 });
 
+test("Skydive already live or unavailable leaves the phone ready to retry", async t => {
+  const { mic, starts, tracks, connected } = setup(t, { autoStart: false });
+  for (const [status, message] of [[412, /already listening/], [424, /Open Skydive/]]) {
+    const starting = mic.start();
+    await new Promise(resolve => setImmediate(resolve));
+    starts.at(-1).reply(status);
+    await assert.rejects(starting, message);
+    assert.equal(tracks.at(-1).readyState, "ended");
+    assert.equal(connected(), false);
+  }
+  const retry = mic.start();
+  await new Promise(resolve => setImmediate(resolve));
+  starts.at(-1).reply();
+  await retry;
+  assert.ok(connected());
+  mic.stop();
+});
+
 test("start timeout aborts after eight seconds and ignores a late ack", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { mic, calls, starts, errors, tracks, connected } = setup(t, { autoStart: false });

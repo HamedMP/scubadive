@@ -29,7 +29,19 @@ export function welcome(fragment,pair,saved) {
   const status = el("status");
   const form=el("confirm");
   el("welcome").hidden=false;
-  el("modes").hidden=native;
+  const mobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
+  const setup = !native && !saved && !mobile && location.pathname === "/";
+  el("resources").hidden=native || !!saved;
+  el("modes").hidden=native || setup;
+  if (setup) {
+    el("receive").hidden=true;
+    el("setup").hidden=false;
+    return;
+  }
+  if (!native) {
+    el("intro").querySelector("h2").textContent="Browser audio";
+    el("intro").querySelector("p").textContent="Hear your phone through this browser. Use headphones to prevent echo.";
+  }
   let link, version=0, expiry, live=false, receiver;
   function release() {
     link?.close();
@@ -62,6 +74,7 @@ export function welcome(fragment,pair,saved) {
     clearTimeout(expiry);
     link?.close();
     receiver?.end?.();
+    el("resources").hidden = native || !!saved;
     el("desktop").setAttribute("aria-pressed",String(!phone));
     el("mobile").setAttribute("aria-pressed",String(phone));
     el("receive").hidden=phone;
@@ -73,7 +86,13 @@ export function welcome(fragment,pair,saved) {
     const manual=code || hex(crypto.getRandomValues(new Uint8Array(10)));
     const secret=saved?.key || await derive(manual);
     if(n!==version) return;
-    el("purpose").textContent=native?"Skydive · Mac microphone":"Browser audio · Use headphones to avoid echo";
+    el("purpose").textContent=native?"Skydive · Mac microphone":"For Skydive, use the Mac menu QR. ";
+    if(!native && !saved) {
+      const setupLink=document.createElement("a");
+      setupLink.href="/";
+      setupLink.textContent="Mac setup";
+      el("purpose").append(setupLink);
+    }
     if(saved) {
       paired();
       status.textContent="Waiting for your phone…";
@@ -92,7 +111,7 @@ export function welcome(fragment,pair,saved) {
         dispatchEvent(new Event("quiet"));
         document.body.classList.add("connected");
         clearTimeout(expiry);
-        el("invite").hidden=el("modes").hidden=true;
+        el("resources").hidden=el("invite").hidden=el("modes").hidden=true;
         el("heading").textContent="Confirm pairing";
         if(!native) status.textContent="Only approve your own phone. This browser will remember it.";
         if(native){form.hidden=false;el("digits").focus();}
@@ -157,5 +176,5 @@ export function welcome(fragment,pair,saved) {
     el("entry").value="";
     pair(await derive(text));
   };
-  choose(!saved && !native && (matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1)));
+  choose(!saved && !native && mobile);
 }

@@ -156,6 +156,8 @@ import CoreImage.CIFilterBuiltins
         } else if phase == .paired && line == "SCUBA screen-denied" {
             changingScreen = false
             screenError = "Couldn’t start sharing. Check Screen Recording in System Settings, then try again."
+        } else if line == "SCUBA launcher-busy" && phase == .paired {
+            message = "Skydive is already listening or connecting. Mute it here on your Mac, then tap the phone mic again."
         } else if line == "SCUBA launcher-unavailable" && phase == .paired {
             message = "Open Skydive and leave it muted. Tap the phone mic again. You’re still paired."
         } else if line == "SCUBA voice-ready" && phase == .paired {

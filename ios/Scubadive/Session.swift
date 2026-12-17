@@ -4,6 +4,10 @@ import UIKit
 
 @MainActor final class Session: ObservableObject {
     enum Phase { case idle, pairing, muted, starting, live, reconnecting }
+    enum SkydiveAction: String {
+        case open = "/skydive/open"
+        case stop = "/skydive/stop"
+    }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var code = ""
     @Published private(set) var partner = ""
@@ -13,8 +17,10 @@ import UIKit
     @Published private(set) var viewing = false
     @Published private(set) var frame: UIImage?
     @Published var backgroundVoice = false
+    @Published private(set) var skydiveAvailable = false
+    @Published private(set) var skydiveAction: SkydiveAction?
 
-    private struct Reply: Decodable { let key: String; let screen: Bool? }
+    private struct Reply: Decodable { let key: String; let screen: Bool?; let skydive: Bool? }
     private var link: Transport?
     private var generation = UUID()
     private var key = ""
@@ -27,6 +33,8 @@ import UIKit
     private var watchdog: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private var viewer: Task<Void, Never>?
+    private var muteRequest: Task<Bool, Never>?
+    private var command: Task<Void, Never>?
 
     var connected: Bool { phase == .muted || phase == .starting || phase == .live }
 
@@ -104,6 +112,7 @@ import UIKit
                 key = reply.key
                 code = ""
                 phase = .muted
+                skydiveAvailable = reply.skydive == true
                 updateScreen(saved.screen)
                 checkConnection()
             } catch {
@@ -120,13 +129,18 @@ import UIKit
 
     private var pingID: UUID?
     private func ping() async {
-        guard let link, !key.isEmpty, pingID == nil, foreground || phase == .live else { return }
+        // The Mac serializes app commands with pings and may take several
+        // seconds to quit. Resume heartbeats after the bounded command.
+        guard let link, !key.isEmpty, pingID == nil, skydiveAction == nil,
+              foreground || phase == .live else { return }
         let id = UUID()
         pingID = id
         defer { if pingID == id { pingID = nil } }
         let response = try? await link.request("/ping", headers: headers(), body: nil)
         guard pingID == id else { return }
         if response?.0 == 204 {
+            skydiveAvailable = link.skydiveAvailable
+            if !skydiveAvailable { cancelCommand() }
             if phase == .reconnecting {
                 phase = .muted
                 message = "Reconnected. Tap to unmute."
@@ -139,6 +153,8 @@ import UIKit
 
     private func lost() {
         guard connected || phase == .reconnecting else { return }
+        cancelCommand()
+        skydiveAvailable = false
         hideScreen()
         mute()
         phase = .reconnecting
@@ -148,17 +164,18 @@ import UIKit
     func setForeground(_ active: Bool) {
         foreground = active
         if !active {
+            cancelCommand()
             hideScreen()
             if phase == .starting || !backgroundVoice { mute() }
             return
         }
-        if phase == .muted { phase = .reconnecting }
+        if phase == .muted, skydiveAction == nil { phase = .reconnecting }
         Task { await ping() }
     }
 
     func toggle() {
         if phase == .live || phase == .starting { mute(); return }
-        guard foreground, phase == .muted, let link else { return }
+        guard foreground, phase == .muted, skydiveAction == nil, let link else { return }
         turn += 1
         let current = turn
         phase = .starting
@@ -175,6 +192,7 @@ import UIKit
                 guard current == turn, phase == .starting else { return }
                 guard status == 204 else {
                     switch status {
+                    case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
                     case 423: mute("Resume laptop audio first.")
                     case 424: mute("Open Skydive on your Mac and leave it muted. Then tap the mic again.")
                     default: mute("Check the microphone on your laptop.")
@@ -233,10 +251,55 @@ import UIKit
         message = notice
         let auth = headers(turn)
         let current = turn
-        Task {
+        let id = generation
+        muteRequest = Task {
             let result = try? await link.request("/mute", headers: auth, body: nil)
-            if result?.0 != 204, turn == current, phase == .muted {
-                message = "Phone muted. Check your laptop’s microphone."
+            if generation == id, turn == current {
+                muteRequest = nil
+                if result?.0 != 204, phase == .muted {
+                    message = "Phone muted. Check your laptop’s microphone."
+                }
+            }
+            return result?.0 == 204
+        }
+    }
+
+    private func cancelCommand() {
+        guard command != nil else { return }
+        command?.cancel()
+        command = nil
+        skydiveAction = nil
+        message = "Couldn’t confirm the request. Check Skydive on your Mac."
+    }
+
+    func runSkydive(_ action: SkydiveAction) {
+        guard foreground, connected, skydiveAvailable, skydiveAction == nil, let link else { return }
+        skydiveAction = action
+        mute()
+        message = action == .open ? "Opening Skydive…" : "Stopping Skydive…"
+        // Fence the active turn before operating the app. Never retry a
+        // command after transport loss or restore the microphone automatically.
+        let pendingMute = muteRequest
+        let auth = headers()
+        command = Task {
+            defer {
+                if !Task.isCancelled {
+                    skydiveAction = nil
+                    command = nil
+                }
+            }
+            let muted = await pendingMute?.value
+            guard !Task.isCancelled, foreground, phase == .muted, skydiveAvailable else { return }
+            guard muted != false else {
+                message = "Phone muted. Check your Mac before trying again."
+                return
+            }
+            let response = try? await link.request(action.rawValue, headers: auth, body: nil)
+            guard !Task.isCancelled else { return }
+            if response?.0 == 204 {
+                message = action == .open ? "Open requested. Tap to unmute." : "Skydive quit requested. Your mic is off."
+            } else {
+                message = "Couldn’t confirm the request. Check Skydive on your Mac."
             }
         }
     }
@@ -290,11 +353,14 @@ import UIKit
 
     func end(_ notice: String = "Unpaired.") {
         if !key.isEmpty { PairingStore.forget() }
+        cancelCommand()
+        skydiveAvailable = false
         generation = UUID()
         pingID = nil
         heartbeat?.cancel()
         hideScreen()
         mute()
+        muteRequest = nil
         if let link {
             if key.isEmpty { link.close() }
             else {

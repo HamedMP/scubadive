@@ -98,6 +98,7 @@ impl Session {
         match self.sink.start() {
             Ok(crate::audio::Start::Ready) => (),
             Ok(crate::audio::Start::LauncherUnavailable) => return StatusCode::FAILED_DEPENDENCY,
+            Ok(crate::audio::Start::AlreadyListening) => return StatusCode::PRECONDITION_FAILED,
             Err(e) => {
                 eprintln!("Cannot start microphone: {e:#}");
                 self.ended = true;
@@ -131,6 +132,21 @@ impl Session {
         self.seq = seq;
         self.last_audio = Some(Instant::now());
         StatusCode::NO_CONTENT
+    }
+    pub fn control(&mut self, action: crate::audio::AppAction) -> StatusCode {
+        // A phone can send commands before its mute request arrives.
+        self.mute(self.turn);
+        if self.ended {
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        match self.sink.control(action) {
+            Ok(true) => StatusCode::NO_CONTENT,
+            Ok(false) => StatusCode::CONFLICT,
+            Err(_) => {
+                self.ended = true;
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+        }
     }
     pub fn end(&mut self) {
         self.mute(self.turn);

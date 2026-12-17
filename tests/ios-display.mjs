@@ -42,7 +42,7 @@ try {
       return surface.captureStream(6);
     };
   });
-  await page.goto("https://scubadive.dev/");
+  await page.goto("https://scubadive.dev/pair");
   await page.waitForSelector("#qr");
   const code=(await page.locator("#manual").textContent()).replaceAll(" ","");
   if(!/^[A-F0-9]{20}$/.test(code))throw Error("Invalid invitation");

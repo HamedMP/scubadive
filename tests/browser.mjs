@@ -125,6 +125,10 @@ try {
     };
   });
   await laptop.goto("https://scubadive.dev/");
+  await laptop.locator("#download").waitFor();
+  assert.ok(await laptop.locator("#qr").isHidden());
+  await laptop.locator("#browserPair").click();
+  await laptop.waitForURL("https://scubadive.dev/pair");
   await phone.goto("https://scubadive.dev/pair");
   await laptop.locator("#qr").waitFor();
   await phone.locator("#entry").waitFor();

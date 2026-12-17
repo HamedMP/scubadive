@@ -53,8 +53,26 @@
   </header>
 
   <div id="welcome" hidden>
-    <div id="intro"><h2>Go hands-free.</h2><p>Use your phone as a wireless microphone for your Mac.</p></div>
+    <div id="intro">
+      <h2>Talk to your Mac.</h2>
+      <p>Use your phone’s browser to speak to Skydive and see your Mac’s screen.</p>
+    </div>
     <div id="panel">
+      <section id="setup" hidden>
+        <h2>Start on your Mac</h2>
+        <p>Apple silicon · macOS 14 or later</p>
+        <a id="download" href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.1/Scubadive-macOS-arm64.zip">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          Download for Mac
+        </a>
+        <small>Experimental · Ad hoc signed, no Apple notarization<br>macOS may block it. <a href="https://github.com/HamedMP/scubadive#start-with-the-mac-menu">Build from source</a></small>
+        <ol>
+          <li>Install <a href="https://existential.audio/blackhole/">BlackHole 2ch</a>. Open Scubadive and leave Skydive muted.</li>
+          <li>Click the dive mask in the menu bar and choose <strong>Show pairing QR</strong>.</li>
+          <li>Scan with your phone camera. Enter the six digits on your Mac.</li>
+        </ol>
+        <a id="browserPair" href="/pair">Show QR for browser audio →</a>
+      </section>
       <div id="modes">
         <button id="desktop" aria-pressed="true">Show QR</button>
         <button id="mobile" aria-pressed="false">Enter code</button>
@@ -79,11 +97,17 @@
       </section>
       <form id="join" hidden>
         <h2>Enter code</h2>
-        <p>Use the code under the QR on your laptop.</p>
+        <p>For Skydive, scan the Mac menu QR with your camera. For browser audio, enter the code from your laptop.</p>
         <input id="entry" autocomplete="off" autocapitalize="characters" placeholder="Pairing code" required aria-label="Pairing code">
         <button class="primary">Connect</button>
         <p id="error" role="alert"></p>
       </form>
+      <nav id="resources" aria-label="Scubadive links">
+        <a href="https://github.com/HamedMP/scubadive">GitHub</a>
+        <a href="https://github.com/HamedMP/scubadive/tree/main/ios">iPhone source</a>
+        <a href="/support">Help</a>
+        <a href="/privacy">Privacy</a>
+      </nav>
     </div>
   </div>
   <main id="session" hidden>
@@ -118,9 +142,23 @@
       <h2 id="title">Connecting…</h2>
       <p id="hint">Keep your laptop nearby.</p>
     </div>
+    <dialog id="skydiveDialog" aria-labelledby="skydiveTitle" aria-describedby="skydiveMessage">
+      <h2 id="skydiveTitle">Skydive</h2>
+      <p id="skydiveMessage" role="status" aria-live="polite"></p>
+      <button id="openSkydive">Open Skydive</button>
+      <button id="stopSkydive">Stop Skydive</button>
+      <button id="confirmStop" hidden>Confirm stop</button>
+      <button id="closeSkydive" autofocus>Close</button>
+    </dialog>
     <noscript>Enable JavaScript and scan a fresh QR code.</noscript>
   </main>
   <footer>
+    <button id="skydive" aria-haspopup="dialog" aria-controls="skydiveDialog" hidden>
+      Skydive
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/>
+      </svg>
+    </button>
     <button id="end" disabled>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
         <path d="M12 2v10M6 5a9 9 0 1 0 12 0"/>

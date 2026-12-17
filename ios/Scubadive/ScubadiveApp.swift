@@ -39,6 +39,7 @@ struct DiveView: View {
     @State private var manual = false
     @State private var entry = ""
     @State private var cameraError = false
+    @State private var confirmStop = false
     @State private var expanded = false
     @State private var position = ScreenPosition()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,12 +80,7 @@ struct DiveView: View {
                     }
                     if session.phase != .idle {
                         Spacer(minLength: 0)
-                        Button { session.end() } label: {
-                            Label(session.phase == .pairing ? "Cancel" : "Unpair", systemImage: "xmark.circle")
-                                .padding(.horizontal, 22).frame(minHeight: 48)
-                                .background(.black.opacity(0.18), in: Capsule())
-                                .overlay(Capsule().stroke(.white.opacity(0.4)))
-                        }
+                        footer
                     }
                 }
                 .fontDesign(.rounded)
@@ -168,9 +164,13 @@ struct DiveView: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text("Check camera access in Settings or enter the code from your laptop.") }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { confirmStop = false }
             if phase == .background { session.setForeground(false) }
             if phase == .active { session.setForeground(true) }
             if phase == .inactive { session.hideScreen() }
+        }
+        .onChange(of: session.skydiveAvailable) { _, available in
+            if !available { confirmStop = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
             session.mute("Audio interrupted. Tap to unmute.")
@@ -180,6 +180,54 @@ struct DiveView: View {
                reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
                 session.mute("Audio device disconnected. Tap to unmute.")
             }
+        }
+    }
+
+    private var footer: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { sessionActions }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 8) { sessionActions }
+        }
+        .font(.subheadline.weight(.semibold))
+    }
+
+    @ViewBuilder private var sessionActions: some View {
+        if session.connected {
+            Menu {
+                if session.skydiveAvailable {
+                    Button { session.runSkydive(.open) } label: {
+                        Label("Open Skydive", systemImage: "arrow.up.forward.app")
+                    }
+                    Button(role: .destructive) { confirmStop = true } label: {
+                        Label("Stop Skydive", systemImage: "stop.circle")
+                    }
+                    Divider()
+                }
+                Toggle("Keep speaking in background", isOn: $session.backgroundVoice)
+            } label: {
+                HStack(spacing: 7) {
+                    if session.skydiveAction != nil { ProgressView().tint(.white).controlSize(.small) }
+                    Text(session.skydiveAvailable ? "Skydive" : "Options")
+                    Image(systemName: "chevron.down").font(.caption.weight(.bold))
+                }
+                .padding(.horizontal, 18).frame(minHeight: 48)
+                .background(deep.opacity(0.85), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.35)))
+            }
+            .accessibilityHint("Includes background microphone settings.")
+            .disabled(session.skydiveAction != nil)
+            .confirmationDialog("Stop Skydive on your Mac?", isPresented: $confirmStop, titleVisibility: .visible) {
+                Button("Stop Skydive", role: .destructive) { session.runSkydive(.stop) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This mutes your phone and asks Skydive to quit. Work in progress may be interrupted. Your phone stays paired.")
+            }
+        }
+        Button { session.end() } label: {
+            Label(session.phase == .pairing ? "Cancel" : "Unpair", systemImage: "xmark.circle")
+                .padding(.horizontal, 18).frame(minHeight: 48)
+                .background(.black.opacity(0.18), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.4)))
         }
     }
 
@@ -258,6 +306,7 @@ struct DiveView: View {
                         .foregroundStyle(live ? deep : .white)
                         .background(live ? mint : .black.opacity(0.7), in: Circle())
                 }
+                .disabled(session.skydiveAction != nil)
                 .accessibilityLabel(live ? "Mute microphone" : pending ? "Cancel microphone" : "Unmute microphone")
             }
             .font(.title3.weight(.semibold))
@@ -333,7 +382,7 @@ struct DiveView: View {
                 .overlay(Circle().stroke(.white.opacity(0.42)).padding(-11))
                 .shadow(color: deep.opacity(0.25), radius: 22, y: 12)
             }
-            .disabled(!session.connected)
+            .disabled(!session.connected || session.skydiveAction != nil)
             .accessibilityLabel(live ? "Mute microphone" : pending ? "Cancel microphone" : "Unmute microphone")
             .padding(.vertical, 10)
             if session.viewing {
@@ -350,22 +399,16 @@ struct DiveView: View {
                 .font(.title.bold())
             if session.screenAvailable { screenButtons }
         }
-        if session.connected {
-            Toggle("Keep speaking in background", isOn: $session.backgroundVoice)
-                .tint(mint).font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16).padding(.vertical, 9)
-                .background(.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 20))
-            if session.backgroundVoice {
-                Text("While live, your mic stays on when you lock your iPhone or switch apps.")
-                    .font(.footnote)
-            }
+        if session.connected && session.backgroundVoice {
+            Text("While live, your mic stays on when you lock your iPhone or switch apps.")
+                .font(.footnote)
         }
     }
 
     private var meter: some View {
         HStack(spacing: session.viewing ? 2 : 4) {
             ForEach(session.levels.indices, id: \.self) { i in
-                Capsule().fill(live ? mint : .white.opacity(0.6))
+                Capsule().fill(session.phase == .live ? mint : .white.opacity(0.6))
                     .frame(width: session.viewing ? 3 : 4, height: CGFloat(4 + 38 * session.levels[i]))
             }
         }

@@ -20,6 +20,8 @@ The Mac must stay awake, unlocked and physically secure. Lock, user switch and s
 
 **Before leaving** test with phone Wi-Fi off and the Mac VPN already connected. Keep the Mac host running. Browser microphone capture stops when hidden. The iPhone app has an optional **Keep speaking in background** switch for an already live mic. A disconnect mutes the mic. After reconnecting, tap to unmute. Quitting the Mac host ends access. Run **Show pairing QR** for the next session.
 
+When **Control Skydive’s microphone** is enabled, your paired phone also has a **Skydive** menu. **Open Skydive** launches the app or brings it forward. **Stop Skydive** asks for confirmation before requesting a normal quit. Either action mutes the phone. macOS can still require local attention. The filled dive mask with bubbles indicates pairing, even while muted.
+
 ## Browser pairing
 
 Open [browser pairing](https://scubadive.dev/pair) on a laptop. Use headphones to avoid echo. Scan the QR or enter the displayed 20-character code in **Enter code** on the phone. Either device can switch pairing modes. Enter the phone’s six digits on the laptop.

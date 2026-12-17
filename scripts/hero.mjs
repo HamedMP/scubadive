@@ -56,7 +56,7 @@ try {
   const screen = (await phone.screenshot({ animations: "disabled" })).toString("base64");
   await phone.close();
 
-  const font = (await readFile("site/fonts/instrument-sans.woff2")).toString("base64");
+  const font = (await readFile("docs/instrument-sans.woff2")).toString("base64");
   const page = await browser.newPage({ viewport: { width: 1500, height: 520 }, reducedMotion: "reduce" });
   await page.setContent(`<!doctype html><style>
     @font-face {font-family:Instrument;src:url(data:font/woff2;base64,${font});font-weight:400 700}

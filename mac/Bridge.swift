@@ -122,6 +122,7 @@ private struct Route {
 private final class Bridge: @unchecked Sendable {
     private let guardOnly: Bool
     private let worker = DispatchQueue(label: "scubadive.bridge")
+    private var alreadyListening = false
     private var route: Route? // worker only
     private let gate = NSLock()
     private var closing = false // protected by gate
@@ -135,6 +136,7 @@ private final class Bridge: @unchecked Sendable {
     }
 
     private func start() -> Bool {
+        alreadyListening = false
         if guardOnly { return true }
         guard route == nil, AXIsProcessTrusted(), active else { return false }
         // The launcher can disappear while paired. Reopen it only when the
@@ -156,9 +158,13 @@ private final class Bridge: @unchecked Sendable {
                 Thread.sleep(forTimeInterval: 0.1)
             }
         }
-        guard let app = running(),
-              control(app)?.0 == .idle,
-              let virtual = Input.blackHole(), let previous = Input.current,
+        guard let app = running(), let (initial, _) = control(app) else { return false }
+        // Never take over an existing voice session or touch its audio route.
+        guard initial == .idle else {
+            alreadyListening = true
+            return false
+        }
+        guard let virtual = Input.blackHole(), let previous = Input.current,
               let previousUID = Input.uid(previous), active else {
             log("Grant Accessibility, install BlackHole 2ch and open the muted English Skydive launcher.")
             return false
@@ -213,6 +219,27 @@ private final class Bridge: @unchecked Sendable {
         return false
     }
 
+    // Only the two fixed actions on this one app are reachable from the
+    // approved Skydive menu session. Never force-quit or accept arguments.
+    private func requestApp(open: Bool) -> Bool {
+        guard active, !guardOnly, route == nil else { return false }
+        let identifier = "com.openai.sky.dive"
+        if open {
+            let launch = Process()
+            launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            launch.arguments = ["-b", identifier]
+            launch.standardInput = FileHandle.nullDevice
+            launch.standardOutput = FileHandle.nullDevice
+            do { try launch.run() } catch { return false }
+            launch.waitUntilExit()
+            return launch.terminationStatus == 0
+        }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
+        if apps.isEmpty { return true }
+        guard apps.count == 1, let app = apps.first else { return false }
+        return app.terminate()
+    }
+
     func submit(_ command: String) {
         worker.async { [self] in
             guard active else { return }
@@ -222,12 +249,14 @@ private final class Bridge: @unchecked Sendable {
                 if start() { response = "ready" }
                 else if route == nil && active && !guardOnly {
                     // The Mac input was never switched. Pairing is still safe.
-                    response = "unavailable"
+                    response = alreadyListening ? "busy" : "unavailable"
                 }
                 else {
                     log("Voice startup failed.")
                     response = "error"
                 }
+            case "open-skydive", "quit-skydive":
+                response = requestApp(open: command == "open-skydive") ? "requested" : "declined"
             case "stop": response = stop() ? "muted" : "error"
             default: response = "error"
             }

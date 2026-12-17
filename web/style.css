@@ -316,3 +316,68 @@ body:not(.landing) #motion,body.connected #motion,body:has(#confirm:not([hidden]
   body.viewing #meter {grid-column:2;width:120px}
   body.viewing #toggle {grid-column:2;width:80px}
 }
+
+/* Keep the phone's secondary actions in one row, even on a short screen. */
+body:not(.landing) footer { display: flex; justify-content: center; gap: 10px; }
+#skydive {
+  min-height: 48px;
+  padding: 10px 20px;
+  gap: 10px;
+  border: 1px solid #ffffff47;
+  background: #0018299c;
+  font-size: .94rem;
+}
+#skydive svg { width: 18px; }
+#skydive:disabled, #skydiveDialog button:disabled { opacity: .55; }
+body:has(#viewer.expanded) #skydive { visibility: hidden; }
+#skydiveDialog {
+  width: min(332px, 90vw);
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px);
+  margin: auto;
+  padding: 22px 18px 10px;
+  border-radius: 26px;
+  color: #fff;
+  background: #002438;
+  border: 1px solid #e3ffff45;
+  box-shadow: 0 16px 70px #000d1d75;
+}
+#skydiveDialog::backdrop { background: #000f20ad; }
+#skydiveDialog h2 { font-size: 23px; margin-bottom: 16px; }
+#session #skydiveMessage { min-height: 0; margin: 0 auto 16px; color: #d3efff; font-size: 15px; }
+#skydiveMessage:empty { display: none; }
+#skydiveDialog button {
+  width: 100%;
+  min-height: 46px;
+  font-size: 16px;
+  border: 1px solid #ffffff38;
+  background: #ffffff0f;
+  margin-top: 8px;
+}
+#skydiveDialog #openSkydive { background: #9dfbe6; color: #002832; }
+#skydiveDialog #stopSkydive { color: #ffc4bc; }
+#skydiveDialog #confirmStop { background: #ffb8ac; color: #460e0b; }
+#skydiveDialog #closeSkydive { border: 0; background: transparent; margin-top: 2px; }
+@media (max-width: 360px) {
+  #skydive, body:has(#skydive:not([hidden])) #end { padding-inline: 14px; gap: 6px; }
+}
+
+/* Keep installation separate from browser playback and its private QR. */
+#welcome a {color:#96f6e1;text-underline-offset:3px}
+#panel:has(#setup:not([hidden])) {background:linear-gradient(145deg,#033246e6,#001524e0)}
+#download, #browserPair, #resources {display:flex;align-items:center;justify-content:center}
+#setup #download {background:#85f3df;color:#002733;border-radius:32px;gap:9px;font-weight:650;min-height:50px;text-decoration:none;margin:23px 0 12px}
+#setup #download:hover {background:#b4ffed}
+#setup small {display:block;font-size:12px;line-height:1.55;color:#c0e0e9}
+#setup ol {counter-reset:step;list-style:none;padding:20px 0;margin:20px 0 8px;border-block:1px solid #ffffff24}
+#setup li {counter-increment:step;display:block;position:relative;text-align:left;padding-left:40px;font-size:15px;line-height:1.45;color:#e0f6fb;text-wrap:pretty}
+#setup li+li {margin-top:16px}
+#setup li::before {content:counter(step);position:absolute;inset:0 auto auto 0;background:#85f3df18;color:#96f6e1;border:1px solid #85f3df40;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-size:13px;font-weight:650}
+#browserPair {min-height:44px;font-size:14px;font-weight:600;text-decoration:none}
+#resources {flex-wrap:wrap;gap:0 16px;margin:6px 0 -7px}
+#resources a {display:grid;align-items:center;min-height:40px;color:#c0dce5;text-decoration:none;font-size:13px}
+#resources a:hover,#browserPair:hover {text-decoration:underline}
+#intro h2,#intro p {text-shadow:0 2px 14px #002032b0}
+@media (max-width:780px) {
+  #welcome:has(#setup:not([hidden])) {padding-top:2vh}
+  #setup li {font-size:14px}
+}

@@ -44,6 +44,7 @@ async fn pair_stream_mute_end() {
         menu: false,
         approval: None,
         screen: screen::Sharing::new(false).unwrap(),
+        app_control: false,
         menu_screen_control: false,
     });
     let (status, page) = request(&app, "/", "", origin, &[]).await;
@@ -66,6 +67,14 @@ async fn pair_stream_mute_end() {
         .next()
         .unwrap();
     assert_eq!(key.len(), 64);
+    assert_eq!(
+        request(&app, "/skydive/open", key, origin, &[]).await.0,
+        403
+    );
+    assert_eq!(
+        request(&app, "/skydive/stop", key, origin, &[]).await.0,
+        403
+    );
     assert_eq!(request(&app, "/pair", &invite, origin, &[]).await.0, 401);
     assert_eq!(request(&app, "/frame", "bad", origin, &[]).await.0, 401);
     assert_eq!(request(&app, "/frame", key, origin, &[]).await.0, 403);
@@ -102,6 +111,7 @@ async fn menu_sharing_is_local_revocable_and_independent_of_voice() {
         menu: true,
         approval: None,
         screen: screen.clone(),
+        app_control: false,
         menu_screen_control: true,
     });
     let call = |path| request(&app, path, &key, origin, &[]);
@@ -143,4 +153,70 @@ async fn menu_sharing_is_local_revocable_and_independent_of_voice() {
     assert_eq!(call("/frame").await.0, 200);
     assert_eq!(call("/end").await.0, 204);
     assert_eq!(call("/frame").await.0, 401);
+}
+
+#[tokio::test]
+async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
+    struct Mock(Arc<Mutex<Vec<&'static str>>>);
+    impl audio::Sink for Mock {
+        fn write(&mut self, _: &[u8]) -> Result<()> {
+            Ok(())
+        }
+        fn mute(&mut self) -> Result<()> {
+            self.0.lock().unwrap().push("mute");
+            Ok(())
+        }
+        fn control(&mut self, action: audio::AppAction) -> Result<bool> {
+            self.0.lock().unwrap().push(match action {
+                audio::AppAction::Open => "open",
+                audio::AppAction::Quit => "quit",
+            });
+            Ok(true)
+        }
+    }
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut session = Session::new(Box::new(Mock(log.clone())));
+    let invite = session.invite().to_owned();
+    let key = session.pair(&invite).unwrap();
+    let origin = "https://laptop";
+    let app = routes(Host {
+        session: Arc::new(Mutex::new(session)),
+        origin: origin.into(),
+        auto: false,
+        menu: true,
+        approval: None,
+        screen: screen::Sharing::new(false).unwrap(),
+        menu_screen_control: false,
+        app_control: true,
+    });
+    let (_, ping) = request(&app, "/ping", &key, origin, &[]).await;
+    assert!(ping.contains("x-scubadive-skydive: on"));
+    assert_eq!(
+        request(&app, "/skydive/open", &invite, origin, &[]).await.0,
+        401
+    );
+    assert_eq!(
+        request(&app, "/skydive/stop", &key, "https://other", &[])
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        request(&app, "/skydive/open", &key, origin, b"other")
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        request(&app, "/skydive/other", &key, origin, &[]).await.0,
+        404
+    );
+    for path in ["/skydive/open", "/start", "/skydive/stop", "/end"] {
+        assert_eq!(request(&app, path, &key, origin, &[]).await.0, 204);
+    }
+    assert_eq!(
+        request(&app, "/skydive/open", &key, origin, &[]).await.0,
+        401
+    );
+    assert_eq!(*log.lock().unwrap(), ["open", "mute", "quit"]);
 }

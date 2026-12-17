@@ -53,9 +53,21 @@ impl Bridge {
     }
 }
 impl Sink for Bridge {
+    fn control(&mut self, action: audio::AppAction) -> Result<bool> {
+        let command = match action {
+            audio::AppAction::Open => "open-skydive",
+            audio::AppAction::Quit => "quit-skydive",
+        };
+        match self.command(command)?.as_str() {
+            "requested" => Ok(true),
+            "declined" => Ok(false),
+            _ => anyhow::bail!("Unexpected response from Mac helper"),
+        }
+    }
     fn start(&mut self) -> Result<audio::Start> {
         match self.command("start")?.as_str() {
             "ready" => Ok(audio::Start::Ready),
+            "busy" => Ok(audio::Start::AlreadyListening),
             "unavailable" => Ok(audio::Start::LauncherUnavailable),
             _ => anyhow::bail!("Mac did not confirm voice startup"),
         }

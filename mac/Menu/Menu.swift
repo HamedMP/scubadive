@@ -7,10 +7,11 @@ private enum DiveMask {
     static let paired = make(paired: true)
 
     private static func make(paired: Bool) -> NSImage {
-        let size = NSSize(width: paired ? 28 : 22, height: 18)
+        // Keep the status item stationary while the menu is open.
+        let size = NSSize(width: 24, height: 18)
         let image = NSImage(size: size, flipped: true) { _ in
             func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-                NSPoint(x: 11 + (x - 32) * 0.356, y: 9 + (y - 32) * 0.356)
+                NSPoint(x: 11 + (x - 32) * 0.36, y: 9.5 + (y - 32) * 0.36)
             }
             let mask = NSBezierPath()
             mask.move(to: point(7, 34))
@@ -22,18 +23,33 @@ private enum DiveMask {
             mask.curve(to: point(21, 48), controlPoint1: point(27, 40), controlPoint2: point(27, 48))
             mask.curve(to: point(7, 34), controlPoint1: point(12, 48), controlPoint2: point(7, 42))
             mask.close()
-            mask.move(to: point(17, 30))
-            mask.curve(to: point(24, 24), controlPoint1: point(17, 26), controlPoint2: point(20, 24))
-            mask.lineCapStyle = .round
-            mask.lineWidth = 1.8
+            mask.lineWidth = 1.75
+            mask.lineJoinStyle = .round
             NSColor.black.set()
             mask.stroke()
             if paired {
-                NSBezierPath(ovalIn: NSRect(x: 23, y: 7, width: 4, height: 4)).fill()
+                mask.fill()
+                NSBezierPath(ovalIn: NSRect(x: 20.5, y: 4, width: 3, height: 3)).fill()
+                NSBezierPath(ovalIn: NSRect(x: 18, y: 0.5, width: 2, height: 2)).fill()
+            }
+
+            // Cut the reflection out of the solid silhouette so it remains
+            // visible under every menu bar tint, including selection.
+            let reflection = NSBezierPath()
+            reflection.move(to: point(17, 30))
+            reflection.curve(to: point(24, 24), controlPoint1: point(17, 26), controlPoint2: point(20, 24))
+            reflection.lineWidth = 1.75
+            reflection.lineCapStyle = .round
+            if let context = NSGraphicsContext.current?.cgContext {
+                context.saveGState()
+                if paired { context.setBlendMode(.clear) }
+                reflection.stroke()
+                context.restoreGState()
             }
             return true
         }
         image.isTemplate = true
+        image.accessibilityDescription = paired ? "Phone paired" : "No phone paired"
         return image
     }
 }
@@ -50,11 +66,13 @@ struct MenuApp: App {
     @StateObject private var session = Session.shared
 
     var body: some Scene {
+        let paired = session.phase == .paired
         MenuBarExtra {
             ControlPanel(session: session)
         } label: {
-            Image(nsImage: session.phase == .paired ? DiveMask.paired : DiveMask.idle)
-                .accessibilityLabel(session.phase == .paired ? "Scubadive, phone paired" : "Scubadive")
+            Image(nsImage: paired ? DiveMask.paired : DiveMask.idle)
+                .renderingMode(.template)
+                .accessibilityLabel(paired ? "Scubadive, phone paired" : "Scubadive, no phone paired")
         }
         .menuBarExtraStyle(.window)
     }
@@ -67,7 +85,7 @@ struct MenuApp: App {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Image(nsImage: DiveMask.idle)
+                Image(nsImage: session.phase == .paired ? DiveMask.paired : DiveMask.idle)
                     .renderingMode(.template)
                     .foregroundStyle(.cyan)
                     .accessibilityHidden(true)
@@ -111,7 +129,7 @@ struct MenuApp: App {
             } else {
                 Toggle("Control Skydive’s microphone", isOn: $session.skydive)
                 if session.skydive {
-                    Text("Pair first. Tapping the phone mic opens Skydive if needed. Leave its English launcher muted before speaking.")
+                    Text("Your paired phone can open and quit Skydive. Mute its English launcher before using the phone mic.")
                 } else {
                     Text("Select BlackHole 2ch in the app where you want to hear your phone. The Mac’s default input stays unchanged.")
                 }

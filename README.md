@@ -21,6 +21,7 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
 3. **Pair your phone.** Scan the menu QR with your phone camera. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
+5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired.
 
 **Mac previews are experimental.** Apple silicon builds are ad hoc signed and lack Apple notarization. macOS may block them. To build locally with Rust and Xcode command line tools, run these commands from the repository root.
 
@@ -50,4 +51,4 @@ The [Swift menu](mac/Menu) runs a [Rust host](src) and embeds a local WebKit pag
 
 [Contributing](CONTRIBUTING.md) covers local checks. CI runs shared Rust and browser checks, builds the Apple silicon app on macOS and compiles the iPhone app for Simulator. Live Skydive testing requires a Mac. See the [development guide](docs/guide.md#development) and [App Store preparation](ios/AppStore/README.md).
 
-Scubadive is an independent project inspired by [Pocketdive](https://github.com/Samraaj/Pocketdive). It has no affiliation with OpenAI. Released under [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY.md).
+Scubadive is an independent project with no affiliation with OpenAI. Released under [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY.md).

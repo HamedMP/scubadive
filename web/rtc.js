@@ -33,7 +33,7 @@ async function derive(secret, host) {
   };
 }
 
-// Send one complete SDP per side. Bound the wait when STUN is blocked
+// Legacy clients and the native iPhone app need a complete SDP. Bound the wait
 // so that candidates on the local network can still be tried.
 async function describe(pc, description) {
   await pc.setLocalDescription(description);
@@ -130,9 +130,38 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
       ready();
     }
 
-    async function send(message) {
-      const packet = await cipher.seal(message);
-      if (current === attempt) ws.send(packet);
+    // Encrypt in order so the SDP always arrives before its candidates.
+    let sending = Promise.resolve();
+    function send(message) {
+      sending = sending.then(async () => {
+        if (current !== attempt || attempt.live) return;
+        const packet = await cipher.seal(message);
+        if (current === attempt && ws.readyState === WebSocket.OPEN) ws.send(packet);
+      });
+      return sending;
+    }
+
+    let trickle = false;
+    async function local(description, echo) {
+      const message = { type: description.type, echo };
+      if (host) message.nonce = nonce;
+      if (!trickle) {
+        message.sdp = await describe(pc, description);
+        return send(message);
+      }
+      // Safari may emit candidates before setLocalDescription resolves.
+      const buffered = [];
+      let announced = false;
+      const publish = candidate => send({ type: "ice", echo, candidate }).catch(fail);
+      pc.onicecandidate = ({candidate}) => {
+        if (!candidate || attempt.live || current !== attempt) return;
+        if (!announced) buffered.push(candidate.toJSON());
+        else publish(candidate.toJSON());
+      };
+      await pc.setLocalDescription(description);
+      await send({ ...message, trickle: true, sdp: description.sdp });
+      announced = true;
+      for (const candidate of buffered) publish(candidate);
     }
 
     // The phone challenges the offer and the host challenges the answer.
@@ -161,24 +190,30 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
         } else {
           pc.ondatachannel = event => attach(event.channel);
           phase = "offer";
-          await send({ type: "hello", nonce });
+          await send({ type: "hello", nonce, trickle: true });
         }
         return;
       }
-      if (phase === "connecting") return;
       const message = await cipher.open(text);
-      if (current !== attempt) return;
+      if (current !== attempt || attempt.live) return;
+      if (phase === "connecting") {
+        if (trickle && message.type === "ice" && message.echo === nonce && message.candidate) {
+          // A single unsupported route need not abort other viable routes.
+          await pc.addIceCandidate(message.candidate).catch(() => {});
+        }
+        return;
+      }
       if (message.type !== phase) return fail();
       if (phase === "hello") {
-        const sdp = await describe(pc, await pc.createOffer());
+        trickle = message.trickle === true;
         phase = "answer";
-        await send({ type: "offer", echo: message.nonce, nonce, sdp });
+        await local(await pc.createOffer(), message.nonce);
       } else {
         if (message.echo !== nonce) return fail();
         await pc.setRemoteDescription({ type: phase, sdp: message.sdp });
         if (phase === "offer") {
-          const sdp = await describe(pc, await pc.createAnswer());
-          await send({ type: "answer", echo: message.nonce, sdp });
+          trickle = message.trickle === true;
+          await local(await pc.createAnswer(), message.nonce);
         }
         phase = "connecting";
       }

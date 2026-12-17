@@ -43,6 +43,7 @@ struct Host {
     approval: Option<Arc<Approval>>,
     screen: screen::Sharing,
     menu_screen_control: bool,
+    app_control: bool,
 }
 
 fn number(h: &HeaderMap, name: &str) -> u64 {
@@ -114,7 +115,7 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
         }
         return (
             [("content-type", "application/json")],
-            serde_json::json!({"key":key,"screen":host.screen.enabled()}).to_string(),
+            serde_json::json!({"key":key,"screen":host.screen.enabled(),"skydive":host.app_control}).to_string(),
         )
             .into_response();
     }
@@ -142,7 +143,25 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
     match uri.path() {
         "/ping" => {
             let state = if host.screen.enabled() { "on" } else { "off" };
-            return (Code::NO_CONTENT, [("x-scubadive-screen", state)]).into_response();
+            let control = if host.app_control { "on" } else { "off" };
+            return (
+                Code::NO_CONTENT,
+                [
+                    ("x-scubadive-screen", state),
+                    ("x-scubadive-skydive", control),
+                ],
+            )
+                .into_response();
+        }
+        "/skydive/open" | "/skydive/stop" => {
+            if !host.app_control || !data.is_empty() {
+                return Code::FORBIDDEN.into_response();
+            }
+            session.control(if uri.path() == "/skydive/open" {
+                audio::AppAction::Open
+            } else {
+                audio::AppAction::Quit
+            })
         }
         "/end" => {
             session.end();
@@ -152,6 +171,7 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
             let status = session.start(turn);
             if host.menu {
                 match status {
+                    Code::PRECONDITION_FAILED => eprintln!("SCUBA launcher-busy"),
                     Code::FAILED_DEPENDENCY => eprintln!("SCUBA launcher-unavailable"),
                     Code::NO_CONTENT => eprintln!("SCUBA voice-ready"),
                     _ => (),
@@ -282,6 +302,8 @@ fn routes(state: Host) -> Router {
         );
     }
     app.route("/health",get(||async{Code::NO_CONTENT}))
+    .route("/skydive/open",post(api))
+    .route("/skydive/stop",post(api))
     .route("/{action}",post(api)).layer(DefaultBodyLimit::max(session::FRAME))
     .layer(axum::middleware::from_fn(bounded_request))
     .layer(axum::middleware::map_response(async |mut response:Response|{
@@ -441,6 +463,7 @@ async fn main() -> Result<()> {
         screen,
         approval,
         menu,
+        app_control: menu && target == "skydive",
         menu_screen_control: menu && matches!(target, "skydive" | "mac"),
         auto: target == "test" && args.len() == 1,
     };

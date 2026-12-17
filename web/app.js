@@ -7,6 +7,10 @@ import { createMic, setKey } from "./mic.js";
 const el = id => document.getElementById(id);
 const toggle = el("toggle");
 const end = el("end");
+const skydive = el("skydive");
+const actions = el("skydiveDialog");
+const actionMessage = el("skydiveMessage");
+let action;
 const meter = el("meter");
 const bars = Array.from({ length: 31 }, (_, i) => {
   const bar = document.createElementNS("http://www.w3.org/2000/svg", "rect");
@@ -40,7 +44,9 @@ const mic = createMic({ onLevel, onError: message => mute(message) });
 function show(next, title, hint) {
   state = next;
   document.body.dataset.state = next;
-  toggle.disabled = !key;
+  toggle.disabled = !key || !!action;
+  skydive.disabled = !key || next === "reconnecting";
+  if (skydive.disabled) actions.close();
   end.disabled = !key && next !== "offline";
   el("endLabel").textContent = key ? "Unpair" : "Back to pairing";
   toggle.setAttribute("aria-pressed", String(next === "live"));
@@ -60,7 +66,7 @@ function mute(message = "Tap the mic to speak through your laptop.") {
 }
 
 toggle.addEventListener("click", async () => {
-  if (!key || document.hidden) return;
+  if (!key || document.hidden || action) return;
   if (state !== "muted") return mute();
   const current = ++attempt;
   show("starting", "Starting mic…", "Allow microphone access if prompted.");
@@ -77,7 +83,7 @@ toggle.addEventListener("click", async () => {
 
 async function post(path, credential, code) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), code ? 90000 : 3500);
+  const timeout = setTimeout(() => controller.abort(), code ? 90000 : path.startsWith("/skydive/") ? 10000 : 3500);
   const headers = { Authorization: "Bearer " + credential };
   if (code) headers["X-Code"] = code;
   try {
@@ -93,7 +99,56 @@ async function post(path, credential, code) {
   }
 }
 
+function showActions(message = "", confirming = false) {
+  el("skydiveTitle").textContent = confirming ? "Stop Skydive?" : "Skydive";
+  actionMessage.textContent = message;
+  el("openSkydive").hidden = el("stopSkydive").hidden = confirming;
+  el("openSkydive").disabled = el("stopSkydive").disabled = !!action;
+  el("confirmStop").hidden = !confirming;
+  el("closeSkydive").textContent = confirming ? "Cancel" : "Close";
+}
+
+skydive.onclick = () => {
+  showActions(action?.message || (state === "live" ? "Your phone mic is on." : ""));
+  actions.showModal();
+};
+el("closeSkydive").onclick = () => actions.close();
+el("stopSkydive").onclick = () => {
+  showActions("This can interrupt work on your Mac. Your phone mic will turn off.", true);
+  el("closeSkydive").focus();
+};
+el("openSkydive").onclick = () => runAction("open");
+el("confirmStop").onclick = () => {
+  if (!el("confirmStop").hidden) void runAction("stop");
+};
+async function runAction(command) {
+  if (!actions.open || skydive.hidden || skydive.disabled || action || document.hidden || !key) return;
+  const opening = command === "open";
+  const current = action = { message: opening ? "Opening Skydive…" : "Stopping Skydive…" };
+  // Cancel even an in-progress permission request. Only the mic button can
+  // start a new turn, regardless of how the Mac responds to this command.
+  attempt++;
+  mute();
+  showActions(current.message);
+  let success = false;
+  try {
+    success = (await post("/skydive/" + command, key)).status === 204;
+  } catch {
+    // Keep the pairing. A timeout does not tell us what happened on the Mac.
+  }
+  if (current !== action) return;
+  action = undefined;
+  toggle.disabled = !key || state === "reconnecting";
+  if (actions.open) {
+    showActions(success
+      ? (opening ? "Open requested. Your phone mic is off." : "Quit requested. Your phone mic is off.")
+      : "Couldn’t confirm the request. Check your Mac. Your phone mic is off.");
+  }
+}
+
 function disconnect(title, hint, ending = false) {
+  action = undefined;
+  skydive.hidden = true;
   stopView();
   el("screenHint").hidden = true;
   el("viewer").hidden = true;
@@ -131,7 +186,9 @@ end.addEventListener("click", async () => {
 });
 
 async function ping() {
-  if (!key || checking) return;
+  // The host serializes audio setup with pings. A slow Skydive launch
+  // has its own deadline and must not trip the shorter ping timeout.
+  if (!key || checking || state === "starting" || action) return;
   const check = checking = {};
   try {
     const response = await post("/ping", key);
@@ -140,6 +197,8 @@ async function ping() {
       return unpaired();
     }
     if (response.status !== 204) throw new Error();
+    skydive.hidden = response.headers.get("x-scubadive-skydive") !== "on";
+    if (skydive.hidden) actions.close();
     // Direct HTTPS has no WebRTC control channel for menu changes.
     const sharing = response.headers.get("x-scubadive-screen");
     if (sharing === "on" || sharing === "off") {
@@ -165,6 +224,7 @@ async function ping() {
 }
 
 function pause() {
+  actions.close();
   checking = undefined;
   stopView();
   if (state === "live" || state === "starting") mute();
@@ -223,6 +283,7 @@ function showPhone() {
 
 function connected(session, restoring) {
   key = session.key;
+  skydive.hidden = session.skydive !== true;
   claimPair(() => {
     disconnect("Connection moved", "Open Scubadive again to use this tab.");
     closePhone();

@@ -7,9 +7,19 @@ const FRAME: usize = 24_000 * 2 * 80 / 1000;
 pub enum Start {
     Ready,
     LauncherUnavailable,
+    AlreadyListening,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum AppAction {
+    Open,
+    Quit,
 }
 
 pub trait Sink: Send {
+    fn control(&mut self, _action: AppAction) -> Result<bool> {
+        Ok(false)
+    }
     fn start(&mut self) -> Result<Start> {
         Ok(Start::Ready)
     }

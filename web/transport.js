@@ -1,6 +1,7 @@
 import { createLink } from "./rtc.js";
 
-const paths = new Set(["/pair", "/start", "/ping", "/audio", "/mute", "/frame", "/end"]);
+const paths = new Set(["/pair", "/start", "/ping", "/audio", "/mute", "/frame", "/end",
+  "/skydive/open", "/skydive/stop"]);
 const hex = /^[a-f0-9]{64}$/i;
 const maxFrame = 2 * 1024 * 1024;
 const chunk = 12000;
@@ -19,7 +20,7 @@ function lost() {
 
 function response(data) {
   if (typeof data !== "string" || data.length > 1024) return;
-  const { id, status, session, screen, unpaired } = JSON.parse(data);
+  const { id, status, session, screen, unpaired, skydive } = JSON.parse(data);
   if (unpaired === true && id === undefined) {
     window.dispatchEvent(new Event("scubadive-unpaired"));
     return;
@@ -35,7 +36,9 @@ function response(data) {
     link.rotate(session.key);
     job.finish(Response.json(session));
   } else {
-    job.finish(new Response(null, { status }));
+    const headers = job.path === "/ping" && status === 204 && skydive === true
+      ? { "x-scubadive-skydive": "on" } : {};
+    job.finish(new Response(null, { status, headers }));
   }
 }
 
@@ -236,7 +239,9 @@ export function hostBridge(secret, deliver = fetch, onDisconnect, paired = false
             const image = new Uint8Array(await result.arrayBuffer());
             if (current === channel && !ended) sendFrame(pictures, id, image);
           } else {
-            send(channel, { id, status: result.status, session });
+            const skydive = path === "/ping" && result.status === 204
+              ? result.headers.get("x-scubadive-skydive") === "on" : undefined;
+            send(channel, { id, status: result.status, session, skydive });
           }
           if (path === "/end" && result.ok) {
             ended = true;

@@ -26,16 +26,19 @@ final class WebLink: NSObject, Transport {
         struct Session: Codable {
             let key: String
             let screen: Bool
+            let skydive: Bool?
         }
         let id: UInt32?
         let status: Int?
         let session: Session?
         let screen: Bool?
+        let skydive: Bool?
         let unpaired: Bool?
     }
 
     var onUnpair: (() -> Void)?
     var onScreen: ((Bool) -> Void)?
+    private(set) var skydiveAvailable = false
     private let onLost: () -> Void
     private var secret: String
     private var paired = false
@@ -64,6 +67,7 @@ final class WebLink: NSObject, Transport {
     private func reset() {
         let notify = !closed && live && paired
         live = false
+        skydiveAvailable = false
         signal?.close()
         signal = nil
         let previous = peer
@@ -119,7 +123,8 @@ final class WebLink: NSObject, Transport {
 
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
-        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end"].contains(path),
+        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end",
+                        "/skydive/open", "/skydive/stop"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
         guard live, let control, control.readyState == .open else { throw URLError(.networkConnectionLost) }
@@ -186,8 +191,10 @@ final class WebLink: NSObject, Transport {
             }
             secret = session.key
             paired = true
+            skydiveAvailable = session.skydive == true
             finish(id, .success((status, encoded)))
         } else {
+            if job.path == "/ping", status == 204 { skydiveAvailable = reply.skydive == true }
             finish(id, .success((status, Data())))
         }
     }
