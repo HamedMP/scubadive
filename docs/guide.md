@@ -2,7 +2,9 @@
 
 ## Mac menu
 
-Build on macOS 14 or newer with Rust and Xcode command line tools. Install [BlackHole 2ch](https://existential.audio/blackhole/) separately. Run these commands from the repository root.
+On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Install [BlackHole 2ch](https://existential.audio/blackhole/) separately.
+
+To build from source, install Rust and Xcode command line tools and run these commands from the repository root.
 
 ```sh
 ./mac/Menu/build.sh
@@ -11,7 +13,7 @@ open target/release/Scubadive.app
 
 1. Open Skydive and keep the English launcher visible and muted. Start with your usual physical microphone selected. In the **dive mask** menu enable **Control Skydive’s microphone**. To use the phone in another app instead, switch that off and select BlackHole 2ch in the destination app.
 2. Choose **WebRTC** for a direct connection, or **Tailscale** if both devices can use the same tailnet. Enable **Share entire primary screen** only if you want your paired phone to see everything on that display.
-3. Choose **Show pairing QR**. The menu checks the driver and Accessibility before pairing. It checks the Skydive launcher when you unmute. Grant Accessibility for the Skydive controls and Screen Recording for optional screen viewing if macOS asks. This locally signed build can require fresh permission after recompilation.
+3. Choose **Show pairing QR**. The menu checks the driver and Accessibility before pairing. It checks the Skydive launcher when you unmute. Grant Accessibility for the Skydive controls and Screen Recording for optional screen viewing if macOS asks. Switching from a local build to the signed preview can require fresh permission.
 4. Scan the QR within two minutes using the iPhone app, [phone browser](https://scubadive.dev) or your phone camera. Click the code below it to copy it. Tailscale mode copies a private link. Keep it private, including on shared clipboard devices. Confirm the six digits on your own phone in the Mac menu within a minute. One wrong answer ends pairing.
 5. Tap the mic and wait for **Mic is live**. Select **Share primary screen** on the Mac to start sharing during a session. Tap **View screen** below the mic in the browser. The iPhone app opens the view when you first grant sharing. Pinch or double-tap to zoom and drag to pan. Full screen keeps the mic control available. The mic meter measures input. Verify the actual response in Skydive.
 6. Tap to mute or choose **Unpair** on the phone or **Unpair phone** on the Mac. Stop locally to revoke access during a network failure. Check the Mac microphone and system input afterward.

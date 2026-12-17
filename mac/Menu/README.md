@@ -21,3 +21,49 @@ Quit the test instance before launching normal mode with `open target/release/Sc
 Open the English Skydive launcher, leave it muted and make sure BlackHole 2ch is installed. Leave **Control Skydive’s microphone** enabled and click **Show pairing QR** to check Accessibility and BlackHole. The launcher check runs when you unmute. Select **Share primary screen** after pairing, or enable **Share entire primary screen** before connecting. Grant Screen Recording access if prompted. **Stop sharing** revokes the screen grant and leaves voice paired. The toggle resets at the end of each session. Apps using the system microphone may receive phone audio while it is active.
 
 WebRTC uses the embedded local page while the menu is closed. Tailscale uses the direct route on port 8443 instead. Select **Unpair phone** to revoke access. The paired phone can reconnect after a network change or browser reload while the menu host remains running. Quitting the host or a safety shutdown ends access. After testing real voice, verify that Skydive muted and the Mac input returned to its prior device. If mute confirmation failed, check Skydive manually before switching the input.
+
+## Developer ID distribution
+
+Use a clean checkout of the tested commit on Apple silicon. Keep the signing identity in your Mac’s Keychain. Sign in to Xcode with the team that owns the Developer ID Application certificate. The CI package uses ad hoc signatures for testing.
+
+Run these commands from the project root. Supply the fingerprint of your Developer ID Application certificate, which is the 40-character value printed beside the identity.
+
+```sh
+security find-identity -v -p codesigning
+./scripts/sign-mac.sh "YOUR_DEVELOPER_ID_FINGERPRINT"
+```
+
+The script verifies the local ZIP and creates a separate archive directory under `target/package`. Change into the printed directory. The next command uploads the Mac app to Apple for notarization.
+
+```sh
+xcodebuild -exportArchive -archivePath "$PWD/Scubadive.xcarchive" \
+  -exportPath "$PWD/export" -exportOptionsPlist "$PWD/options.plist"
+```
+
+After Apple accepts it, export the stapled copy. If Xcode reports that processing is pending, wait and retry the export without uploading again.
+
+```sh
+xcodebuild -exportNotarizedApp -archivePath "$PWD/Scubadive.xcarchive" \
+  -exportPath "$PWD/notarized"
+```
+
+Preserve the notices in the signed ZIP. Run the following in a fresh archive directory after a successful export. Verify the extracted payload before publishing the two files in `dist`.
+
+```sh
+set -e
+mkdir dist
+ditto -x -k ../Scubadive-macOS-arm64-DeveloperID.zip original
+mkdir stage
+for item in LICENSE THIRD_PARTY.md notices qr-license.txt; do
+  ditto "original/$item" "stage/$item"
+done
+ditto notarized/Scubadive.app stage/Scubadive.app
+zip=Scubadive-macOS-arm64.zip
+ditto -c -k --norsrc stage "dist/$zip"
+ditto -x -k "dist/$zip" check
+codesign --verify --deep --strict --all-architectures check/Scubadive.app
+xcrun stapler validate check/Scubadive.app
+spctl --assess --type execute --verbose=2 check/Scubadive.app
+syspolicy_check distribution check/Scubadive.app
+(cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+```
