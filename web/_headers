@@ -1,0 +1,7 @@
+/*
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'self'; connect-src 'self' wss://scubadive.dev; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'
+  Referrer-Policy: no-referrer
+  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY

@@ -1,0 +1,74 @@
+# Using Scubadive
+
+## Mac menu
+
+Build on macOS 14 or newer with Rust and Xcode command line tools. Install [BlackHole 2ch](https://existential.audio/blackhole/) separately. Run these commands from the repository root.
+
+```sh
+./mac/Menu/build.sh
+open target/release/Scubadive.app
+```
+
+1. Open Skydive and keep the English launcher visible and muted. Start with your usual physical microphone selected. In the **dive mask** menu enable **Control Skydive’s microphone**. To use the phone in another app instead, switch that off and select BlackHole 2ch in the destination app.
+2. Choose **WebRTC** for a direct connection, or **Tailscale** if both devices can use the same tailnet. Enable **Share entire primary screen** only if you want your paired phone to see everything on that display.
+3. Choose **Show pairing QR**. The menu checks the driver and Accessibility before pairing. It checks the Skydive launcher when you unmute. Grant Accessibility for the Skydive controls and Screen Recording for optional screen viewing if macOS asks. This locally signed build can require fresh permission after recompilation.
+4. Scan the QR within two minutes using the iPhone app or your phone camera. Confirm the six digits on your own phone in the Mac menu within a minute. One wrong answer ends pairing.
+5. Tap the mic and wait for **Mic is live**. Select **Share primary screen** on the Mac to start sharing during a session. Tap **View screen** below the mic in the browser. The iPhone app opens the view when you first grant sharing. Pinch or double-tap to zoom and drag to pan. Full screen keeps the mic control available. The mic meter measures input. Verify the actual response in Skydive.
+6. Tap to mute or choose **Unpair** on the phone or **Unpair phone** on the Mac. Stop locally to revoke access during a network failure. Check the Mac microphone and system input afterward.
+
+The Mac must stay awake, unlocked and physically secure. Lock, user switch and sleep trigger best-effort shutdown. No remote unlock, hidden desktop, touch injection, phone camera forwarding or return audio. Skydive acts on the normal desktop. Muting stops new speech and does not cancel tasks already started. The helper uses English Accessibility labels, switches the default input to BlackHole for a turn, and attempts to restore the prior input after confirming mute. Other apps using the input can hear phone audio. If verification fails, check Skydive manually before switching back.
+
+**Before leaving** test with phone Wi-Fi off and the Mac VPN already connected. Keep the Mac host running. Browser microphone capture stops when hidden. The iPhone app has an optional **Keep speaking in background** switch for an already live mic. A disconnect mutes the mic. After reconnecting, tap to unmute. Quitting the Mac host ends access. Run **Show pairing QR** for the next session.
+
+## Browser pairing
+
+Open [browser pairing](https://scubadive.dev/pair) on a laptop. Use headphones to avoid echo. Scan the QR or enter the displayed 20-character code in **Enter code** on the phone. Either device can switch pairing modes. Enter the phone’s six digits on the laptop.
+
+After pairing on a supported desktop browser, select **Share screen**, choose a window or display, then tap **View screen** on the phone. **Hide screen** stops requesting frames. **Stop sharing** on the desktop releases capture. A disconnected browser receiver needs fresh consent to resume screen sharing. Keep the desktop tab open to receive audio. The sound button plays optional local water ambience that fades out on pairing.
+
+## Remembered devices
+
+Use a trusted device and browser profile. The website remembers one approved peer per origin and browser profile until you unpair or clear site data. Open the same site again on each device. If the desktop tab reloaded, click **Resume laptop audio**. Restoring a pairing leaves the mic muted and the screen hidden. Reapprove any browser screen capture that stopped. **Unpair** also works offline. If the other device was unreachable, clear its old pairing there too.
+
+The browser stores the approved key encrypted with a non-exportable Web Crypto key in IndexedDB. Code running on this origin can use it, so keep third-party scripts off this origin. If storage is unavailable or cleared, pair again. Private browsing may discard saved devices. The iPhone app stores its own approved pairing in the device-only Keychain. Safari and the iPhone app have separate pairings. The Mac menu and command-line host hold their key in memory while running. Approved pairings have no fixed inactivity timeout.
+
+## How it connects
+
+- Direct WebRTC uses Cloudflare Workers and a Durable Object for encrypted negotiation. The Mac menu embeds a loopback WebKit page. The QR secret is in the fragment. Browser manual codes use 80 random bits hashed into the invitation. After confirmation, both peers rotate to a fresh pairing key. Cloudflare sees connection metadata and the room digest. Audio and images use encrypted peer data channels. There is no TURN fallback. Some VPNs, cellular networks and firewalls block direct connections.
+- Tailscale uses private HTTPS on Serve port 8443, starts only if free, and releases the temporary route on exit. Both peers need tailnet access and Serve must be available. The Mac serves the phone page itself. No Cloudflare pairing or public Mac tunnel is involved.
+- Each turn has a sequence number and a mute boundary. The receiver expects 80 ms packets of 24 kHz mono signed little-endian 16-bit PCM. The sender limits outstanding packets. An audio gap of 1.5 seconds mutes the receiver. Screen frames are requested individually as JPEG images. Scubadive has no audio or screen archive.
+
+## Command line
+
+`./Start\ Scubadive.command` checks the Skydive launcher, offers WebRTC or Tailscale and prompts for screen sharing. In WebRTC mode it opens a local browser host tab with its own QR. Keep that tab open. In Tailscale mode use the QR and approval prompt in your shell.
+
+```sh
+./mac/build.sh
+./target/release/scubadive skydive --screen --web
+./target/release/scubadive mac --tailscale
+cargo run --locked -- linux --tls 192.168.1.25:8787 https://laptop.example.org:8787 cert.pem key.pem
+```
+
+Run one command at a time. The Linux target uses pactl and pacat from PulseAudio or PipeWire-Pulse. Select Scubadive in the destination app. The stdout target pipes PCM to another process. The test target discards audio. Without network flags the host binds to 127.0.0.1:8787 and only the test target skips approval. For a trusted private HTTPS proxy use `--via https://your-host` and preserve Origin and Authorization. A terminating proxy can read the credentials and media. Avoid public forwarding. LAN TLS needs a matching phone-trusted certificate.
+
+## Development
+
+Use Node 24, pnpm and Rust. The web client is embedded at Rust compile time. The Cloudflare bundle is built from web/ into target/worker-assets.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+pnpm test
+cargo build --locked
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+pnpm exec playwright-core install chromium
+pnpm test:browser --preview
+pnpm test:browser
+pnpm exec node tests/insets.mjs
+pnpm exec node tests/menu-sharing.mjs
+```
+
+Browser integration tests use the real signaling service with synthetic microphone and screen data. Preview serves local assets to the test browser. The other test exercises deployed assets. For authorized Cloudflare releases, `pnpm run deploy` builds the client and publishes the Worker. Keep all invitations, approval digits, screen frames and keys out of logs.
+
+See [menu checks](../mac/Menu/README.md) and [iPhone setup](../ios/README.md). On a Mac, `./tests/ios-smoke.sh SIMULATOR_UDID` uses a booted test simulator, installs the debug build, decodes the native menu QR and sends synthetic audio through the real WebRTC path to the discard target. It replaces that simulator’s Scubadive debug app. Use a dedicated test device. Physical voice, Bluetooth, iOS locking, Skydive actions, screen consent and cellular handoff need real-device testing.

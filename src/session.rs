@@ -1,0 +1,213 @@
+use crate::audio::Sink;
+use axum::http::StatusCode;
+use std::time::{Duration, Instant};
+use subtle::ConstantTimeEq;
+
+pub const FRAME: usize = 3840;
+const GAP: Duration = Duration::from_millis(1500);
+
+pub struct Session {
+    invite: String,
+    key: Option<String>,
+    deadline: Instant,
+    turn: u64,
+    seq: u64,
+    last_audio: Option<Instant>,
+    sink: Box<dyn Sink>,
+    pub ended: bool,
+}
+
+pub fn token() -> String {
+    rand::random::<[u8; 32]>()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+fn matches(secret: &str, supplied: &str) -> bool {
+    bool::from(secret.as_bytes().ct_eq(supplied.as_bytes()))
+}
+
+impl Session {
+    pub fn new(sink: Box<dyn Sink>) -> Self {
+        Self {
+            invite: token(),
+            key: None,
+            deadline: Instant::now() + Duration::from_secs(120),
+            turn: 0,
+            seq: 0,
+            last_audio: None,
+            sink,
+            ended: false,
+        }
+    }
+    pub fn set_code(&mut self, code: &str) {
+        self.invite = ring::digest::digest(&ring::digest::SHA256, code.as_bytes())
+            .as_ref()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+    }
+    pub fn invite(&self) -> &str {
+        &self.invite
+    }
+    pub fn pair(&mut self, auth: &str) -> Option<String> {
+        if self.ended
+            || self.key.is_some()
+            || Instant::now() >= self.deadline
+            || !matches(&self.invite, auth)
+        {
+            return None;
+        }
+        self.invite.clear();
+        let key = token();
+        self.key = Some(key.clone());
+        Some(key)
+    }
+    pub fn authorized(&self, auth: &str) -> bool {
+        !self.ended && self.key.as_ref().is_some_and(|k| matches(k, auth))
+    }
+    pub fn tick(&mut self) {
+        if self.sink.closed() || (self.key.is_none() && Instant::now() >= self.deadline) {
+            self.ended = true;
+        }
+        if self.last_audio.is_some_and(|t| t.elapsed() >= GAP) {
+            self.mute(self.turn);
+        }
+    }
+    pub fn mute(&mut self, turn: u64) {
+        if turn < self.turn {
+            return;
+        }
+        self.turn = turn;
+        if self.last_audio.take().is_some()
+            && let Err(e) = self.sink.mute()
+        {
+            eprintln!("Cannot mute audio device: {e:#}");
+            self.ended = true;
+        }
+    }
+    pub fn start(&mut self, turn: u64) -> StatusCode {
+        if turn <= self.turn {
+            return StatusCode::CONFLICT;
+        }
+        self.mute(turn);
+        if self.ended {
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        match self.sink.start() {
+            Ok(crate::audio::Start::Ready) => (),
+            Ok(crate::audio::Start::LauncherUnavailable) => return StatusCode::FAILED_DEPENDENCY,
+            Err(e) => {
+                eprintln!("Cannot start microphone: {e:#}");
+                self.ended = true;
+                return StatusCode::SERVICE_UNAVAILABLE;
+            }
+        }
+        self.seq = 0;
+        self.last_audio = Some(Instant::now());
+        StatusCode::NO_CONTENT
+    }
+    pub fn write(&mut self, turn: u64, seq: u64, pcm: &[u8]) -> StatusCode {
+        self.tick();
+        if self.ended {
+            return StatusCode::UNAUTHORIZED;
+        }
+        if pcm.len() != FRAME || turn == 0 || seq == 0 {
+            return StatusCode::BAD_REQUEST;
+        }
+        if turn != self.turn || self.last_audio.is_none() || seq == self.seq {
+            return StatusCode::CONFLICT;
+        }
+        if seq < self.seq {
+            // A newer upload overtook this one. Do not play old sound.
+            return StatusCode::ACCEPTED;
+        }
+        if let Err(e) = self.sink.write(pcm) {
+            eprintln!("Audio output failed: {e:#}");
+            self.ended = true;
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        self.seq = seq;
+        self.last_audio = Some(Instant::now());
+        StatusCode::NO_CONTENT
+    }
+    pub fn end(&mut self) {
+        self.mute(self.turn);
+        self.ended = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unavailable_launcher_keeps_pairing_and_requires_fresh_turn() {
+        use crate::audio::Start;
+        struct Launcher(bool);
+        impl Sink for Launcher {
+            fn start(&mut self) -> anyhow::Result<Start> {
+                if std::mem::replace(&mut self.0, true) {
+                    Ok(Start::Ready)
+                } else {
+                    Ok(Start::LauncherUnavailable)
+                }
+            }
+            fn write(&mut self, _: &[u8]) -> anyhow::Result<()> {
+                Ok(())
+            }
+            fn mute(&mut self) -> anyhow::Result<()> {
+                Ok(())
+            }
+        }
+        let mut s = Session::new(Box::new(Launcher(false)));
+        let key = s.pair(&s.invite.clone()).unwrap();
+        assert_eq!(s.start(1), 424);
+        assert!(s.authorized(&key));
+        assert_eq!(s.write(1, 1, &[0; FRAME]), 409);
+        assert_eq!(s.start(1), 409);
+        assert_eq!(s.start(2), 204);
+        assert_eq!(s.write(2, 1, &[0; FRAME]), 204);
+    }
+    #[test]
+    fn only_unused_invites_expire() {
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        let invite = s.invite.clone();
+        assert!(s.pair("bad").is_none());
+        let key = s.pair(&invite).unwrap();
+        assert!(s.pair(&invite).is_none());
+        assert!(!s.authorized(&invite));
+        assert!(s.authorized(&key));
+        s.deadline = Instant::now();
+        s.tick();
+        assert!(s.authorized(&key));
+        s.end();
+        assert!(!s.authorized(&key));
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        s.deadline = Instant::now();
+        assert!(s.pair(&s.invite.clone()).is_none());
+        s.tick();
+        assert!(s.ended);
+    }
+    #[test]
+    fn delayed_audio_cannot_reopen_muted_turn() {
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        let frame = [0; FRAME];
+        assert_eq!(s.write(1, 1, &frame), 409);
+        assert_eq!(s.start(1), 204);
+        assert_eq!(s.write(1, 1, &frame), 204);
+        assert_eq!(s.write(1, 1, &frame), 409);
+        s.last_audio = Some(Instant::now() - GAP);
+        assert_eq!(s.write(1, 2, &frame), 409);
+        s.mute(2);
+        assert_eq!(s.write(2, 1, &frame), 409);
+        assert_eq!(s.start(2), 409);
+        assert_eq!(s.start(3), 204);
+        assert_eq!(s.write(3, 1, &frame), 204);
+        s.mute(2);
+        assert_eq!(s.write(3, 3, &frame), 204);
+        assert_eq!(s.write(3, 2, &frame), 202);
+        s.end();
+        assert_eq!(s.write(4, 1, &frame), 401);
+    }
+}

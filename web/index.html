@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#003948">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="referrer" content="no-referrer">
+  <title>Scubadive — Your phone as a wireless microphone</title>
+  <meta name="description" content="Scan a QR code to use your phone as a wireless microphone for your Mac. Connect directly from your browser.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Scubadive">
+  <meta property="og:title" content="Scubadive — Your phone as a wireless microphone">
+  <meta property="og:description" content="Pair your phone and Mac with a QR code. Talk to Skydive from your phone.">
+  <meta property="og:url" content="https://scubadive.dev/">
+  <meta property="og:image" content="https://scubadive.dev/underwater-v1.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Scubadive. Your phone as a wireless microphone, beneath sunlit ocean waves.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Scubadive — Your phone as a wireless microphone">
+  <meta name="twitter:description" content="Pair your phone and Mac with a QR code.">
+  <meta name="twitter:image" content="https://scubadive.dev/underwater-v1.jpg">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-state="pairing" class="landing">
+  <canvas id="ocean" aria-hidden="true"></canvas>
+  <canvas id="reef" aria-hidden="true"></canvas>
+  <script type="module" src="/ocean.js"></script>
+  <script type="module" src="/reef.js"></script>
+  <header>
+    <h1>
+      <svg viewBox="0 0 40 36" aria-hidden="true">
+        <path d="M3 19C3 8 8 6 19 6h2c11 0 16 2 16 13 0 6-4 10-10 10-5 0-5-6-7-6s-2 6-7 6C7 29 3 25 3 19Z" fill="none" stroke="currentColor" stroke-width="3.5"/>
+        <path d="M9 17q0-5 6-5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+      </svg>
+      Scubadive
+    </h1>
+    <button id="water" aria-label="Water sounds" title="Play water sounds" aria-pressed="false">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+        <path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/>
+      </svg>
+    </button>
+    <button id="motion" aria-label="Pause underwater animation">Ⅱ</button>
+    <span hidden id="link" role="status">Connecting</span>
+  </header>
+
+  <div id="welcome" hidden>
+    <div id="intro"><h2>Go hands-free.</h2><p>Use your phone as a wireless microphone for your Mac.</p></div>
+    <div id="panel">
+      <div id="modes">
+        <button id="desktop" aria-pressed="true">Show QR</button>
+        <button id="mobile" aria-pressed="false">Enter code</button>
+      </div>
+      <section id="receive">
+        <h2 id="heading">Pair your phone</h2>
+        <p id="status" role="status">Scan with your phone camera</p>
+        <div id="invite">
+          <canvas id="qr" aria-label="Private pairing QR code"></canvas>
+          <div class="rule">or enter this code</div>
+          <button id="manual" title="Copy code"></button>
+        </div>
+        <form id="confirm" hidden>
+          <input required id="digits" autocomplete="off" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-label="Six digits shown on phone">
+          <button class="primary">Connect phone</button>
+        </form>
+        <button id="resumeAudio" class="primary" hidden>Resume laptop audio</button>
+        <button id="share" class="primary" hidden>Share screen</button>
+        <p id="sharing" role="status" hidden></p>
+        <button id="again" class="primary" hidden>New pairing</button>
+        <p id="purpose"></p>
+      </section>
+      <form id="join" hidden>
+        <h2>Enter code</h2>
+        <p>Use the code under the QR on your laptop.</p>
+        <input id="entry" autocomplete="off" autocapitalize="characters" placeholder="Pairing code" required aria-label="Pairing code">
+        <button class="primary">Connect</button>
+        <p id="error" role="alert"></p>
+      </form>
+    </div>
+  </div>
+  <main id="session" hidden>
+    <p id="screenHint" hidden>To see your screen, click <strong>Share screen</strong> on your laptop.</p>
+    <section id="viewer" hidden>
+      <div id="viewport" hidden tabindex="0" aria-label="Read-only screen. Pinch or double tap to zoom, then drag to pan.">
+        <canvas id="display" role="img" aria-label="Shared screen"></canvas>
+      </div>
+      <nav id="viewTools" aria-label="Screen controls">
+        <button id="view">View screen</button>
+        <button id="viewMic" aria-label="Toggle microphone" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4"/><path class="off" d="M3 3l18 18"/></svg>
+        </button>
+        <button id="smaller" aria-label="Zoom out">−</button>
+        <button id="resetZoom" aria-label="Reset screen zoom">100%</button>
+        <button id="larger" aria-label="Zoom in">+</button>
+        <button id="expand" aria-label="Full screen" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="enter" d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><path class="exit" d="M3 9h6V3m6 0v6h6m0 6h-6v6m-6 0v-6H3"/></svg>
+        </button>
+      </nav>
+    </section>
+    <output id="code" aria-label="Laptop pairing code"></output>
+    <button id="toggle" disabled aria-label="Phone microphone" aria-pressed="false">
+      <svg viewBox="0 0 64 64" aria-hidden="true" stroke="currentColor" fill="none" stroke-width="4" stroke-linecap="round">
+        <rect x="22" y="6" width="20" height="36" rx="10"/>
+        <path d="M13 31a19 19 0 0 0 38 0M32 50v8M24 58h16"/>
+        <path class="slash" d="M8 8l48 48"/>
+      </svg>
+    </button>
+    <svg id="meter" viewBox="0 0 244 52" aria-hidden="true"></svg>
+    <div role="status" aria-atomic="true">
+      <h2 id="title">Connecting…</h2>
+      <p id="hint">Keep your laptop nearby.</p>
+    </div>
+    <noscript>Enable JavaScript and scan a fresh QR code.</noscript>
+  </main>
+  <footer>
+    <button id="end" disabled>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 2v10M6 5a9 9 0 1 0 12 0"/>
+      </svg>
+      <span id="endLabel">Unpair</span>
+    </button>
+  </footer>
+</body>
+</html>

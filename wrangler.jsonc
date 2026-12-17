@@ -1,0 +1,13 @@
+{
+  "name": "scubadive",
+  "main": "cloud/worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled":false},
+  "routes": [{"pattern":"scubadive.dev","custom_domain":true}],
+  "assets": {"directory":"./target/worker-assets","binding":"ASSETS","run_worker_first":["/signal/*"]},
+  "durable_objects": {"bindings":[{"name":"ROOMS","class_name":"Rendezvous"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Rendezvous"]}],
+  "ratelimits": [{"name":"JOIN_LIMIT","namespace_id":"81504","simple":{"limit":60,"period":60}}]
+}

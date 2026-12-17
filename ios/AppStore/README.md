@@ -1,0 +1,27 @@
+# iPhone submission checklist
+
+These are drafts for the owner. [English listing](en-US.md) contains the product page fields. [Review notes](review-notes.txt) can be pasted into App Review Information after testing the steps on the release build.
+
+## Prepare the build
+
+- [ ] Confirm the developer team, registered bundle ID, app record, display name availability, version and unused build number. The project currently targets iPhone on iOS 17 or later. Check [Apple’s upload requirements](https://developer.apple.com/support/upcoming-requirements/) for the build SDK and Xcode version.
+- [ ] Archive a signed Release build for a physical device. Validate it in Xcode. Check the icon, package versions, included third-party notices, signature and privacy report. Confirm simulator smoke tests are excluded.
+- [ ] Test the review notes with a real phone and a fresh desktop profile. Use the synthetic document and spoken phrase, with no private information visible. Test permission denial, code expiry, mute during startup, sharing revocation, unpairing offline and a network interruption. Verify background voice stays opt-in, reconnect stays muted and app switching hides the screen. See [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) sections 2.1, 2.5.4 and 5.1.
+- [ ] Verify [pairing](https://scubadive.dev/pair), [support](https://scubadive.dev/support) and [privacy](https://scubadive.dev/privacy) in a signed-out browser and the in-app links on the release build. Ensure support has a working owner-approved contact and the policy covers service providers, retention, deletion and permissions.
+
+## Owner decisions before upload
+
+**Privacy.** Check actual production behavior with the operator and SDK providers. Use [Apple’s privacy definitions](https://developer.apple.com/app-store/app-privacy-details/) and the [project data flow](../../PRIVACY.md).
+
+- Do Cloudflare signaling, STUN, rate limiting, support systems or SDKs retain readable IP addresses, room identifiers, diagnostics or other app data beyond servicing a request? Check provider settings and retention, including services outside the Worker. Disabled application logging alone does not settle this.
+- Are voice or screen contents ever accessible to the developer or a partner beyond live delivery? The intended recipients are the paired devices. The app keeps the pairing in device-only Keychain storage and scans QR codes locally.
+- If any data meets Apple’s collection definition, identify the relevant types, purposes, linkage and tracking for each. Only select **Data Not Collected** after checking all participants. Review advertising and cross-company tracking separately.
+- Check [required-reason APIs](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) and [SDK requirements](https://developer.apple.com/support/third-party-SDK-requirements/) in the actual archive, including WebRTC. If the app uses system uptime solely for local elapsed audio timing, review reason `35F9.1` and ensure the manifest reflects actual use.
+
+**Encryption.** Review [Apple’s export compliance questions](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/) for the shipping binary and selected territories. It uses TLS, CryptoKit AES-GCM and SHA-256 for signaling, and a bundled WebRTC library with its own transport encryption. Check which algorithms and protocols the library implements, whether an exemption applies, and whether documentation or country-specific filings are needed. Do not assume system-only encryption or set `ITSAppUsesNonExemptEncryption` without resolving the classification.
+
+## Complete App Store Connect
+
+- [ ] Confirm the [app information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) and [version metadata](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/). Consider Utilities as the primary category. Complete age rating, content rights, availability, pricing, trader information where applicable, copyright and real review contact details.
+- [ ] Capture actual app screens with synthetic content. Start with the live mic, then show the shared test document, an enlarged detail and the background-voice control. Exclude real QR codes, six-digit approvals, pairing links and personal identifiers. Check [screenshot dimensions](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), including the accepted 1320 × 2868 portrait format.
+- [ ] After owner approval, upload the chosen build, resolve processing warnings, select it, complete privacy and export answers and add the review notes. Decide release timing explicitly. Follow [Apple’s submission steps](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-app/) only when authorized.

@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#073347">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="How Scubadive handles your audio, screen images, pairing credentials and connection metadata.">
+  <title>Privacy policy — Scubadive</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/help.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/" aria-label="Return to Scubadive"><img src="/favicon.svg" alt="" width="40" height="40">Scubadive</a>
+    <a href="/support">Support</a>
+  </header>
+  <main>
+    <h1>Privacy policy</h1>
+    <p class="lead">Scubadive connects your phone to a laptop you approve. This policy covers the iPhone app, phone and desktop browsers, Mac menu and command-line host.</p>
+
+    <h2>Microphone and camera</h2>
+    <p>When you unmute, the phone sends audio to the paired laptop. A desktop browser plays it through its selected output. A native host can route audio to a virtual microphone or another app.</p>
+    <p>The Mac’s optional Skydive integration uses Accessibility to operate microphone controls and temporarily changes the default input. Other apps using that input may hear you. Each receiving app has its own data practices.</p>
+    <p>A phone browser stops capturing when you hide the page. In the iPhone app, <strong>Keep speaking in background</strong> lets an already live mic continue when you switch apps or lock your phone. Reconnecting leaves the mic muted.</p>
+    <p>The iPhone app uses the camera to scan QR codes locally. You can enter a code instead. Change camera, microphone and local network access in iPhone Settings.</p>
+
+    <h2>Screen images</h2>
+    <p>When you share, the laptop sends requested images to your phone. The Mac menu shares the whole primary display, including visible notifications. A desktop browser shares the surface you choose. The iPhone app can open a newly shared screen automatically. Zoom and pan stay on your phone.</p>
+    <p>Choose <strong>Stop sharing</strong> on the laptop to withdraw access. Hiding the phone viewer leaves the sharing permission in place. Scubadive does not keep a media archive. Recipients can still record what they receive.</p>
+
+    <h2>Connection data</h2>
+    <p><strong>Website and WebRTC.</strong> Cloudflare serves the website, helps the devices discover network addresses and forwards encrypted setup messages. It can observe IP addresses, connection times and a room identifier derived from the pairing secret. The paired devices exchange audio and screen images directly over encrypted WebRTC channels. The signaling service does not carry this media.</p>
+    <p><strong>Private HTTPS.</strong> Your phone connects to the configured endpoint, such as a Tailscale Serve address. This route does not need the website’s signaling service. A proxy that terminates the encrypted connection can read credentials and media. Use only a server you trust.</p>
+
+    <h2>What stays on your device</h2>
+    <p>Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout. Use only devices and profiles you control.</p>
+    <ul>
+      <li><strong>iPhone app.</strong> The device-only Keychain holds the approved key, the private server address if used and whether screen sharing was available. Safari has a separate pairing.</li>
+      <li><strong>Browser.</strong> Each site origin and browser profile can remember one peer. The encrypted record lives in localStorage. Its non-exportable encryption key lives in IndexedDB. Code running on that origin can use the key.</li>
+      <li><strong>Mac menu and command-line host.</strong> The pairing key stays in process memory. Quitting the host ends access.</li>
+    </ul>
+
+    <h2>Remove a pairing</h2>
+    <p>Choose <strong>Unpair</strong> on the phone or <strong>Unpair phone</strong> on the laptop. If the other device was offline, unpair there separately. Clearing site data removes a browser’s local copy. If your phone is lost, revoke access on the laptop immediately.</p>
+
+    <aside>
+      <h2>Privacy questions</h2>
+      <p>Visit <a href="/support">Scubadive support</a> for help with permissions or removing a pairing. For a security concern, <a href="https://github.com/HamedMP/scubadive/security/advisories/new">report it privately on GitHub</a>. Keep pairing details and media out of reports.</p>
+    </aside>
+  </main>
+  <footer>
+    <a href="/">← Back to Scubadive</a>
+    <a href="/support">Support</a>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,81 @@
+use crate::audio::{self, Sink};
+use anyhow::{Context, Result, ensure};
+use std::{
+    io::{BufRead, BufReader, Write},
+    process::{Child, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    time::Duration,
+};
+
+struct Bridge {
+    child: Child,
+    replies: Receiver<String>,
+    device: Box<dyn Sink>,
+}
+
+pub fn open(target: &str) -> Result<Box<dyn Sink>> {
+    if !matches!(target, "mac" | "skydive") {
+        return audio::open(target);
+    }
+    let device = audio::open("mac")?;
+    let mut cmd = Command::new(std::env::current_exe()?.with_file_name("ScubadiveBridge"));
+    if target == "mac" {
+        cmd.arg("--guard-only");
+    }
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .context("compile ScubadiveBridge beside the Rust binary first")?;
+    let out = child.stdout.take().unwrap();
+    let (tx, replies) = mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(Box::new(Bridge {
+        child,
+        replies,
+        device,
+    }))
+}
+
+impl Bridge {
+    fn command(&mut self, command: &str) -> Result<String> {
+        writeln!(
+            self.child.stdin.as_mut().context("bridge unavailable")?,
+            "{command}"
+        )?;
+        Ok(self.replies.recv_timeout(Duration::from_secs(6))?)
+    }
+}
+impl Sink for Bridge {
+    fn start(&mut self) -> Result<audio::Start> {
+        match self.command("start")?.as_str() {
+            "ready" => Ok(audio::Start::Ready),
+            "unavailable" => Ok(audio::Start::LauncherUnavailable),
+            _ => anyhow::bail!("Mac did not confirm voice startup"),
+        }
+    }
+    fn write(&mut self, pcm: &[u8]) -> Result<()> {
+        self.device.write(pcm)
+    }
+    fn mute(&mut self) -> Result<()> {
+        let stopped = self.device.mute();
+        ensure!(self.command("stop")? == "muted", "Mac did not confirm mute");
+        stopped
+    }
+    fn closed(&mut self) -> bool {
+        !matches!(self.replies.try_recv(), Err(mpsc::TryRecvError::Empty))
+    }
+}
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        let _ = self.device.mute();
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+    }
+}

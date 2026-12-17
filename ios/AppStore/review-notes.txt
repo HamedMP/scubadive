@@ -1,0 +1,11 @@
+Scubadive pairs a real iPhone with a laptop. No login, purchase, desktop install, virtual audio driver or assistant account is needed for this review. Use a laptop with current desktop Chrome, headphones to prevent feedback and a network allowing WebRTC. Keep the laptop tab open. The browser plays the phone audio through the laptop’s selected output.
+
+1. In a fresh Chrome profile on the laptop, open https://scubadive.dev/pair and select Show QR if necessary. A fresh code is generated for each pairing and expires in two minutes.
+2. On the iPhone, tap Scan QR code and allow camera access. The scanner reads the laptop code locally. Alternatively tap Enter code instead and type the 20 characters shown under the QR. Allow Local Network access if prompted.
+3. Enter the phone’s six digits on the laptop within one minute and select Connect phone. The iPhone starts muted.
+4. Tap the iPhone mic, allow microphone access and wait for Mic is live. Say “Blue whale, forty-two.” Listen through the laptop headphones, then tap the mic again to mute.
+5. For a screen demo with synthetic content, open a blank text document in a separate laptop window and type “Blue whale 42” in large type. In the laptop browser, choose Share screen and select only that window. Allow screen capture if prompted. On the phone, tap View screen if the image has not opened automatically. Double-tap the text, pinch to zoom, enter Full screen and use the upper-left control to exit. Change 42 to 43 on the laptop to verify live updates. Choose Stop sharing on the laptop.
+6. Background audio is optional. Enable Keep speaking in background while paired, start the microphone, switch apps and say another test phrase. Return and mute. With the switch off, putting the app in the background stops capture. Screen viewing hides when leaving the app.
+7. Tap Unpair on the iPhone. If the laptop was offline, select Unpair phone there as well. A remembered pairing otherwise lets the same devices reconnect muted.
+
+If the invitation expires, request a new pairing on the laptop. If the browser prompts for Resume laptop audio, select it. A restrictive VPN or firewall can prevent direct pairing. Try a network that permits peer connections.

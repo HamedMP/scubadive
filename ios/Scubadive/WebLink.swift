@@ -1,0 +1,257 @@
+import Foundation
+@preconcurrency import WebRTC
+
+/// Hosted transport. The approved pairing key becomes
+/// the next signaling secret. A reconnect never replays requests or audio.
+@MainActor
+final class WebLink: NSObject, Transport {
+    private static let factory: RTCPeerConnectionFactory = {
+        RTCInitializeSSL()
+        return RTCPeerConnectionFactory()
+    }()
+
+    private final class Pending {
+        let path: String
+        let reply: CheckedContinuation<(Int, Data), Error>
+        var timeout: Task<Void, Never>?
+        var image = Data()
+        var size: Int?
+        init(_ path: String, _ reply: CheckedContinuation<(Int, Data), Error>) {
+            self.path = path
+            self.reply = reply
+        }
+    }
+
+    private struct Reply: Decodable {
+        struct Session: Codable {
+            let key: String
+            let screen: Bool
+        }
+        let id: UInt32?
+        let status: Int?
+        let session: Session?
+        let screen: Bool?
+        let unpaired: Bool?
+    }
+
+    var onUnpair: (() -> Void)?
+    var onScreen: ((Bool) -> Void)?
+    private let onLost: () -> Void
+    private var secret: String
+    private var paired = false
+    private var closed = false
+    private var live = false
+    private var signal: Signal?
+    private var peer: RTCPeerConnection?
+    private var control: RTCDataChannel?
+    private var pictures: RTCDataChannel?
+    private var nextID: UInt32 = 0
+    private var pending = [UInt32: Pending]()
+
+    init(secret: String, paired: Bool = false, onLost: @escaping () -> Void) {
+        self.paired = paired
+        self.secret = secret
+        self.onLost = onLost
+        super.init()
+    }
+
+    func close() {
+        closed = true
+        secret = ""
+        reset()
+    }
+
+    private func reset() {
+        let notify = !closed && live && paired
+        live = false
+        signal?.close()
+        signal = nil
+        let previous = peer
+        peer = nil
+        control?.delegate = nil
+        pictures?.delegate = nil
+        control = nil
+        pictures = nil
+        previous?.delegate = nil
+        previous?.close()
+        for id in Array(pending.keys) {
+            finish(id, .failure(URLError(.networkConnectionLost)))
+        }
+        if notify { onLost() }
+    }
+
+    private func connect() async throws {
+        guard peer == nil, !closed else { throw URLError(.cannotConnectToHost) }
+        let channel = try Signal(secret: secret)
+        let config = RTCConfiguration()
+        config.sdpSemantics = .unifiedPlan
+        config.iceServers = [RTCIceServer(urlStrings: ["stun:stun.cloudflare.com:3478"])]
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+        guard let pc = Self.factory.peerConnection(with: config, constraints: constraints, delegate: self) else {
+            channel.close()
+            throw URLError(.cannotConnectToHost)
+        }
+        signal = channel
+        peer = pc
+        let watchdog = Task { [weak self] in
+            try await Task.sleep(nanoseconds: 25_000_000_000)
+            if let self, self.peer === pc { self.reset() }
+        }
+        defer { watchdog.cancel() }
+        do {
+            try await channel.negotiate(pc)
+            while peer === pc {
+                try Task.checkCancellation()
+                if control?.readyState == .open, pictures?.readyState == .open {
+                    live = true
+                    channel.close()
+                    signal = nil
+                    return
+                }
+                try await Task.sleep(nanoseconds: 40_000_000)
+            }
+            throw URLError(.networkConnectionLost)
+        } catch {
+            if peer === pc { reset() }
+            throw error
+        }
+    }
+
+    func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
+        try Task.checkCancellation()
+        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end"].contains(path),
+              (path == "/pair") != paired else { throw URLError(.badURL) }
+        if !live && (path == "/pair" || path == "/ping") { try await connect() }
+        guard live, let control, control.readyState == .open else { throw URLError(.networkConnectionLost) }
+        guard path != "/audio" || (body?.count == 3840 && control.bufferedAmount <= 16000) else {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        nextID &+= 1
+        let id = nextID
+        var message: [String: Any] = ["path": path, "id": id, "key": secret]
+        if let code = headers["X-Code"] { message["code"] = code }
+        if let turn = headers["X-Turn"] { message["turn"] = UInt64(turn) }
+        if let seq = headers["X-Seq"] { message["seq"] = UInt64(seq) }
+        if let body { message["audio"] = body.base64EncodedString() }
+        // Quiet negative PCM samples produce long runs of '/' in base64.
+        // Escaping those can double the payload and exceed the host limit.
+        let data = try JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
+        guard data.count <= 6000 else { throw URLError(.dataLengthExceedsMaximum) }
+        let seconds: UInt64
+        switch path {
+        case "/pair": seconds = 65
+        case "/ping": seconds = 4
+        case "/audio", "/mute", "/end": seconds = 2
+        default: seconds = 10
+        }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { continuation in
+                let job = Pending(path, continuation)
+                pending[id] = job
+                job.timeout = Task { [weak self] in
+                    do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) }
+                    catch { return }
+                    guard let self, self.pending[id] != nil else { return }
+                    self.finish(id, .failure(URLError(.timedOut)))
+                    if path == "/ping" { self.reset() }
+                }
+                if !control.sendData(RTCDataBuffer(data: data, isBinary: false)) { reset() }
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.finish(id, .failure(CancellationError())) }
+        }
+    }
+
+    private func finish(_ id: UInt32, _ result: Result<(Int, Data), Error>) {
+        guard let job = pending.removeValue(forKey: id) else { return }
+        job.timeout?.cancel()
+        job.reply.resume(with: result)
+    }
+
+    private func receive(_ data: Data) {
+        guard data.count <= 1024, let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return }
+        if reply.id == nil, paired, reply.unpaired == true { onUnpair?(); return }
+        if reply.id == nil, paired, let screen = reply.screen {
+            onScreen?(screen)
+            return
+        }
+        guard let id = reply.id, let job = pending[id], let status = reply.status,
+              (200...599).contains(status) else { return }
+        if job.path == "/pair" && status == 200 {
+            guard let session = reply.session, Signal.validKey(session.key),
+                  let encoded = try? JSONEncoder().encode(session) else {
+                finish(id, .failure(URLError(.badServerResponse)))
+                return
+            }
+            secret = session.key
+            paired = true
+            finish(id, .success((status, encoded)))
+        } else {
+            finish(id, .success((status, Data())))
+        }
+    }
+
+    private func picture(_ data: Data) {
+        guard (9...12008).contains(data.count) else { return }
+        let id = data.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        let size = data.dropFirst(4).prefix(4).reduce(0) { ($0 << 8) | Int($1) }
+        guard let job = pending[id], job.path == "/frame" else { return }
+        guard (1...2097152).contains(size), job.size == nil || job.size == size,
+              job.image.count + data.count - 8 <= size else {
+            finish(id, .failure(URLError(.badServerResponse)))
+            return
+        }
+        job.size = size
+        job.image.append(data.dropFirst(8))
+        if job.image.count == size { finish(id, .success((200, job.image))) }
+    }
+}
+
+// WebRTC delivers callbacks on its signaling thread. Dispatch in order so
+// the picture chunks arrive at the main actor in wire order.
+extension WebLink: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.peer === pc else { return }
+            switch channel.label {
+            case "control" where self.control == nil: self.control = channel
+            case "pictures" where self.pictures == nil: self.pictures = channel
+            default: self.reset(); return
+            }
+            channel.delegate = self
+        }
+    }
+
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceConnectionState) {
+        guard state == .disconnected || state == .failed || state == .closed else { return }
+        DispatchQueue.main.async { [weak self] in
+            if let self, self.peer === pc { self.reset() }
+        }
+    }
+
+    nonisolated func dataChannelDidChangeState(_ channel: RTCDataChannel) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, channel === self.control || channel === self.pictures else { return }
+            if channel.readyState == .closing || channel.readyState == .closed { self.reset() }
+        }
+    }
+
+    nonisolated func dataChannel(_ channel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
+        let data = buffer.data
+        let binary = buffer.isBinary
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if channel === self.control && !binary { self.receive(data) }
+            if channel === self.pictures && binary { self.picture(data) }
+        }
+    }
+
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    nonisolated func peerConnectionShouldNegotiate(_ pc: RTCPeerConnection) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+}

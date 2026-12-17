@@ -1,0 +1,66 @@
+#!/bin/bash
+# Build the native host and package it for local testing on Apple silicon.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
+    echo "Packaging requires Apple silicon and macOS 14 or newer." >&2
+    exit 1
+fi
+
+./mac/Menu/build.sh
+out="$PWD/target/package"
+archive=Scubadive-macOS-arm64.zip
+mkdir -p "$out"
+work=$(mktemp -d "$out/build.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+stage="$work/stage"
+mkdir "$stage"
+ditto --norsrc target/release/Scubadive.app "$stage/Scubadive.app"
+cp LICENSE THIRD_PARTY.md scripts/qr-license.txt "$stage/"
+ditto --norsrc notices "$stage/notices"
+rust_docs="$(rustc --print sysroot)/share/doc/rust"
+if [[ -f "$rust_docs/COPYRIGHT-library.html" && -d "$rust_docs/licenses" ]]; then
+    mkdir -p "$stage/notices/rust-stdlib"
+    cp "$rust_docs/COPYRIGHT-library.html" "$stage/notices/rust-stdlib/"
+    ditto --norsrc "$rust_docs/licenses" "$stage/notices/rust-stdlib/licenses"
+fi
+
+# Archive only the staged application and notices, never the build tree.
+# Verify the extracted payload so packaging errors also fail the build.
+ditto -c -k --norsrc "$stage" "$work/$archive"
+ditto -x -k "$work/$archive" "$work/check"
+app="$work/check/Scubadive.app"
+codesign --verify --deep --strict "$app"
+for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen; do
+    binary="$app/Contents/MacOS/$tool"
+    test -x "$binary"
+    test "$(lipo -archs "$binary")" = arm64
+    codesign --verify --strict "$binary"
+    signature=$(codesign --display --verbose=4 "$binary" 2>&1)
+    grep -Eq '^Signature=adhoc|flags=.*\(adhoc([,)]|$)' <<< "$signature"
+done
+
+# Reject stale artifacts, drivers, packages or other unexpected app files.
+(
+    cd "$app"
+    test -z "$(find . -type l -print)"
+    find . -type f | LC_ALL=C sort
+) > "$work/files"
+diff -u - "$work/files" <<'LIST'
+./Contents/Info.plist
+./Contents/MacOS/ScubadiveBridge
+./Contents/MacOS/ScubadiveMenu
+./Contents/MacOS/ScubadiveScreen
+./Contents/MacOS/scubadive
+./Contents/Resources/Scubadive.icns
+./Contents/_CodeSignature/CodeResources
+LIST
+for file in LICENSE THIRD_PARTY.md qr-license.txt; do
+    cmp "$stage/$file" "$work/check/$file"
+done
+diff -r "$stage/notices" "$work/check/notices"
+
+mv "$work/$archive" "$out/"
+cd "$out"
+shasum -a 256 "$archive" > "$archive.sha256"
+shasum -a 256 -c "$archive.sha256"

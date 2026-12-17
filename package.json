@@ -1,0 +1,15 @@
+{
+  "name":"scubadive",
+  "private":true,
+  "license":"Apache-2.0",
+  "type":"module",
+  "packageManager":"pnpm@10.33.4",
+  "scripts":{
+    "build":"node scripts/bundle.mjs",
+    "test":"node --test --test-isolation=none tests/mic.test.mjs",
+    "test:browser":"node tests/browser.mjs",
+    "deploy":"pnpm build && wrangler deploy --config wrangler.jsonc"
+  },
+  "dependencies":{"qrcode-generator":"2.0.4"},
+  "devDependencies":{"esbuild":"0.27.4","playwright-core":"1.64.1","wrangler":"4.162.0"}
+}
