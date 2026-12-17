@@ -61,9 +61,16 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+          git diff --exit-code --stat -- web/transport.js
           pnpm test
       - name: Test the Rust host with synthetic inputs
         run: cargo test --locked
+      - name: Pair a mobile browser with a desktop browser and a local test host
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --locked
+          pnpm exec playwright-core install --only-shell chromium
+          pnpm test:browser:local
       - name: Check formatting and lint the host
         if: runner.os == 'Linux'
         run: |

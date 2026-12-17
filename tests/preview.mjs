@@ -1,0 +1,42 @@
+// Test the built site before deployment. WebRTC still uses real signaling.
+export async function preview(page) {
+  if (!process.argv.includes("--preview")) return;
+  await page.route("https://scubadive.dev/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    const file = path === "/" || path === "/pair" ? "/index.html" : path;
+    if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg)$/.test(file)) return route.abort();
+    return route.fulfill({ path: "target/worker-assets" + file });
+  });
+}
+
+// CI exchanges the encrypted signaling packets in memory. The browser still
+// performs the full handshake and sends data through real WebRTC channels.
+const rooms = new Map();
+export async function localSignaling(page) {
+  await page.addInitScript(() => {
+    window.RTCPeerConnection = class extends RTCPeerConnection {
+      constructor(config) { super({...config, iceServers: []}); }
+    };
+  });
+  await page.routeWebSocket(/^wss:\/\/scubadive\.dev\/signal\//, socket => {
+    const {pathname,search} = new URL(socket.url());
+    const role = search === "?host" ? "host" : "phone";
+    const other = role === "host" ? "phone" : "host";
+    const room = rooms.get(pathname) || {};
+    rooms.set(pathname,room);
+    room[role]?.close();
+    room[role] = socket;
+    socket.onClose(() => {
+      if (room[role] !== socket) return;
+      delete room[role];
+      if (!room[other]) rooms.delete(pathname);
+    });
+    socket.onMessage(payload => {
+      if (room[role] === socket) room[other]?.send(payload);
+    });
+    if (room[other]) {
+      room[other].send("paired");
+      socket.send("paired");
+    }
+  });
+}

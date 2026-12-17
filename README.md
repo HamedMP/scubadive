@@ -49,6 +49,6 @@ Either QR works with the phone browser or the optional [Swift iPhone app](ios/RE
 
 The [Swift menu](mac/Menu) runs a [Rust host](src) and embeds a local WebKit page. The [web client](web) and [iPhone app](ios) negotiate a direct connection through a [Cloudflare Worker](cloud/worker.js). Audio and screen images travel over encrypted WebRTC data channels. The private HTTPS mode skips hosted signaling.
 
-[Contributing](CONTRIBUTING.md) covers local checks. CI runs shared Rust and browser checks, builds the Apple silicon app on macOS and compiles the iPhone app for Simulator. Live Skydive testing requires a Mac. See the [development guide](docs/guide.md#development) and [App Store preparation](ios/AppStore/README.md).
+[Contributing](CONTRIBUTING.md) covers local checks and the [four phone and Mac pairings](CONTRIBUTING.md#end-to-end-tests). CI runs shared Rust and browser checks, builds the Apple silicon app on macOS and compiles the iPhone app for Simulator. Live Skydive testing requires a Mac. See the [development guide](docs/guide.md#development) and [App Store preparation](ios/AppStore/README.md).
 
 Scubadive is an independent project with no affiliation with OpenAI. Released under [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY.md).

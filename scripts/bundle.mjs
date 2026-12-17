@@ -1,5 +1,11 @@
 import {build} from "esbuild";
 import {writeFile} from "node:fs/promises";
+// Rust embeds this module directly so Mac builds can stay independent of Node.
+await build({
+  entryPoints: ["web/transport/index.ts"], outfile: "web/transport.js",
+  format: "esm", target: "es2022", bundle: true, minify: true,
+  banner: { js: "// Generated from web/transport/*.ts by pnpm build. Edit the TypeScript sources." },
+});
 await build({entryPoints:["node_modules/qrcode-generator/dist/qrcode.mjs"],outfile:"web/qr.js",format:"esm",minify:true,banner:{js:"/*! "+await readFile("scripts/qr-license.txt","utf8")+"*/"}});
 // Wrap a vector mask rasterized at 32px in a standard Windows icon directory.
 import {deflateSync, crc32} from "node:zlib";

@@ -2,10 +2,11 @@
 import Foundation
 
 // Only invoked on a test simulator with a temporary invitation from the
-// synthetic Mac receiver. Never use a hardware microphone or screen here.
+// Mac discard sink or instrumented browser. No microphone or display capture.
 @MainActor func simulatorSmoke(_ session: Session) async {
     let displayTest = CommandLine.arguments.contains("--scuba-display-test")
-    guard displayTest || CommandLine.arguments.contains("--scuba-smoke") else { return }
+    let browserAudio = CommandLine.arguments.contains("--scuba-browser-audio")
+    guard displayTest || browserAudio || CommandLine.arguments.contains("--scuba-smoke") else { return }
     let dir = URL.documentsDirectory
     let input = dir.appendingPathComponent("scuba-test-invite")
     let result = dir.appendingPathComponent("scuba-test-result")
@@ -21,7 +22,11 @@ import Foundation
             stage = "display pairing"
             for _ in 0..<450 {
                 try await Task.sleep(for: .milliseconds(100))
-                if session.connected { stage = "screen grant" }
+                if session.connected, stage == "display pairing", session.code.isEmpty {
+                    // The screenshot runner must never capture an approval code.
+                    try "READY".write(to: result, atomically: true, encoding: .utf8)
+                    stage = "screen grant"
+                }
                 if session.screenAvailable { stage = "first frame" }
                 if let first = session.frame {
                     stage = "next frame"
@@ -58,15 +63,26 @@ import Foundation
         }
         try await check("/ping", turn: 1)
         // A sample of -1 is nearly silent but all slashes in base64.
-        // Check a sustained stream past the mic timeout and a second turn.
+        // Mark browser turn two with +1 to distinguish it from turn one.
         for turn in 1...2 {
             try await check("/start", turn: turn)
+            var pcm = Data(repeating: turn == 1 ? 0xff : 0, count: 3840)
+            if browserAudio && turn == 2 {
+                for i in stride(from: 0, to: pcm.count, by: 2) { pcm[i] = 1 }
+            }
             for seq in 1...25 {
-                let pcm = Data(repeating: turn == 1 ? 0xff : 0, count: 3840)
                 try await check("/audio", turn: turn, seq: seq, pcm: pcm)
                 try await Task.sleep(for: .milliseconds(80))
             }
             try await check("/mute", turn: turn)
+            if browserAudio {
+                // A higher sequence cannot reopen a muted turn. The browser
+                // independently checks that this packet never reached playback.
+                stage = "late audio after mute"
+                let headers = ["X-Turn": String(turn), "X-Seq": "26"]
+                let (late, _) = try await link.request("/audio", headers: headers, body: pcm)
+                guard late == 409 else { throw URLError(.badServerResponse) }
+            }
         }
         try await check("/end", turn: 2)
         try "PASS".write(to:result,atomically:true,encoding:.utf8)

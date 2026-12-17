@@ -16,7 +16,30 @@ cargo clippy --locked --all-targets -- -D warnings
 
 Dependency downloads may need network access. The build prepares web assets locally. The microphone tests use generated samples and the Rust transport tests use in-memory connections. These checks require no live microphone, screen capture, Skydive account or deployment.
 
-For Apple changes see [Mac menu checks](mac/Menu/README.md) and [iPhone setup](ios/README.md). Browser integration tests, including preview mode, use the live signaling service. Run them separately with synthetic data. Use a dedicated test simulator for any script that replaces an installed app.
+For Apple changes see [Mac menu checks](mac/Menu/README.md) and [iPhone setup](ios/README.md). The shared WebRTC protocol, transport and signaling source lives in [web/transport](web/transport). Edit the TypeScript files, run `pnpm build` and commit the regenerated `web/transport.js` alongside them. CI checks the generated file so Rust can embed it without requiring Node on the Mac.
+
+## End-to-end tests
+
+Run `cargo build --locked` and `pnpm exec playwright-core install --only-shell chromium` after the local checks. Alternatively set `CHROMIUM` to an existing Chromium executable. Run `pnpm test:browser:local` for the self-contained browser test that CI uses. It forwards encrypted signaling messages in memory and uses real WebRTC data channels.
+
+The full matrix uses the live signaling service and the locally built browser bundle. Use a dedicated booted iPhone simulator with no personal data. These tests replace the simulator app and its test pairing, and run a Mac test host with a discard sink. The Mac must have a graphical login, SSH access, Herdr, Rust and Xcode. Sync the same checkout to the Mac before testing. Run from the test workstation with the following environment.
+
+```sh
+export MAC=user@mac
+export HERDR=/absolute/path/to/herdr-core
+export SCUBA_DIR=/absolute/path/to/scubadive
+export SIMULATOR=dedicated-booted-simulator-uuid
+pnpm test:matrix
+```
+
+| Phone | Mac receiver | Coverage |
+| --- | --- | --- |
+| Mobile Chromium | Desktop Chromium | Pair, audio, reload, lock simulation, reconnect, screen permission, frame loss, zoom, revoke and unpair |
+| Mobile Chromium | Menu session in WKWebView | Decode the QR, confirm six digits, check Rust audio and mute replies, reload, restart the mic and unpair |
+| iOS Simulator | Menu session in WKWebView | Approve the QR invitation, ping, stream two 25-packet turns, mute and end |
+| iOS Simulator | Desktop Chromium | Verify synthetic PCM playback, reject late packets, restart, share a generated canvas, revoke and unpair |
+
+Browser processes run on the test workstation. The menu and iPhone simulator run on the Mac. The tests use generated samples and bypass hardware capture. Check the physical mic, camera, Bluetooth routes, backgrounding and Skydive separately before releasing.
 
 ## Pull requests
 

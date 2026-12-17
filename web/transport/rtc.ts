@@ -1,22 +1,38 @@
-const utf8 = new TextEncoder();
-const random = size => crypto.getRandomValues(new Uint8Array(size));
-const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+import { readSignal, type Signal } from "./protocol.ts";
 
-function validate(secret) {
+interface LinkOptions {
+  host: boolean;
+  secret: string;
+  iceServers?: RTCIceServer[];
+  onOpen(control: RTCDataChannel, pictures: RTCDataChannel): void;
+  onClose(): void;
+}
+interface Attempt {
+  ws?: WebSocket;
+  pc?: RTCPeerConnection;
+  deadline?: number;
+  live?: boolean;
+}
+
+const utf8 = new TextEncoder();
+const random = (size: number) => crypto.getRandomValues(new Uint8Array(size));
+const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+
+function validate(secret: string) {
   if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error("Invalid pairing secret");
 }
 
 // The secret is uniformly random. The relay learns a room digest only.
 // Distinct domains prevent using a room ID or a reflected packet as a key.
-async function derive(secret, host) {
-  const digest = label => crypto.subtle.digest("SHA-256", utf8.encode("scubadive/v1/" + label + "/" + secret));
-  const key = async (label, usage) => crypto.subtle.importKey("raw", await digest(label), "AES-GCM", false, [usage]);
+async function derive(secret: string, host: boolean) {
+  const digest = (label: string) => crypto.subtle.digest("SHA-256", utf8.encode("scubadive/v1/" + label + "/" + secret));
+  const key = async (label: string, usage: KeyUsage) => crypto.subtle.importKey("raw", await digest(label), "AES-GCM", false, [usage]);
   const room = hex(new Uint8Array(await digest("room")));
   const tx = await key(host ? "host" : "phone", "encrypt");
   const rx = await key(host ? "phone" : "host", "decrypt");
   return {
     room,
-    async seal(message) {
+    async seal(message: Signal) {
       const iv = random(12);
       const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, tx, utf8.encode(JSON.stringify(message)));
       const packet = new Uint8Array(12 + data.byteLength);
@@ -24,21 +40,21 @@ async function derive(secret, host) {
       packet.set(new Uint8Array(data), 12);
       return btoa(String.fromCharCode(...packet));
     },
-    async open(text) {
+    async open(text: unknown) {
       if (typeof text !== "string" || text.length > 65536) throw new Error("Invalid signaling packet");
       const packet = Uint8Array.from(atob(text), c => c.charCodeAt(0));
       const data = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packet.subarray(0, 12) }, rx, packet.subarray(12));
-      return JSON.parse(new TextDecoder().decode(data));
+      return readSignal(JSON.parse(new TextDecoder().decode(data)));
     },
   };
 }
 
-// Legacy clients and the native iPhone app need a complete SDP. Bound the wait
+// Legacy clients need a complete SDP. Bound the wait
 // so that candidates on the local network can still be tried.
-async function describe(pc, description) {
+async function describe(pc: RTCPeerConnection, description: RTCSessionDescriptionInit) {
   await pc.setLocalDescription(description);
   if (pc.iceGatheringState !== "complete") {
-    await new Promise(resolve => {
+    await new Promise<void>(resolve => {
       const finish = () => {
         clearTimeout(timer);
         pc.removeEventListener("icegatheringstatechange", changed);
@@ -51,17 +67,18 @@ async function describe(pc, description) {
       pc.addEventListener("icegatheringstatechange", changed);
     });
   }
+  if (!pc.localDescription) throw new Error("Missing local description");
   return pc.localDescription.sdp;
 }
 
-export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
+export function createLink({ host, secret, onOpen, onClose, iceServers = [] }: LinkOptions) {
   validate(secret);
-  let current;
+  let current: Attempt | undefined;
   let closed = false;
-  let retryTimer;
+  let retryTimer: number | undefined;
   let delay = 500;
 
-  function reset(attempt, immediate = false) {
+  function reset(attempt: Attempt | undefined, immediate = false) {
     if (closed || current !== attempt) return;
     current = undefined;
     clearTimeout(retryTimer);
@@ -78,31 +95,32 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
 
   function start() {
     if (closed || current) return;
-    const attempt = current = {};
+    const attempt: Attempt = {};
+    current = attempt;
     attempt.deadline = setTimeout(() => reset(attempt), 75000);
     connect(attempt, secret).catch(() => reset(attempt));
   }
 
-  async function connect(attempt, invitation) {
+  async function connect(attempt: Attempt, invitation: string) {
     const cipher = await derive(invitation, host);
     if (current !== attempt) return;
     const ws = attempt.ws = new WebSocket("wss://scubadive.dev/signal/" + cipher.room + (host ? "?host" : ""));
     const fail = () => reset(attempt);
-    let phase = "waiting";
+    let phase: "waiting" | "hello" | "offer" | "answer" | "connecting" = "waiting";
     // A peer may close its socket just before our second channel opens.
     ws.onclose = ws.onerror = () => {
       if (!attempt.live && phase !== "connecting") fail();
     };
 
-    const channels = new Map();
-    const early = [];
+    const channels = new Map<string, RTCDataChannel>();
+    const early: [RTCDataChannel, unknown][] = [];
     // Channels can open in either order. Preserve a small initial hello
     // until the application has installed its own message handlers.
-    function buffer(event) {
+    function buffer(this: RTCDataChannel, event: MessageEvent<unknown>) {
       if (early.length >= 8) return fail();
-      early.push([event.target, event.data]);
+      early.push([this, event.data]);
     }
-    function attach(channel) {
+    function attach(channel: RTCDataChannel) {
       if (current !== attempt) return channel.close();
       if (!["control", "pictures"].includes(channel.label) || channels.has(channel.label)) return fail();
       channels.set(channel.label, channel);
@@ -114,7 +132,7 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
         if (current !== attempt || attempt.live || channels.size !== 2) return;
         const control = channels.get("control");
         const pictures = channels.get("pictures");
-        if (control.readyState !== "open" || pictures.readyState !== "open") return;
+        if (control?.readyState !== "open" || pictures?.readyState !== "open") return;
         attempt.live = true;
         clearTimeout(attempt.deadline);
         delay = 500;
@@ -132,7 +150,7 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
 
     // Encrypt in order so the SDP always arrives before its candidates.
     let sending = Promise.resolve();
-    function send(message) {
+    function send(message: Signal) {
       sending = sending.then(async () => {
         if (current !== attempt || attempt.live) return;
         const packet = await cipher.seal(message);
@@ -142,24 +160,26 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
     }
 
     let trickle = false;
-    async function local(description, echo) {
-      const message = { type: description.type, echo };
-      if (host) message.nonce = nonce;
+    async function local(description: RTCSessionDescriptionInit, echo: string) {
+      function announce(sdp: string) {
+        const common = { echo, sdp, trickle: trickle || undefined };
+        return host ? send({ ...common, type: "offer", nonce }) : send({ ...common, type: "answer" });
+      }
       if (!trickle) {
-        message.sdp = await describe(pc, description);
-        return send(message);
+        return announce(await describe(pc, description));
       }
       // Safari may emit candidates before setLocalDescription resolves.
-      const buffered = [];
+      const buffered: RTCIceCandidateInit[] = [];
       let announced = false;
-      const publish = candidate => send({ type: "ice", echo, candidate }).catch(fail);
+      const publish = (candidate: RTCIceCandidateInit) => send({ type: "ice", echo, candidate }).catch(fail);
       pc.onicecandidate = ({candidate}) => {
         if (!candidate || attempt.live || current !== attempt) return;
         if (!announced) buffered.push(candidate.toJSON());
         else publish(candidate.toJSON());
       };
       await pc.setLocalDescription(description);
-      await send({ ...message, trickle: true, sdp: description.sdp });
+      if (!description.sdp) throw new Error("Missing SDP");
+      await announce(description.sdp);
       announced = true;
       for (const candidate of buffered) publish(candidate);
     }
@@ -167,8 +187,8 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
     // The phone challenges the offer and the host challenges the answer.
     // Previously recorded descriptions cannot authorize a new transport.
     const nonce = hex(random(16));
-    let pc;
-    async function receive(text) {
+    let pc: RTCPeerConnection;
+    async function receive(text: unknown) {
       if (current !== attempt || attempt.live) return;
       if (phase === "waiting") {
         if (text !== "paired") return fail();
@@ -204,14 +224,14 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
         return;
       }
       if (message.type !== phase) return fail();
-      if (phase === "hello") {
+      if (message.type === "hello") {
         trickle = message.trickle === true;
         phase = "answer";
         await local(await pc.createOffer(), message.nonce);
       } else {
         if (message.echo !== nonce) return fail();
-        await pc.setRemoteDescription({ type: phase, sdp: message.sdp });
-        if (phase === "offer") {
+        await pc.setRemoteDescription({ type: message.type, sdp: message.sdp });
+        if (message.type === "offer") {
           trickle = message.trickle === true;
           await local(await pc.createAnswer(), message.nonce);
         }
@@ -226,7 +246,7 @@ export function createLink({ host, secret, onOpen, onClose, iceServers = [] }) {
 
   start();
   return {
-    rotate(next) {
+    rotate(next: string) {
       validate(next);
       secret = next;
     },

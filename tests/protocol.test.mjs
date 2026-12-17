@@ -1,0 +1,59 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readRequest, readReply, readSignal, readSession } from "../web/transport/protocol.ts";
+
+const key = "ab".repeat(32);
+const nonce = key.slice(0,32);
+const base = {id: 1, key};
+const audio = { ...base, path:"/audio", turn:Date.now(), seq:1, audio:"/".repeat(5120) };
+
+for (const command of [
+  { path:"/pair", code:"001234" }, { path:"/start", turn:1 }, { path:"/mute", turn:1 },
+  { path:"/ping" }, { path:"/frame" }, { path:"/end" }, { path:"/skydive/open" },
+  { path:"/skydive/stop" }, audio,
+]) {
+  test(command.path+" accepts the native payload and drops unrelated fields",()=>{
+    const expected = { ...base, ...command };
+    assert.deepEqual(readRequest({...expected, method:"PUT", url:"other", headers:{}, unused:1}),expected);
+  });
+}
+
+test("untrusted request fields cannot select arbitrary routes or invalid turns",()=>{
+  for (const bad of [null, [], 1, "hello", {},
+    ...[0, -1, 2**32, 1.1, "1"].map(id=>({...audio,id})),
+    ...[0, -1, 1.5, 2**53, true].flatMap(n=>[{...audio,turn:n},{...audio,seq:n}]),
+    ...["/approve","/admin","/start?foo","/mute/","https://example.com/","/skydive/launch"].map(path=>({...audio,path})),
+    ...["1"," 123456",123456,"1234567","a12345"].map(code=>({...base,path:"/pair",code})),
+    ...[key.slice(1),key+"a","0".repeat(63)+"x",null].map(key=>({...audio,key})),
+    ...[" ", "1".repeat(5119), ".".repeat(5120), "0".repeat(5121), null].map(s=>({...audio,audio:s})),
+  ]) assert.throws(()=>readRequest(bad));
+});
+
+test("replies preserve session capabilities and distinguish unsolicited events",()=>{
+  const session={key, screen:true, skydive:false, canShare:true};
+  const reply={id:1,status:200,session,skydive:false};
+  assert.deepEqual(readReply(reply), reply);
+  assert.deepEqual(readReply({screen:false}), {screen:false});
+  assert.deepEqual(readReply({unpaired:true}), {unpaired:true});
+  assert.equal(readReply({id:0xffffffff,status:204}).status,204);
+  for (const invalid of [{...session,screen:"yes"},{...session,canShare:0},{...session,skydive:"no"},{...session,key:1}]) {
+    assert.throws(()=>readSession(invalid));
+    assert.throws(()=>readReply({...reply,session:invalid}));
+  }
+  for(const bad of [{id:1,unpaired:true},{screen:1},{id:1,status:600},{id:1,status:199},{id:0,status:200}])
+    assert.throws(()=>readReply(bad));
+});
+
+test("signal decoding handles both incremental and legacy negotiation",()=>{
+  const echo = "23".repeat(16);
+  const sdp = "v=0";
+  for(const entry of [{type:"hello",nonce},{type:"offer",nonce,echo,sdp},{type:"answer",sdp,echo}]) {
+    assert.deepEqual(readSignal(entry),{...entry,trickle:false});
+    assert.deepEqual(readSignal({...entry,trickle:true}),{...entry,trickle:true});
+  }
+  const ice={type:"ice",echo,candidate:{candidate:"candidate:1",sdpMid:"0",sdpMLineIndex:0}};
+  assert.deepEqual(readSignal(ice),ice);
+  for (const bad of [{type:"hello",nonce:"bad"},{type:"offer",echo,sdp},{type:"answer",echo:123,sdp},
+    {...ice,echo:"old"},{...ice,candidate:null},{...ice,candidate:{candidate:"x",sdpMLineIndex:1}}])
+    assert.throws(()=>readSignal(bad));
+});

@@ -2,6 +2,14 @@
 
 These are drafts for the owner. [English listing](en-US.md) contains the product page fields. [Review notes](review-notes.txt) can be pasted into App Review Information after testing the steps on the release build.
 
+## Where to publish
+
+1. In [App Store Connect → Apps](https://appstoreconnect.apple.com/apps), use **+ → New App** and select iOS. Choose your team's registered bundle identifier and a unique SKU. If the store name is taken, try a descriptive name such as **Scubadive Remote Mic**. Confirm availability in the form. Keep the bundle ID consistent with the archive.
+2. Open the signed iOS archive in Xcode Organizer. Check the version and build number, choose **Validate App**, and resolve any issues. After approval to upload, use **Distribute App → App Store Connect → Upload**. Check [Apple's upload guide](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/) for current requirements.
+3. In [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/), select the processed build and complete any encryption prompts. Test both laptop receivers on a physical iPhone, including mute, restart, lock and reconnect.
+4. In the iOS version page, add the listing, screenshots, support URL and review notes. Complete the privacy, encryption, age rating, contact, pricing and availability fields below. Select the tested build and choose a release option.
+5. After release approval, select **Add for Review** and open the draft to **Submit for Review**. A manual release still requires you to release the approved version.
+
 ## Prepare the build
 
 - [ ] Confirm the developer team, registered bundle ID, app record, display name availability, version and unused build number. The project currently targets iPhone on iOS 17 or later. Check [Apple’s upload requirements](https://developer.apple.com/support/upcoming-requirements/) for the build SDK and Xcode version.

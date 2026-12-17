@@ -5,6 +5,7 @@ const record = "scubadive.pair.v1";
 const owner = "scubadive.tab";
 const here = crypto.randomUUID();
 let active;
+let unwatch;
 
 function wrappingKey(candidate) {
   return new Promise((resolve, reject) => {
@@ -30,13 +31,33 @@ function wrappingKey(candidate) {
 // or media receivers against the same saved peer.
 export function claimPair(onRelease) {
   if (!active) return;
-  localStorage.setItem(owner, here);
-  function check() {
-    if (!active || (localStorage.getItem(owner) === here && localStorage.getItem(record) === active)) return;
+  unwatch?.();
+  function release() {
+    if (unwatch !== detach) return;
+    detach();
     active = undefined;
+    onRelease();
+  }
+  function check() {
+    try {
+      if (localStorage.getItem(owner) === here && localStorage.getItem(record) === active) return;
+    } catch {
+      // Storage access can be revoked while the microphone is live.
+    }
+    release();
+  }
+  function detach() {
     window.removeEventListener("storage", check);
     window.removeEventListener("pageshow", check);
-    onRelease();
+    unwatch = undefined;
+  }
+  unwatch = detach;
+  try {
+    if (localStorage.getItem(record) !== active) return queueMicrotask(release);
+    localStorage.setItem(owner, here);
+  } catch {
+    // Let the caller finish setting up the transport before tearing it down.
+    return queueMicrotask(release);
   }
   window.addEventListener("storage", check);
   window.addEventListener("pageshow", check);
@@ -74,10 +95,16 @@ export async function savedPair() {
 }
 
 export function forgetPair() {
+  unwatch?.();
   if (!active) return;
-  if (localStorage.getItem(record) === active) {
-    localStorage.removeItem(record);
-    localStorage.removeItem(owner);
-  }
+  const previous = active;
   active = undefined;
+  try {
+    if (localStorage.getItem(record) === previous) {
+      localStorage.removeItem(record);
+      localStorage.removeItem(owner);
+    }
+  } catch {
+    // Local storage failures must never prevent stopping capture or /end.
+  }
 }

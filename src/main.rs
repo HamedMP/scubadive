@@ -260,11 +260,6 @@ fn routes(state: Host) -> Router {
             include_str!("../web/reef.js"),
         ),
         (
-            "/rtc.js",
-            "application/javascript",
-            include_str!("../web/rtc.js"),
-        ),
-        (
             "/transport.js",
             "application/javascript",
             include_str!("../web/transport.js"),

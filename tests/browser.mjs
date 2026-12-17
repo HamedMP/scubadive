@@ -1,3 +1,5 @@
+import {readFile} from "node:fs/promises";
+import {preview, localSignaling} from "./preview.mjs";
 // Launch two clean browser contexts against the real public client.
 // Pair with the loopback discard sink, never with an existing user session.
 import {spawn} from "node:child_process";
@@ -21,14 +23,8 @@ try {
   const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const assetErrors = [];
   for (const page of [phone,laptop]) {
-    if (process.argv.includes("--preview")) {
-      await page.route("https://scubadive.dev/**", route => {
-        const path = new URL(route.request().url()).pathname;
-        const file = path === "/" || path === "/pair" ? "/index.html" : path;
-        if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg)$/.test(file)) return route.abort();
-        return route.fulfill({ path: "target/worker-assets" + file });
-      });
-    }
+    await preview(page);
+    if (process.argv.includes("--local")) await localSignaling(page);
     page.on("console",m=>{if(m.type()==="error") console.log("console",m.text().replace(/[0-9a-f]{48,}/g,"…").slice(0,200))});
     page.on("response", r => {
       if (r.ok()) return;
@@ -271,13 +267,22 @@ try {
   console.log("Screen consent, cancellation, live multi-packet frames, simultaneous mic and revocation passed");
   assert.equal(await laptop.locator("#water").getAttribute("aria-pressed"),"false");
   const imageURL=await laptop.locator('meta[property="og:image"]').getAttribute('content');
-  const img=await laptop.request.get(imageURL);
-  assert.equal(img.status(),200);
-  assert.equal(img.headers()['content-type'],'image/jpeg');
-  console.log("Water sound control and live OG image passed");
+  assert.equal(new URL(imageURL).origin,"https://scubadive.dev");
+  if (process.argv.includes("--preview")) {
+    const path = new URL(imageURL).pathname;
+    assert.match(path,/^\/[\w.-]+\.jpg$/);
+    const image = await readFile("target/worker-assets" + path);
+    const icon = await readFile("target/worker-assets/favicon.ico");
+    assert.equal(image.readUInt16BE(),0xffd8);
+    assert.equal(icon.readUInt32BE(),0x00000100);
+  } else {
+    const image=await laptop.request.get(imageURL);
+    assert.equal(image.status(),200);
+    assert.equal(image.headers()["content-type"],"image/jpeg");
+    assert.equal((await phone.request.get("https://scubadive.dev/favicon.ico")).status(),200);
+  }
+  console.log("Water sound control, social image and favicon passed");
   console.log("Standalone desktop QR, mobile default entry and browser playback passed");
-  const favicon=await phone.request.get("https://scubadive.dev/favicon.ico");
-  assert.equal(favicon.status(),200);
   assert.deepEqual(assetErrors, []);
   console.log("Two synthetic microphone turns, confirmed mute, no public HTTP voice posts, clean shutdown passed");
 } catch(e) {

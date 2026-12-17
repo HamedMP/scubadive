@@ -5,10 +5,16 @@
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "scripts": {
-    "build": "node scripts/bundle.mjs",
-    "test": "node --test --test-isolation=none tests/mic.test.mjs",
+    "build": "pnpm typecheck && node scripts/bundle.mjs",
+    "test": "node --test tests/*.test.mjs",
     "test:browser": "node tests/browser.mjs",
-    "deploy": "pnpm build && wrangler deploy --config wrangler.jsonc"
+    "deploy": "pnpm build && wrangler deploy --config wrangler.jsonc",
+    "typecheck": "tsc --noEmit",
+    "test:web-menu": "node tests/web-menu.mjs",
+    "test:ios-web": "node tests/ios-display.mjs",
+    "test:ios-menu": "./tests/ios-smoke.sh",
+    "test:matrix": "node tests/matrix.mjs",
+    "test:browser:local": "node tests/browser.mjs --preview --local"
   },
   "dependencies": {
     "jsqr": "1.4.0",
@@ -17,6 +23,7 @@
   "devDependencies": {
     "esbuild": "0.27.4",
     "playwright-core": "1.64.1",
+    "typescript": "5.9.3",
     "wrangler": "4.162.0"
   }
 }
