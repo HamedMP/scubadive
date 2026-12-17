@@ -131,7 +131,7 @@ import UIKit
     private func ping() async {
         // The Mac serializes app commands with pings and may take several
         // seconds to quit. Resume heartbeats after the bounded command.
-        guard let link, !key.isEmpty, pingID == nil, skydiveAction == nil,
+        guard let link, !key.isEmpty, pingID == nil, skydiveAction == nil, phase != .starting,
               foreground || phase == .live else { return }
         let id = UUID()
         pingID = id
@@ -188,6 +188,17 @@ import UIKit
                 return
             }
             do {
+                try await mic.prepare { [weak self] bytes, level in
+                    self?.upload(bytes, level: level, current: current)
+                }
+            } catch {
+                if current == turn, phase == .starting {
+                    mute((error as? MicError)?.errorDescription ?? "iPhone audio interrupted. Tap to retry.")
+                }
+                return
+            }
+            guard current == turn, phase == .starting, foreground else { return }
+            do {
                 let (status, _) = try await link.request("/start", headers: headers(current), body: nil)
                 guard current == turn, phase == .starting else { return }
                 guard status == 204 else {
@@ -195,15 +206,14 @@ import UIKit
                     case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
                     case 423: mute("Resume laptop audio first.")
                     case 424: mute("Open Skydive on your Mac and leave it muted. Then tap the mic again.")
-                    default: mute("Check the microphone on your laptop.")
+                    case 409: mute("The Mac closed this audio turn. Tap again.")
+                    case 503: mute("Mac audio unavailable. Check BlackHole and Accessibility on your Mac.")
+                    default: mute("Your laptop declined audio (\(status)). Check the Mac menu.")
                     }
                     return
                 }
                 seq = 0
                 inFlight = 0
-                try mic.start { [weak self] bytes, level in
-                    self?.upload(bytes, level: level, current: current)
-                }
                 phase = .live
                 lastPacket = Date()
                 watchdog = Task { [weak self] in
@@ -219,7 +229,9 @@ import UIKit
                     }
                 }
             } catch {
-                if current == turn, phase == .starting { mute("Couldn’t start audio. Check your phone and laptop.") }
+                if current == turn, phase == .starting {
+                    mute("No reply from your laptop (\((error as NSError).code)). Check its connection and tap again.")
+                }
             }
         }
     }
@@ -256,7 +268,7 @@ import UIKit
             let result = try? await link.request("/mute", headers: auth, body: nil)
             if generation == id, turn == current {
                 muteRequest = nil
-                if result?.0 != 204, phase == .muted {
+                if result?.0 != 204, phase == .muted, message.isEmpty {
                     message = "Phone muted. Check your laptop’s microphone."
                 }
             }

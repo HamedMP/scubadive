@@ -6,10 +6,31 @@ import Foundation
 /// sent in the URL. The two AES keys deliberately have different domains.
 @MainActor
 final class Signal {
+    private struct Candidate: Codable {
+        let candidate: String
+        let sdpMid: String?
+        let sdpMLineIndex: Int32?
+    }
+
+    private struct Message: Codable {
+        let type: String
+        var nonce: String?
+        var echo: String?
+        var sdp: String?
+        var trickle: Bool?
+        var candidate: Candidate?
+    }
+
     private let session: URLSession
     private let socket: URLSessionWebSocketTask
     private let tx: SymmetricKey
     private let rx: SymmetricKey
+    // The delegate may fire before setLocalDescription returns. Use a single
+    // consumer started after the answer, bounded below the room packet limit.
+    private let localICE = AsyncStream<Candidate>.makeStream(bufferingPolicy: .bufferingOldest(120))
+    private var sending: Task<Void, Never>?
+    private var receiving: Task<Void, Never>?
+    private var closed = false
 
     init(secret: String) throws {
         guard Self.validKey(secret) else { throw URLError(.userAuthenticationRequired) }
@@ -40,11 +61,24 @@ final class Signal {
     }
 
     func close() {
+        closed = true
+        localICE.continuation.finish()
+        sending?.cancel()
+        receiving?.cancel()
+        sending = nil
+        receiving = nil
         socket.cancel(with: .normalClosure, reason: nil)
         session.invalidateAndCancel()
     }
 
-    private func send(_ payload: [String: String]) async throws {
+    func generated(_ candidate: RTCIceCandidate) {
+        guard !closed, !candidate.sdp.isEmpty else { return }
+        localICE.continuation.yield(Candidate(candidate: candidate.sdp, sdpMid: candidate.sdpMid,
+                                              sdpMLineIndex: candidate.sdpMLineIndex))
+    }
+
+    private func send(_ payload: Message) async throws {
+        guard !closed else { throw CancellationError() }
         let data = try JSONEncoder().encode(payload)
         // CryptoKit's combined representation is nonce || ciphertext || tag,
         // matching the browser's 12-byte IV followed by WebCrypto output.
@@ -54,17 +88,46 @@ final class Signal {
         try await socket.send(.string(packet.base64EncodedString()))
     }
 
+    private func receive() async throws -> Message {
+        guard case let .string(text) = try await socket.receive(),
+              let packet = Data(base64Encoded: text) else { throw URLError(.badServerResponse) }
+        let data = try AES.GCM.open(AES.GCM.SealedBox(combined: packet), using: rx)
+        return try JSONDecoder().decode(Message.self, from: data)
+    }
+
+    private func exchangeICE(_ peer: RTCPeerConnection, nonce: String, echo: String) {
+        sending = Task {
+            for await candidate in localICE.stream {
+                guard !Task.isCancelled, !closed else { return }
+                do { try await send(Message(type: "ice", echo: echo, candidate: candidate)) }
+                catch { return }
+            }
+        }
+        receiving = Task {
+            // The browser closes signaling as soon as its channels open.
+            // A socket close here need not invalidate an established route.
+            while !Task.isCancelled, !closed, let message = try? await receive() {
+                guard !closed, message.type == "ice", message.echo == nonce,
+                      let route = message.candidate, !route.candidate.isEmpty,
+                      (route.sdpMLineIndex ?? 0) == 0 else { continue }
+                // This session negotiated exactly one application m-line.
+                let candidate = RTCIceCandidate(sdp: route.candidate, sdpMLineIndex: 0, sdpMid: route.sdpMid)
+                await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                    // Skip an unsupported route without dropping other candidates.
+                    peer.add(candidate) { _ in done.resume() }
+                }
+            }
+        }
+    }
+
     func negotiate(_ peer: RTCPeerConnection) async throws {
         socket.resume()
         guard case .string("paired") = try await socket.receive() else { throw URLError(.badServerResponse) }
         let nonce = Self.hex((0..<16).map { _ in UInt8.random(in: 0...255) })
-        try await send(["type": "hello", "nonce": nonce])
-        guard case let .string(text) = try await socket.receive(),
-              let packet = Data(base64Encoded: text) else { throw URLError(.badServerResponse) }
-        let data = try AES.GCM.open(AES.GCM.SealedBox(combined: packet), using: rx)
-        let offer = try JSONDecoder().decode([String: String].self, from: data)
-        guard offer["type"] == "offer", offer["echo"] == nonce,
-              let echo = offer["nonce"], echo.utf8.count == 32, let sdp = offer["sdp"] else {
+        try await send(Message(type: "hello", nonce: nonce, trickle: true))
+        let offer = try await receive()
+        guard offer.type == "offer", offer.echo == nonce,
+              let echo = offer.nonce, echo.utf8.count == 32, let sdp = offer.sdp else {
             throw URLError(.userAuthenticationRequired)
         }
         let media = sdp.split(whereSeparator: { $0.isNewline }).filter { $0.hasPrefix("m=") }
@@ -89,13 +152,20 @@ final class Signal {
                 if let error { reply.resume(throwing: error) } else { reply.resume() }
             }
         }
-        // Both peers exchange complete SDP. If STUN is blocked, retain LAN
-        // candidates rather than waiting indefinitely for another candidate.
+        if offer.trickle == true {
+            try await send(Message(type: "answer", echo: echo, sdp: answer.sdp, trickle: true))
+            guard !closed else { throw CancellationError() }
+            exchangeICE(peer, nonce: nonce, echo: echo)
+            return
+        }
+        // Legacy hosts require a complete SDP. Bound the wait for blocked STUN.
+        localICE.continuation.finish()
         for _ in 0..<90 {
+            guard !closed else { throw CancellationError() }
             if peer.iceGatheringState == .complete { break }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         guard let local = peer.localDescription else { throw URLError(.badServerResponse) }
-        try await send(["type": "answer", "echo": echo, "sdp": local.sdp])
+        try await send(Message(type: "answer", echo: echo, sdp: local.sdp))
     }
 }

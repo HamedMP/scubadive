@@ -1,98 +1,87 @@
 import AVFoundation
 import Foundation
 
-// One converter per tap preserves audio phase between hardware buffers.
-private final class Packetizer {
-    private let converter: AVAudioConverter
-    private let output: AVAudioPCMBuffer
-    private var bytes = Data()
-    private var peak = 0
-
-    init(_ input: AVAudioFormat) throws {
-        guard input.sampleRate > 0, input.channelCount > 0,
-              let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000,
-                                         channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: input, to: format),
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096) else {
-            throw MicError.unavailable
-        }
-        self.converter = converter
-        self.output = buffer
-        bytes.reserveCapacity(3840)
-    }
-
-    func process(_ input: AVAudioPCMBuffer, emit: (Data, Double) -> Void) {
-        var provided = false
-        // Some devices provide a longer hardware buffer than requested.
-        // Pull all available converted samples without replaying the input.
-        while true {
-            output.frameLength = 0
-            var error: NSError?
-            let status = converter.convert(to: output, error: &error) { _, flag in
-                if provided {
-                    flag.pointee = .noDataNow
-                    return nil
-                }
-                provided = true
-                flag.pointee = .haveData
-                return input
-            }
-            guard status != .error, output.frameLength > 0, let samples = output.int16ChannelData?[0] else { return }
-            for i in 0..<Int(output.frameLength) {
-                let value = samples[i]
-                peak = max(peak, abs(Int(value)))
-                bytes.append(UInt8(truncatingIfNeeded: value))
-                bytes.append(UInt8(truncatingIfNeeded: value >> 8))
-                if bytes.count == 3840 {
-                    emit(bytes, Double(peak) / 32768)
-                    bytes.removeAll(keepingCapacity: true)
-                    peak = 0
-                }
-            }
-            if status != .haveData { return }
-        }
-    }
-}
-
-enum MicError: Error { case unavailable }
-
 @MainActor final class Microphone {
     private var engine: AVAudioEngine?
     private var activated = false
+    private var generation = UUID()
+    private var hasInput = false
+    private var tapID = UUID()
 
-    func start(onFrame: @escaping @MainActor (Data, Double) -> Void) throws {
-        let session = AVAudioSession.sharedInstance()
-        #if compiler(>=6.2)
-        try session.setCategory(.record, mode: .default, options: [.allowBluetoothHFP])
-        #else
-        try session.setCategory(.record, mode: .default, options: [.allowBluetooth])
-        #endif
-        try session.setActive(true)
-        activated = true
-        do {
-            let engine = AVAudioEngine()
-            let node = engine.inputNode
-            let format = node.outputFormat(forBus: 0)
-            let packetizer = try Packetizer(format)
-            self.engine = engine
-            node.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
-                packetizer.process(buffer) { data, level in
-                    let created = ProcessInfo.processInfo.systemUptime
-                    Task { @MainActor in
-                        guard ProcessInfo.processInfo.systemUptime - created < 0.16 else { return }
-                        onFrame(data, level)
-                    }
+    // Start the local input first. Hardware activation and Bluetooth route
+    // negotiation must never consume the Mac's 1.5-second audio watchdog.
+    // Wait for a complete converted packet, then discard it. Nothing is sent
+    // until the host acknowledges this specific microphone turn.
+    func prepare(onFrame: @escaping @MainActor (Data, Double) -> Void) async throws {
+        stop()
+        let id = generation
+        for attempt in 0...1 {
+            do {
+                try start(id: id, duplex: attempt == 0, onFrame: onFrame)
+                let deadline = ContinuousClock.now + .seconds(2)
+                while generation == id, !hasInput, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
                 }
+                guard generation == id else { throw CancellationError() }
+                guard hasInput else { throw MicError.unavailable }
+                return
+            } catch {
+                guard generation == id else { throw CancellationError() }
+                stopEngine()
+                if attempt == 1 { throw error }
+                // Retry a transient input-route change with a fresh engine.
+                try await Task.sleep(for: .milliseconds(180))
+                guard generation == id else { throw CancellationError() }
             }
-            engine.prepare()
-            try engine.start()
-        } catch {
-            stop()
-            throw error
         }
     }
 
+    private func start(id: UUID, duplex: Bool,
+                       onFrame: @escaping @MainActor (Data, Double) -> Void) throws {
+        let session = AVAudioSession.sharedInstance()
+        hasInput = false
+        do {
+            let category: AVAudioSession.Category = duplex ? .playAndRecord : .record
+            #if compiler(>=6.2)
+            try session.setCategory(category, mode: .default, options: [.allowBluetoothHFP])
+            #else
+            try session.setCategory(category, mode: .default, options: [.allowBluetooth])
+            #endif
+            try session.setActive(true)
+            activated = true
+        } catch {
+            throw MicError.audioSession((error as NSError).code)
+        }
+        let engine = AVAudioEngine()
+        let node = engine.inputNode
+        let format = node.outputFormat(forBus: 0)
+        let packetizer = try Packetizer(format)
+        self.engine = engine
+        let token = UUID()
+        tapID = token
+        node.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+            packetizer.process(buffer) { data, level in
+                let created = ProcessInfo.processInfo.systemUptime
+                Task { @MainActor [weak self] in
+                    guard let self, self.generation == id, self.tapID == token,
+                          ProcessInfo.processInfo.systemUptime - created < 0.16 else { return }
+                    self.hasInput = true
+                    onFrame(data, level)
+                }
+            }
+        }
+        engine.prepare()
+        do { try engine.start() }
+        catch { throw MicError.engine((error as NSError).code) }
+    }
+
     func stop() {
+        generation = UUID()
+        stopEngine()
+    }
+
+    private func stopEngine() {
+        tapID = UUID()
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
