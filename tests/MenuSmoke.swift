@@ -26,8 +26,11 @@ import CoreImage
         let web = FileManager.default.fileExists(atPath: folder.appendingPathComponent("web").path)
         var confirmed = false
         var scanned = false
+        let restart = folder.appendingPathComponent("scuba-test-restart")
+        var restoring = false
+        session.remember = true // --self-test stores only in process memory
         session.start()
-        for _ in 0..<(web ? 1500 : 600) {
+        for _ in 0..<1500 {
             try? await Task.sleep(for:.milliseconds(100))
             if session.phase == .scan && !scanned {
                 guard let url = decode(session) else { print("Failed to decode QR"); break }
@@ -40,6 +43,16 @@ import CoreImage
                 session.code = code
                 session.approve()
             }
+            if session.phase == .paired, FileManager.default.fileExists(atPath: restart.path) {
+                try? FileManager.default.removeItem(at: restart)
+                guard session.trusted else { break }
+                restoring = true
+                session.stop()
+            } else if restoring && session.phase == .paired {
+                guard session.trusted, !session.screen, session.qr == nil else { break }
+                restoring = false
+                try? "ok".write(to: folder.appendingPathComponent("scuba-test-restored"), atomically: true, encoding: .utf8)
+            }
             if web {
                 if FileManager.default.fileExists(atPath: folder.appendingPathComponent("stop").path) { break }
                 if session.phase == .paired && !confirmed {
@@ -47,8 +60,18 @@ import CoreImage
                     confirmed = true
                     try? "ok".write(to: folder.appendingPathComponent("paired"), atomically: true, encoding: .utf8)
                 }
-                if session.phase == .idle {
-                    exit(confirmed && session.message == "Session ended." ? 0 : 1)
+                if session.phase == .paired {
+                    for (name, paused) in [("pause", true), ("resume", false)] {
+                        let request = folder.appendingPathComponent(name)
+                        guard FileManager.default.fileExists(atPath: request.path), !session.changingAudio else { continue }
+                        if session.paused == paused {
+                            try? FileManager.default.removeItem(at: request)
+                            try? "ok".write(to: folder.appendingPathComponent(name + "-ok"), atomically: true, encoding: .utf8)
+                        } else { session.audioButton() }
+                    }
+                }
+                if session.phase == .idle && !restoring {
+                    exit(confirmed && !session.trusted && session.message == "Session ended." ? 0 : 1)
                 }
                 continue
             }

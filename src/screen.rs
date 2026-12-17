@@ -43,7 +43,11 @@ impl Sharing {
 
     // Only the parent menu's private stdin pipe can grant access. The
     // approval reader has already consumed and verified the six digits.
-    pub fn listen(&self) {
+    pub fn listen(
+        &self,
+        session: Arc<std::sync::Mutex<crate::session::Session>>,
+        allow_screen: bool,
+    ) {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(1);
         std::thread::spawn(move || {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -57,7 +61,22 @@ impl Sharing {
         tokio::spawn(async move {
             while let Some(line) = rx.recv().await {
                 match line.as_str() {
-                    "screen-on" => {
+                    "audio-pause" | "audio-resume" => {
+                        let pause = line == "audio-pause";
+                        let mut state = session.lock().unwrap();
+                        state.set_paused(pause);
+                        if !state.ended {
+                            eprintln!(
+                                "SCUBA {}",
+                                if pause {
+                                    "audio-paused"
+                                } else {
+                                    "audio-resumed"
+                                }
+                            );
+                        }
+                    }
+                    "screen-on" if allow_screen => {
                         let Ok(path) = &executable else {
                             eprintln!("SCUBA screen-denied");
                             continue;

@@ -40,6 +40,7 @@ struct Host {
     origin: String,
     auto: bool,
     menu: bool,
+    remember: bool,
     approval: Option<Arc<Approval>>,
     screen: screen::Sharing,
     menu_screen_control: bool,
@@ -105,10 +106,16 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
                 return Code::FORBIDDEN.into_response();
             }
         }
-        if host.menu_screen_control {
-            host.screen.listen();
+        if host.menu {
+            host.screen
+                .listen(host.session.clone(), host.menu_screen_control);
         }
         if host.menu {
+            // This channel is the menu's private event pipe. Never print a
+            // reusable credential to an interactive console or a normal CLI.
+            if host.remember {
+                eprintln!("SCUBA trust {key}");
+            }
             eprintln!("SCUBA paired");
         } else {
             eprintln!("Paired. The microphone is off.");
@@ -138,10 +145,18 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
     let seq = number(&h, "x-seq");
     let mut session = host.session.lock().unwrap();
     if !session.authorized(auth) {
+        // A ping racing a helper failure must not erase the phone's Keychain
+        // entry. Only explicit revocation invalidates a remembered credential.
+        if host.menu && session.ended && session.recognizes(auth) {
+            return Code::SERVICE_UNAVAILABLE.into_response();
+        }
         return Code::UNAUTHORIZED.into_response();
     }
     match uri.path() {
         "/ping" => {
+            if host.menu {
+                eprintln!("SCUBA heartbeat");
+            }
             let state = if host.screen.enabled() { "on" } else { "off" };
             let control = if host.app_control { "on" } else { "off" };
             return (
@@ -164,7 +179,10 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
             })
         }
         "/end" => {
-            session.end();
+            if host.menu {
+                eprintln!("SCUBA forget");
+            }
+            session.revoke();
             Code::NO_CONTENT
         }
         "/start" if turn > 0 => {
@@ -351,6 +369,26 @@ async fn main() -> Result<()> {
     let menu = args
         .get(1)
         .is_some_and(|s| matches!(s.as_str(), "--menu" | "--menu-tailscale"));
+    let restore = menu && args.get(2).is_some_and(|arg| arg == "--restore");
+    if restore {
+        ensure!(
+            !share && !std::io::stdin().is_terminal(),
+            "Restore requires a private menu pipe and sharing off"
+        );
+        args.remove(2);
+    }
+    let paused = restore && args.get(2).is_some_and(|arg| arg == "--paused");
+    if paused {
+        args.remove(2);
+    }
+    let remember = menu && !restore && args.get(2).is_some_and(|arg| arg == "--remember");
+    if remember {
+        ensure!(
+            !std::io::stderr().is_terminal(),
+            "Remembering a phone requires the private menu pipe"
+        );
+        args.remove(2);
+    }
     if menu {
         args[1] = if args[1] == "--menu" {
             "--web"
@@ -399,6 +437,14 @@ async fn main() -> Result<()> {
         format!("http://{}", listener.local_addr()?)
     };
     let mut session = Session::new(bridge::open(target)?);
+    if restore {
+        let mut saved = String::new();
+        std::io::stdin().read_line(&mut saved)?;
+        ensure!(saved.ends_with('\n'), "Missing saved phone");
+        saved.pop();
+        session.restore(saved)?;
+        session.set_paused(paused);
+    }
     let screen = screen::Sharing::new(share)?;
     let via_web = args.get(1).is_some_and(|s| s == "--web");
     let phone_origin = if via_web {
@@ -413,7 +459,7 @@ async fn main() -> Result<()> {
             reply: Mutex::new(None),
         })
     });
-    if via_web {
+    if via_web && !restore {
         session.set_code(&manual);
     }
     let link = format!("{phone_origin}#{}", session.invite());
@@ -428,7 +474,15 @@ async fn main() -> Result<()> {
             eprintln!("Private host tab: {local}");
         }
     }
-    if menu {
+    if restore {
+        if via_web {
+            eprintln!(
+                "SCUBA host {origin}/relay#resume.{}",
+                session.approved_key()?
+            );
+        }
+        eprintln!("SCUBA restored");
+    } else if menu {
         if via_web {
             eprintln!("SCUBA host {origin}/relay#{}", session.invite());
             eprintln!("SCUBA manual {manual}");
@@ -459,10 +513,16 @@ async fn main() -> Result<()> {
         screen,
         approval,
         menu,
+        remember,
         app_control: menu && target == "skydive",
         menu_screen_control: menu && matches!(target, "skydive" | "mac"),
         auto: target == "test" && args.len() == 1,
     };
+    if restore {
+        state
+            .screen
+            .listen(state.session.clone(), state.menu_screen_control);
+    }
     let app = routes(state.clone());
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     let mut tick = tokio::time::interval(Duration::from_millis(100));

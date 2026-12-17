@@ -17,8 +17,22 @@ pub fn open(target: &str) -> Result<Box<dyn Sink>> {
     if !matches!(target, "mac" | "skydive") {
         return audio::open(target);
     }
+    let bridge = std::env::current_exe()?.with_file_name("ScubadiveBridge");
+    let mut cmd = Command::new(&bridge);
+    #[cfg(target_os = "macos")]
+    let device = {
+        // Resolve once, pin both sides to that virtual device for every turn.
+        let selected = Command::new(&bridge).arg("--audio-uid").output()?;
+        ensure!(
+            selected.status.success(),
+            "Install Scubadive Mic or BlackHole 2ch"
+        );
+        let uid = String::from_utf8(selected.stdout)?.trim().to_owned();
+        cmd.env("SCUBADIVE_AUDIO_UID", &uid);
+        Box::new(audio::apple::Microphone::open(uid)?)
+    };
+    #[cfg(not(target_os = "macos"))]
     let device = audio::open("mac")?;
-    let mut cmd = Command::new(std::env::current_exe()?.with_file_name("ScubadiveBridge"));
     if target == "mac" {
         cmd.arg("--guard-only");
     }
@@ -49,7 +63,9 @@ impl Bridge {
             self.child.stdin.as_mut().context("bridge unavailable")?,
             "{command}"
         )?;
-        Ok(self.replies.recv_timeout(Duration::from_secs(6))?)
+        // A failed voice start may need to verify the rollback as well.
+        let seconds = if command == "start" { 9 } else { 6 };
+        Ok(self.replies.recv_timeout(Duration::from_secs(seconds))?)
     }
 }
 impl Sink for Bridge {

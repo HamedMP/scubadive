@@ -34,8 +34,6 @@ pub fn open(target: &str) -> Result<Box<dyn Sink>> {
     match target {
         #[cfg(target_os = "linux")]
         "linux" => Ok(Box::new(pulse::Microphone::open()?)),
-        #[cfg(target_os = "macos")]
-        "mac" => Ok(Box::new(apple::Microphone::open()?)),
         "stdout" => Ok(Box::new(Output(Some(std::io::stdout())))),
         "test" => Ok(Box::new(Output(None))),
         _ => bail!(
@@ -271,10 +269,10 @@ mod tests {
     }
 }
 
-// Minimal AudioToolbox binding. Bind an explicit BlackHole UID *before*
+// Minimal AudioToolbox binding. Bind an explicit virtual mic UID *before*
 // enqueueing any audio. Device errors must never redirect to speakers.
 #[cfg(target_os = "macos")]
-mod apple {
+pub(crate) mod apple {
     use super::*;
     use anyhow::Context;
     use std::{
@@ -367,7 +365,7 @@ mod apple {
     unsafe impl Send for Queue {}
 
     impl Queue {
-        fn new() -> Result<Self> {
+        fn new(uid: &str) -> Result<Self> {
             let format = Format {
                 rate: 24_000.,
                 format: u32::from_be_bytes(*b"lpcm"),
@@ -398,9 +396,15 @@ mod apple {
                     free: Box::new(std::array::from_fn(|_| AtomicBool::new(true))),
                     started: false,
                 };
-                let uid =
-                    CFStringCreateWithCString(null_mut(), c"BlackHole2ch_UID".as_ptr(), 0x08000100);
-                ensure!(!uid.is_null(), "cannot create BlackHole UID");
+                // Never route private speech to the system speakers, even if a
+                // stale environment variable names another playback device.
+                let device = match uid {
+                    "dev.scubadive.mic" => c"dev.scubadive.mic",
+                    "BlackHole2ch_UID" => c"BlackHole2ch_UID",
+                    _ => anyhow::bail!("Unsupported virtual microphone"),
+                };
+                let uid = CFStringCreateWithCString(null_mut(), device.as_ptr(), 0x08000100);
+                ensure!(!uid.is_null(), "cannot create virtual mic UID");
                 let status = AudioQueueSetProperty(
                     handle,
                     u32::from_be_bytes(*b"aqcd"),
@@ -408,7 +412,7 @@ mod apple {
                     size_of::<Handle>() as u32,
                 );
                 CFRelease(uid);
-                check(status).context("install BlackHole 2ch and ensure it is available")?;
+                check(status).context("check the selected virtual microphone")?;
                 for (slot, flag) in queue.buffers.iter_mut().zip(queue.free.iter()) {
                     check(AudioQueueAllocateBuffer(handle, FRAME as u32, slot))?;
                     (**slot).user = std::ptr::from_ref(flag).cast_mut().cast();
@@ -422,7 +426,7 @@ mod apple {
                 .free
                 .iter()
                 .position(|f| f.swap(false, Ordering::Acquire))
-                .context("BlackHole playback stalled")?;
+                .context("Virtual mic playback stalled")?;
             let buffer = self.buffers[index];
             // SAFETY: caller validated frame size. Only a fresh or returned
             // buffer is writable, and the callback marks it free after use.
@@ -460,16 +464,16 @@ mod apple {
                 // SAFETY: synchronous disposal as above, including setup errors.
                 if unsafe { AudioQueueDispose(self.handle, 1) } != 0 {
                     std::mem::forget(std::mem::take(&mut self.free));
-                    eprintln!("Failed to dispose BlackHole queue");
+                    eprintln!("Failed to dispose virtual mic queue");
                 }
             }
         }
     }
 
-    pub(super) struct Microphone(Option<Queue>);
+    pub(crate) struct Microphone(Option<Queue>, String);
     impl Microphone {
-        pub(super) fn open() -> Result<Self> {
-            Ok(Self(Some(Queue::new()?)))
+        pub(crate) fn open(uid: String) -> Result<Self> {
+            Ok(Self(Some(Queue::new(&uid)?), uid))
         }
     }
 
@@ -477,7 +481,7 @@ mod apple {
         fn write(&mut self, pcm: &[u8]) -> Result<()> {
             ensure!(pcm.len() == FRAME, "invalid audio frame");
             if self.0.is_none() {
-                self.0 = Some(Queue::new()?);
+                self.0 = Some(Queue::new(&self.1)?);
             }
             if let Err(e) = self.0.as_mut().unwrap().send(pcm) {
                 self.mute()?;

@@ -21,7 +21,7 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/Scubadive.icns"
 plutil -lint mac/Menu/Info.plist
 cp mac/Menu/Info.plist "$app/Contents/Info.plist"
 swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
-    mac/Menu/*.swift -o "$bin/ScubadiveMenu"
+    mac/AudioDevices.swift mac/Menu/*.swift -o "$bin/ScubadiveMenu"
 for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     cp "target/release/$tool" "$bin/$tool"
     codesign --force --sign - "$bin/$tool"

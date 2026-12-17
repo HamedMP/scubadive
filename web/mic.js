@@ -164,7 +164,7 @@ export function createMic({ onLevel, onError }) {
       if (turn !== active) throw canceled();
       if (response.status === 412) throw new Error("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.");
       if (response.status === 424) throw new Error("Open Skydive on your Mac and mute it. Then tap the mic again. You’re still paired.");
-      if (response.status === 423) throw new Error("Click Resume laptop audio on your laptop, then tap the mic again.");
+      if (response.status === 423) throw new Error("Resume audio in the Mac menu or laptop browser, then tap the mic again.");
       if (response.status !== 204 || performance.now() >= turn.deadline) throw new Error(unavailable);
       if (track.readyState !== "live" || track.muted) throw new Error(interrupted);
       turn.source = ctx.createMediaStreamSource(turn.stream);

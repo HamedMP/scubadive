@@ -1,67 +1,11 @@
-// Build with swiftc mac/Bridge.swift -o target/release/ScubadiveBridge.
+// Build with mac/build.sh alongside the Rust host.
 // The parent owns stdin. Losing that pipe ends the granted voice session.
 import AppKit
 import ApplicationServices
-import CoreAudio
 import Darwin
 
 private func log(_ text: String) {
     FileHandle.standardError.write(Data(("Scubadive: " + text + "\n").utf8))
-}
-
-private enum Input {
-    private static let system = AudioObjectID(kAudioObjectSystemObject)
-
-    private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
-        AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
-                                   mElement: kAudioObjectPropertyElementMain)
-    }
-
-    static var current: AudioDeviceID? {
-        var property = address(kAudioHardwarePropertyDefaultInputDevice)
-        var id = AudioDeviceID(0)
-        var size = UInt32(MemoryLayout.size(ofValue: id))
-        guard AudioObjectGetPropertyData(system, &property, 0, nil, &size, &id) == noErr,
-              id != kAudioObjectUnknown else { return nil }
-        return id
-    }
-
-    static func uid(_ id: AudioDeviceID) -> String? {
-        var property = address(kAudioDevicePropertyDeviceUID)
-        var value: Unmanaged<CFString>?
-        var size = UInt32(MemoryLayout.size(ofValue: value))
-        guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value) == noErr,
-              let value else { return nil }
-        return value.takeRetainedValue() as String
-    }
-
-    static func blackHole() -> AudioDeviceID? {
-        var property = address(kAudioHardwarePropertyDevices)
-        var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &size) == noErr,
-              size > 0 else { return nil }
-        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.stride)
-        let result = ids.withUnsafeMutableBytes {
-            AudioObjectGetPropertyData(system, &property, 0, nil, &size, $0.baseAddress!)
-        }
-        guard result == noErr else { return nil }
-        return ids.first { uid($0) == "BlackHole2ch_UID" }
-    }
-
-    static func select(_ id: AudioDeviceID) -> Bool {
-        if current == id { return true }
-        var property = address(kAudioHardwarePropertyDefaultInputDevice)
-        var value = id
-        let size = UInt32(MemoryLayout.size(ofValue: id))
-        guard AudioObjectSetPropertyData(system, &property, 0, nil, size, &value) == noErr else {
-            return false
-        }
-        for _ in 0..<12 {
-            Thread.sleep(forTimeInterval: 0.025)
-            if current == id { return true }
-        }
-        return false
-    }
 }
 
 private enum State { case idle, connecting, live }
@@ -110,11 +54,34 @@ private func control(_ app: NSRunningApplication) -> (State, AXUIElement)? {
     return nil
 }
 
+private let skydiveID = "com.openai.sky.dive"
+
 private struct Route {
-    let previous: AudioDeviceID
-    let previousUID: String
-    let virtual: AudioDeviceID
+    let virtual: String
+    let previous: AudioDevices.Snapshot
     let app: NSRunningApplication
+}
+
+// A missing launcher is not the same as a terminated process. A process
+// that's launching, live, ambiguous or inaccessible blocks input recovery.
+private func microphoneIsSafe(expected: NSRunningApplication? = nil) -> Bool {
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: skydiveID)
+    if apps.isEmpty { return expected == nil || expected?.isTerminated == true }
+    guard apps.count == 1, let app = apps.first, app.isFinishedLaunching,
+          expected == nil || app.processIdentifier == expected?.processIdentifier,
+          AXIsProcessTrusted() else { return false }
+    return control(app)?.0 == .idle
+}
+
+private func resetAudio() -> Bool {
+    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
+    return AudioDevices.restore(AudioDevices.snapshot()) {
+        for sample in 0..<4 {
+            if sample > 0 { Thread.sleep(forTimeInterval: 0.1) }
+            guard microphoneIsSafe() else { return false }
+        }
+        return true
+    }
 }
 
 // Device and AX work is serialized. The main run loop can still notify the
@@ -141,7 +108,7 @@ private final class Bridge: @unchecked Sendable {
         guard route == nil, AXIsProcessTrusted(), active else { return false }
         // The launcher can disappear while paired. Reopen it only when the
         // approved phone explicitly asks to speak, never on a ping or scan.
-        let bundleID = "com.openai.sky.dive"
+        let bundleID = skydiveID
         func running() -> NSRunningApplication? {
             NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
         }
@@ -164,21 +131,22 @@ private final class Bridge: @unchecked Sendable {
             alreadyListening = true
             return false
         }
-        guard let virtual = Input.blackHole(), let previous = Input.current,
-              let previousUID = Input.uid(previous), active else {
-            log("Grant Accessibility, install BlackHole 2ch and open the muted English Skydive launcher.")
+        guard let virtual = AudioDevices.configuredUID, let previous = AudioDevices.currentInput,
+              active else {
+            log("Check the selected virtual microphone and Mac input.")
             return false
         }
-        route = Route(previous: previous, previousUID: previousUID, virtual: virtual, app: app)
-        guard Input.select(virtual), let (state, button) = control(app), state == .idle,
-              active, Input.current == virtual,
+        route = Route(virtual: virtual, previous: AudioDevices.snapshot(), app: app)
+        guard active, AudioDevices.activate(virtual, replacing: previous),
+              let (state, button) = control(app), state == .idle,
+              active, AudioDevices.currentInput == virtual,
               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
             return false
         }
         let deadline = ProcessInfo.processInfo.systemUptime + 2.5
         while active && ProcessInfo.processInfo.systemUptime < deadline {
             Thread.sleep(forTimeInterval: 0.075)
-            guard Input.current == virtual else { return false }
+            guard AudioDevices.currentInput == virtual else { return false }
             if control(app)?.0 == .live { return true }
         }
         return false
@@ -190,32 +158,27 @@ private final class Bridge: @unchecked Sendable {
         var pressed: State?
         var idleCount = 0
         while ProcessInfo.processInfo.systemUptime < deadline {
-            if let (state, button) = control(route.app) {
-                if state == .idle {
-                    idleCount += 1
-                    if idleCount >= 4 {
-                        guard let current = Input.current else { break }
-                        // A person may have chosen another device during this turn.
-                        if current == route.virtual && current != route.previous {
-                            guard Input.uid(route.previous) == route.previousUID,
-                                  Input.select(route.previous) else { break }
-                        }
-                        self.route = nil
-                        return true
+            let launcher = control(route.app)
+            if launcher?.0 == .idle || (route.app.isTerminated && microphoneIsSafe(expected: route.app)) {
+                idleCount += 1
+                if idleCount >= 4 {
+                    let restored = AudioDevices.restore(route.previous, automaticInput: route.virtual) {
+                        microphoneIsSafe(expected: route.app)
                     }
-                } else {
-                    idleCount = 0
-                    if pressed != state {
-                        pressed = state
-                        _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
-                    }
+                    guard restored else { break }
+                    self.route = nil
+                    return true
                 }
             } else {
                 idleCount = 0
+                if let (state, button) = launcher, pressed != state {
+                    pressed = state
+                    _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+                }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        log("Could not verify mute and input restoration. Check Skydive and the Mac input manually.")
+        log("Could not verify mute and audio restoration. Check Skydive and your Mac audio devices.")
         return false
     }
 
@@ -223,7 +186,7 @@ private final class Bridge: @unchecked Sendable {
     // approved Skydive menu session. Never force-quit or accept arguments.
     private func requestApp(open: Bool) -> Bool {
         guard active, !guardOnly, route == nil else { return false }
-        let identifier = "com.openai.sky.dive"
+        let identifier = skydiveID
         if open {
             let launch = Process()
             launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -251,6 +214,11 @@ private final class Bridge: @unchecked Sendable {
                     // The Mac input was never switched. Pairing is still safe.
                     response = alreadyListening ? "busy" : "unavailable"
                 }
+                else if active && route != nil && stop() {
+                    // A rejected startup can already have switched inputs.
+                    // Retry only after verifying mute and restoring the route.
+                    response = "unavailable"
+                }
                 else {
                     log("Voice startup failed.")
                     response = "error"
@@ -277,49 +245,74 @@ private final class Bridge: @unchecked Sendable {
     }
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
 private func checkSetup(requireLauncher: Bool = true) -> Bool {
-    let driver = Input.blackHole() != nil
+    let driver = AudioDevices.configuredUID != nil
     let accessible = AXIsProcessTrusted()
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").first
     let idle = accessible && app.map { control($0)?.0 == .idle } == true
-    print("BlackHole 2ch  \(driver ? "ready" : "missing")")
+    print("Virtual mic    \(driver ? "ready" : "missing")")
     print("Accessibility  \(accessible ? "ready" : "allow access in System Settings > Privacy & Security > Accessibility")")
     print("Skydive        \(app == nil ? "open Skydive" : idle ? "ready" : "open the English launcher and leave it muted")")
     print("Screen view    \(CGPreflightScreenCaptureAccess() ? "available" : "requires Screen Recording permission (optional)")")
     return driver && accessible && (!requireLauncher || idle)
 }
 
-if arguments == ["--check"] { exit(checkSetup() ? 0 : 1) }
-if arguments == ["--request-access"] || arguments == ["--pairing-access"] {
-    let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-    _ = AXIsProcessTrustedWithOptions(options)
-    exit(checkSetup(requireLauncher: arguments == ["--request-access"]) ? 0 : 1)
-}
-guard arguments.isEmpty || arguments == ["--guard-only"] else { exit(2) }
-private let bridge = Bridge(guardOnly: !arguments.isEmpty)
-signal(SIGPIPE, SIG_IGN)
-private let interrupts = [SIGTERM, SIGINT, SIGHUP].map { number -> DispatchSourceSignal in
-    signal(number, SIG_IGN)
-    let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-    source.setEventHandler { bridge.close(locked: false) }
-    source.resume()
-    return source
-}
-if arguments.isEmpty {
-    AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
-}
-private let workspaceObservers = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification].map {
-    NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
-        bridge.close(locked: true)
+@main
+private enum Main {
+    static func main() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments == ["--audio-uid"] {
+            guard let uid = AudioDevices.configuredUID else { exit(1) }
+            print(uid)
+            return
+        }
+        if arguments == ["--test-audio-devices"] {
+            guard AudioDevices.selfTest() else { exit(1) }
+            print("Synthetic audio device selection passed.")
+            return
+        }
+        if arguments == ["--restore-audio"] {
+            guard resetAudio() else {
+                print("Couldn’t verify a safe audio reset. Mute or quit Skydive and check Sound settings.")
+                exit(1)
+            }
+            print("Checked the Mac input and output.")
+            return
+        }
+        if arguments == ["--check"] { exit(checkSetup() ? 0 : 1) }
+        if arguments == ["--request-access"] || arguments == ["--pairing-access"] {
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+            exit(checkSetup(requireLauncher: arguments == ["--request-access"]) ? 0 : 1)
+        }
+        guard arguments.isEmpty || arguments == ["--guard-only"] else { exit(2) }
+        let bridge = Bridge(guardOnly: !arguments.isEmpty)
+        signal(SIGPIPE, SIG_IGN)
+        let interrupts = [SIGTERM, SIGINT, SIGHUP].map { number -> DispatchSourceSignal in
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler { bridge.close(locked: false) }
+            source.resume()
+            return source
+        }
+        if arguments.isEmpty {
+            AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
+        }
+        let workspaceObservers = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification].map {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
+                bridge.close(locked: true)
+            }
+        }
+        let lockObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
+        ) { _ in bridge.close(locked: true) }
+
+        DispatchQueue.global().async {
+            while let command = readLine() { bridge.submit(command) }
+            bridge.close(locked: false)
+        }
+        withExtendedLifetime((interrupts, workspaceObservers, lockObserver)) {
+            RunLoop.main.run()
+        }
     }
 }
-private let lockObserver = DistributedNotificationCenter.default().addObserver(
-    forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
-) { _ in bridge.close(locked: true) }
-
-DispatchQueue.global().async {
-    while let command = readLine() { bridge.submit(command) }
-    bridge.close(locked: false)
-}
-RunLoop.main.run()

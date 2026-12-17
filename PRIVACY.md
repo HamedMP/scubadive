@@ -23,6 +23,7 @@ Unused invitations expire after two minutes. Approved pairings have no fixed ina
 | --- | --- |
 | Phone or desktop browser | One approved peer per site origin and browser profile. An encrypted record is kept in localStorage. Its non-exportable wrapping key is in IndexedDB. Scripts running on the same origin can use that key. |
 | Native iPhone app | The device-only Keychain holds the approved key, optional HTTPS origin and screen availability flag. Safari has a separate pairing. |
-| Mac menu or command-line host | The active pairing key is in process memory. Quitting the host ends its grant. |
+| Mac menu, source builds | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the menu can reconnect that phone with the mic muted and sharing off. |
+| Command-line host, alpha.2 menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
 
 Use **Unpair** to remove a remembered pairing. If the other device is offline, unpair there separately. Clearing site data removes the browser’s local copy. Storage restrictions or private browsing can prevent a pairing from surviving a reload. See [Security](SECURITY.md) for lost devices.

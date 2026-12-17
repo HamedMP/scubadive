@@ -40,6 +40,6 @@ The hosted web client loads [jsQR 1.4.0](https://github.com/cozmo/jsQR) under [A
 
 ## Separately installed software
 
-Scubadive communicates with the independently installed [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) audio device using macOS Core Audio. The repository and Mac archive contain no BlackHole source, driver or installer. Existential Audio lists GPL-3.0 and asks developers of other applications to contact it about integration in its [licensing FAQ](https://github.com/ExistentialAudio/BlackHole#can-i-integrate-blackhole-into-my-app).
+As an optional fallback, Scubadive can communicate with the independently installed [BlackHole 2ch](https://github.com/ExistentialAudio/BlackHole) audio device using macOS Core Audio. The repository and Mac archive contain no BlackHole source, driver or installer. Existential Audio lists GPL-3.0 and asks developers of other applications to contact it about integration in its [licensing FAQ](https://github.com/ExistentialAudio/BlackHole#can-i-integrate-blackhole-into-my-app).
 
 ChatGPT, Skydive and Tailscale are separate products. Scubadive does not redistribute them.

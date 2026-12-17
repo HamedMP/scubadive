@@ -8,7 +8,7 @@ import WebKit
     private let failed: () -> Void
 
     init?(_ address: String, failed: @escaping () -> Void) {
-        guard address.range(of: #"^http://127\.0\.0\.1:[0-9]{1,5}/relay#[0-9a-f]{64}$"#,
+        guard address.range(of: #"^http://127\.0\.0\.1:[0-9]{1,5}/relay#(?:resume\.)?[0-9a-f]{64}$"#,
                             options: .regularExpression) != nil,
               let url = URL(string: address), let port = url.port, (1...65535).contains(port)
         else { return nil }
@@ -31,8 +31,13 @@ import WebKit
                                completionHandler: nil)
     }
 
-    func close() {
+    func close(unpair: Bool) {
         web.navigationDelegate = nil
+        guard unpair else {
+            web.stopLoading()
+            web.loadHTMLString("", baseURL: nil)
+            return
+        }
         // The helper stops locally even when the phone is unreachable.
         // Give the active data channel a chance to deliver revocation.
         web.evaluateJavaScript("window.scubadiveUnpair?.()") { [web] _, _ in

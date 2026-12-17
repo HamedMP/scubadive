@@ -48,13 +48,211 @@ import CoreImage.CIFilterBuiltins
     private var activity: NSObjectProtocol?
     private var quitting = false
 
-    private init() { signal(SIGPIPE, SIG_IGN) }
+    @Published var remember = true
+    @Published private(set) var trusted = false
+    @Published private(set) var online = false
+    @Published private(set) var paused = false
+    @Published private(set) var changingAudio = false
+    @Published private(set) var audioNotice = ""
+    @Published private(set) var storageError = false
+    private let store = PhoneKeychain(service: "dev.scubadive.menu.approved")
+    private var phone: TrustedPhone?
+    private var retry: Task<Void, Never>?
+    private var offlineTimer: Task<Void, Never>?
+    private var failures = 0
+    private var suspended = false
+    private var wakeCheck: Task<Void, Never>?
+    private var snapshot = AudioDevices.snapshot()
+    private var virtualUID: String?
+    var microphone: String {
+        virtualUID == AudioDevices.blackHole ? "BlackHole 2ch" : "Scubadive Mic"
+    }
+
+    private init() {
+        signal(SIGPIPE, SIG_IGN)
+        if dryRun { remember = false }
+    }
+
+    private var desktopActive: Bool {
+        guard !suspended, let state = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return state[kCGSessionOnConsoleKey] as? Bool == true
+            && state["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
+    func resumeDesktop() {
+        suspended = false
+        wakeCheck?.cancel()
+        guard !dryRun, !busy, !quitting else { return }
+        // Unlock notifications can precede the WindowServer state change.
+        guard desktopActive else {
+            wakeCheck = Task { [weak self] in
+                for _ in 0..<10 {
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                    if self?.desktopActive == true { self?.resumeDesktop(); return }
+                }
+            }
+            return
+        }
+        do {
+            if UserDefaults.standard.bool(forKey: "pendingRemoval") {
+                forget()
+                return
+            }
+            phone = try store.read()
+            storageError = false
+            trusted = phone != nil
+            if trusted { start() } else { message = "" }
+        } catch {
+            storageError = true
+            message = "Can’t read the trusted phone. Unlock your login Keychain and retry."
+        }
+    }
+
+    func suspendDesktop() {
+        suspended = true
+        wakeCheck?.cancel()
+        retry?.cancel()
+        stop()
+    }
+
+    private func rememberPhone(_ key: String) {
+        guard phase == .confirming, remember, phone == nil else { return }
+        let saved = TrustedPhone(key: key, skydive: skydive, tailnet: tailnet)
+        guard saved.valid else { return }
+        do {
+            if !dryRun {
+                try store.add(saved)
+                UserDefaults.standard.removeObject(forKey: "pausePhoneAudio")
+            }
+            phone = saved
+            trusted = true
+        } catch {
+            message = "Connected for this session only. Couldn’t save the phone in Keychain."
+        }
+    }
+
+    private func forget() {
+        retry?.cancel()
+        phone = nil
+        trusted = false
+        paused = false
+        if !dryRun {
+            do {
+                UserDefaults.standard.set(true, forKey: "pendingRemoval")
+                try store.remove()
+                UserDefaults.standard.removeObject(forKey: "pendingRemoval")
+                storageError = false
+                UserDefaults.standard.removeObject(forKey: "pausePhoneAudio")
+            } catch {
+                storageError = true
+                message = "Host stopped. Unlock Keychain and retry removing the phone before reopening Scubadive."
+            }
+        }
+    }
+
+    func unpair() {
+        stop(unpair: true)
+        if trusted || storageError { forget() }
+        if !storageError { message = "Phone unpaired." }
+    }
+
+    private func heartbeat() {
+        if activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled],
+                reason: "Scubadive phone connection")
+        }
+        online = true
+        failures = 0
+        offlineTimer?.cancel()
+        offlineTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(14)) } catch { return }
+            self?.online = false
+            if let activity = self?.activity { ProcessInfo.processInfo.endActivity(activity) }
+            self?.activity = nil
+        }
+    }
+
+    private func scheduleRetry() {
+        guard trusted, !quitting, !suspended else { return }
+        retry?.cancel()
+        let seconds = 1 << min(failures, 5)
+        failures += 1
+        retry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard let self, self.trusted, self.desktopActive else { return }
+            if self.changingAudio { self.scheduleRetry() } else { self.start() }
+        }
+    }
+
+    func audioButton() {
+        guard !changingAudio, phase == .paired || (!dryRun && phase == .idle) else { return }
+        changingAudio = true
+        audioNotice = ""
+        if phase == .idle {
+            if trusted {
+                paused = true
+                UserDefaults.standard.set(true, forKey: "pausePhoneAudio")
+            }
+            restoreDevices()
+            return
+        }
+        if !dryRun && trusted && !paused { UserDefaults.standard.set(true, forKey: "pausePhoneAudio") }
+        let action = paused ? "audio-resume" : "audio-pause"
+        do {
+            guard let input else { throw CocoaError(.fileWriteUnknown) }
+            try input.write(contentsOf: Data((action + "\n").utf8))
+        } catch {
+            changingAudio = false
+            audioNotice = "Lost contact with the audio helper. Check Sound settings."
+            stop()
+        }
+    }
+
+    private func restoreDevices() {
+        guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else {
+            changingAudio = false
+            return
+        }
+        let saved = snapshot
+        Task {
+            let ok = await Task.detached {
+                let child = Process()
+                child.executableURL = directory.appendingPathComponent("ScubadiveBridge")
+                child.arguments = ["--restore-audio"]
+                var env = ProcessInfo.processInfo.environment
+                saved.apply(to: &env)
+                child.environment = env
+                child.standardInput = FileHandle.nullDevice
+                child.standardOutput = FileHandle.nullDevice
+                child.standardError = FileHandle.nullDevice
+                do { try child.run() } catch { return false }
+                child.waitUntilExit()
+                return child.terminationStatus == 0
+            }.value
+            changingAudio = false
+            audioNotice = ok ? "Normal Mac audio is ready." : "Check Skydive is muted, then restore audio in Sound settings."
+        }
+    }
 
     var busy: Bool { phase != .idle }
     var validCode: Bool { code.utf8.count == 6 && code.utf8.allSatisfy { (48...57).contains($0) } }
 
     func start() {
-        guard !busy else { return }
+        guard !busy, !changingAudio, !storageError, !quitting, desktopActive else { return }
+        retry?.cancel()
+        if let phone {
+            skydive = phone.skydive
+            tailnet = phone.tailnet
+            screen = false
+            if !dryRun { paused = UserDefaults.standard.bool(forKey: "pausePhoneAudio") }
+        } else {
+            paused = false
+            audioNotice = ""
+        }
+        let current = AudioDevices.snapshot()
+        snapshot = .init(inputUID: current.inputUID ?? snapshot.inputUID, outputUID: current.outputUID ?? snapshot.outputUID)
+        virtualUID = AudioDevices.preferredUID
         phase = .checking
         message = ""
         Task {
@@ -62,7 +260,11 @@ import CoreImage.CIFilterBuiltins
             do {
                 guard phase == .checking else { return }
                 if !dryRun {
-                    if skydive {
+                    guard virtualUID != nil else {
+                        message = "Install Scubadive Mic, then restart your Mac. BlackHole 2ch also works."
+                        return
+                    }
+                    if skydive && phone == nil {
                         let bridge = try await run("ScubadiveBridge", ["--pairing-access"])
                         guard phase == .checking else { return }
                         guard bridge.success else {
@@ -81,12 +283,13 @@ import CoreImage.CIFilterBuiltins
                 }
                 guard phase == .checking else { return }
                 phase = .waiting
-                activity = ProcessInfo.processInfo.beginActivity(
-                    options: [.userInitiated, .idleSystemSleepDisabled],
-                    reason: "Scubadive phone connection")
                 let target = skydive ? "skydive" : "mac"
-                let args = [dryRun ? "test" : target] + (screen && !dryRun ? ["--screen"] : [])
+                var args = [dryRun ? "test" : target] + (screen && !dryRun ? ["--screen"] : [])
                     + [tailnet ? "--menu-tailscale" : "--menu"]
+                if phone != nil {
+                    args.append("--restore")
+                    if paused { args.append("--paused") }
+                } else if remember { args.append("--remember") }
                 let result = try await run("scubadive", args, host: true)
                 if phase != .stopping && !result.success {
                     message = tailnet
@@ -94,6 +297,8 @@ import CoreImage.CIFilterBuiltins
                         : "The service stopped unexpectedly. Check Skydive and try again."
                 } else if phase == .approve || phase == .confirming {
                     message = "Pairing failed or timed out. Start a new session."
+                } else if trusted {
+                    message = "Phone still trusted. Reconnecting with the microphone off…"
                 } else if message.isEmpty {
                     message = "Session ended."
                 }
@@ -114,6 +319,8 @@ import CoreImage.CIFilterBuiltins
         child.arguments = arguments
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+        env["SCUBADIVE_AUDIO_UID"] = virtualUID
+        snapshot.apply(to: &env)
         child.environment = env
         let output = Pipe()
         if host {
@@ -129,6 +336,10 @@ import CoreImage.CIFilterBuiltins
         }
         try child.run()
         process = child
+        if host, let phone {
+            do { try input?.write(contentsOf: Data((phone.key + "\n").utf8)) }
+            catch { stop() }
+        }
         var report = [String]()
         do {
             for try await line in output.fileHandleForReading.bytes.lines {
@@ -147,6 +358,11 @@ import CoreImage.CIFilterBuiltins
     }
 
     private func event(_ line: String) {
+        if line == "SCUBA forget" {
+            if trusted { forget() }
+            if !storageError { message = "Session ended." }
+            return
+        }
         guard phase != .stopping else { return }
         if line.hasPrefix("SCUBA host "), !tailnet, relay == nil {
             relay = Relay(String(line.dropFirst("SCUBA host ".count))) { [weak self] in
@@ -178,7 +394,26 @@ import CoreImage.CIFilterBuiltins
             clearInvitation()
             qr = nil
             phase = .approve
+        } else if line.hasPrefix("SCUBA trust ") {
+            rememberPhone(String(line.dropFirst("SCUBA trust ".count)))
+        } else if line == "SCUBA restored", trusted, phase == .waiting {
+            phase = .paired
+            message = ""
+        } else if line == "SCUBA heartbeat", phase == .paired {
+            heartbeat()
+        } else if line == "SCUBA audio-paused", phase == .paired {
+            paused = true
+            if dryRun { changingAudio = false; return }
+            if trusted { UserDefaults.standard.set(true, forKey: "pausePhoneAudio") }
+            restoreDevices()
+        } else if line == "SCUBA audio-resumed", phase == .paired {
+            paused = false
+            if dryRun { changingAudio = false; return }
+            UserDefaults.standard.removeObject(forKey: "pausePhoneAudio")
+            changingAudio = false
+            audioNotice = "Tap the mic on your phone to speak."
         } else if line == "SCUBA paired" {
+            heartbeat()
             if dryRun { print("Self-test: confirmed the phone. No Mac audio or display connected.") }
             qr = nil
             code = ""
@@ -227,7 +462,7 @@ import CoreImage.CIFilterBuiltins
         do { try input.write(contentsOf: Data((command + "\n").utf8)) }
         catch {
             // If the host can no longer accept a revocation, shut it down.
-            message = "Lost contact with the Mac helper. Pair again."
+            message = "Lost contact with the Mac helper."
             stop()
         }
     }
@@ -238,13 +473,13 @@ import CoreImage.CIFilterBuiltins
         stop()
     }
 
-    func stop() {
+    func stop(unpair: Bool = false) {
         guard busy && phase != .stopping else { return }
         phase = .stopping
         clearInvitation()
         qr = nil
         code = ""
-        relay?.close()
+        relay?.close(unpair: unpair || !trusted)
         relay = nil
         if let process, process.isRunning { process.terminate() }
         try? input?.close()
@@ -263,7 +498,7 @@ import CoreImage.CIFilterBuiltins
         activity = nil
         try? input?.close()
         input = nil
-        relay?.close()
+        relay?.close(unpair: false)
         relay = nil
         clearInvitation()
         qr = nil
@@ -271,7 +506,11 @@ import CoreImage.CIFilterBuiltins
         screen = false
         changingScreen = false
         screenError = ""
+        offlineTimer?.cancel()
+        online = false
+        changingAudio = false
         phase = .idle
+        scheduleRetry()
         if quitting { NSApp.reply(toApplicationShouldTerminate: true) }
     }
 }

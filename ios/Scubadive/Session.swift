@@ -204,10 +204,10 @@ import UIKit
                 guard status == 204 else {
                     switch status {
                     case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
-                    case 423: mute("Resume laptop audio first.")
+                    case 423: mute("Resume audio in the Mac menu or laptop browser, then tap the mic again.")
                     case 424: mute("Open Skydive on your Mac and leave it muted. Then tap the mic again.")
                     case 409: mute("The Mac closed this audio turn. Tap again.")
-                    case 503: mute("Mac audio unavailable. Check BlackHole and Accessibility on your Mac.")
+                    case 503: mute("Mac audio unavailable. Check the virtual microphone and Accessibility on your Mac.")
                     default: mute("Your laptop declined audio (\(status)). Check the Mac menu.")
                     }
                     return

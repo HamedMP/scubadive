@@ -46,7 +46,7 @@ import Foundation
             }
             throw URLError(.timedOut)
         }
-        let link = WebLink(secret: invite.secret, onLost: {})
+        var link = WebLink(secret: invite.secret, onLost: {})
         defer { link.close() }
         let code = String(format: "%06d", Int.random(in: 0..<1_000_000))
         try code.write(to: dir.appendingPathComponent("scuba-test-answer"), atomically: true, encoding: .utf8)
@@ -75,6 +75,24 @@ import Foundation
                 try await Task.sleep(for: .milliseconds(80))
             }
             try await check("/mute", turn: turn)
+            if !browserAudio && turn == 1 {
+                stage = "trusted reconnect"
+                guard let key = reply["key"] as? String, Invitation.hex(key, count: 64) else {
+                    throw URLError(.badServerResponse)
+                }
+                // Drop both live endpoints, then use the same path as launching
+                // the phone from a saved pairing. No actual Keychain entry.
+                link.close()
+                let restored = dir.appendingPathComponent("scuba-test-restored")
+                try "restart".write(to: dir.appendingPathComponent("scuba-test-restart"), atomically: true, encoding: .utf8)
+                for _ in 0..<300 {
+                    if FileManager.default.fileExists(atPath: restored.path) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try FileManager.default.removeItem(at: restored)
+                link = WebLink(secret: key, paired: true, onLost: {})
+                try await check("/ping", turn: turn)
+            }
             if browserAudio {
                 // A higher sequence cannot reopen a muted turn. The browser
                 // independently checks that this packet never reached playback.

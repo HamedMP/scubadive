@@ -36,7 +36,7 @@ cd ${SCUBA_DIR}
 touch ${dir}/web
 ./mac/build.sh </dev/null >&2
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
-  mac/Menu/{Relay,Session}.swift tests/MenuSmoke.swift -o target/release/MenuSmokeWeb </dev/null >&2
+  mac/AudioDevices.swift mac/Menu/{Relay,Session,TrustedPhone}.swift tests/MenuSmoke.swift -o target/release/MenuSmokeWeb </dev/null >&2
 exec target/release/MenuSmokeWeb --self-test ${dir}`);
 async function waitFile(name, timeout = 15000) {
   const end = Date.now() + timeout;
@@ -141,6 +141,24 @@ try {
   if (!await phone.evaluate(() => !window.smokeTracks.length && !document.querySelector("#code").textContent
       && window.smokeReplies.some(r => r.path === "/ping" && r.status === 204))) throw Error();
   await turn(3);
+  stage = "menu pause";
+  remote(`touch ${dir}/pause`);
+  await waitFile("pause-ok");
+  stage = "trusted reconnect after helper restart";
+  remote(`touch ${dir}/scuba-test-restart`);
+  await waitFile("scuba-test-restored", 30000);
+  await phone.evaluate(() => { window.smokeReplies.length = 0; });
+  await phone.waitForFunction(() => window.smokeReplies.some(r => r.path === "/ping" && r.status === 204),
+    null, {timeout: 45000});
+  await muted();
+  console.log("Trusted reconnect after host restart passed without another QR.");
+  stage = "audio paused across trusted reconnect";
+  await phone.tap("#toggle");
+  await phone.waitForFunction(() => window.smokeReplies.some(r => r.path === "/start" && r.status === 423));
+  remote(`touch ${dir}/resume`);
+  await waitFile("resume-ok");
+  await muted();
+  await turn(4);
   stage = "phone unpair and Mac shutdown";
   await phone.tap("#end");
   await phone.waitForSelector('body[data-state="offline"]');

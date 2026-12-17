@@ -42,6 +42,7 @@ async fn pair_stream_mute_end() {
         origin: origin.into(),
         auto: true,
         menu: false,
+        remember: false,
         approval: None,
         screen: screen::Sharing::new(false).unwrap(),
         app_control: false,
@@ -109,6 +110,7 @@ async fn menu_sharing_is_local_revocable_and_independent_of_voice() {
         origin: origin.into(),
         auto: false,
         menu: true,
+        remember: false,
         approval: None,
         screen: screen.clone(),
         app_control: false,
@@ -184,6 +186,7 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
         origin: origin.into(),
         auto: false,
         menu: true,
+        remember: false,
         approval: None,
         screen: screen::Sharing::new(false).unwrap(),
         menu_screen_control: false,
@@ -219,4 +222,37 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
         401
     );
     assert_eq!(*log.lock().unwrap(), ["open", "mute", "quit"]);
+}
+
+#[tokio::test]
+async fn trusted_menu_distinguishes_an_outage_from_revocation() {
+    let origin = "https://laptop";
+    let key = session::token();
+    let mut saved = Session::new(audio::open("test").unwrap());
+    saved.restore(key.clone()).unwrap();
+    let session = Arc::new(Mutex::new(saved));
+    let app = routes(Host {
+        session: session.clone(),
+        origin: origin.into(),
+        auto: false,
+        menu: true,
+        remember: false,
+        approval: None,
+        screen: screen::Sharing::new(false).unwrap(),
+        app_control: false,
+        menu_screen_control: false,
+    });
+    let ping = || request(&app, "/ping", &key, origin, &[]);
+    let (status, response) = ping().await;
+    assert_eq!(status, 204);
+    assert!(response.contains("x-scubadive-screen: off"));
+    assert!(response.contains("x-scubadive-skydive: off"));
+    assert_eq!(request(&app, "/pair", &key, origin, &[]).await.0, 401);
+    assert_eq!(request(&app, "/end", "wrong", origin, &[]).await.0, 401);
+    assert_eq!(ping().await.0, 204);
+    session.lock().unwrap().end();
+    assert_eq!(ping().await.0, 503);
+    assert_eq!(request(&app, "/ping", "wrong", origin, &[]).await.0, 401);
+    session.lock().unwrap().revoke();
+    assert_eq!(ping().await.0, 401);
 }

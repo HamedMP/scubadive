@@ -55,6 +55,25 @@ private enum DiveMask {
 }
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            center.addObserver(self, selector: #selector(suspendDesktop), name: name, object: nil)
+        }
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            center.addObserver(self, selector: #selector(resumeDesktop), name: name, object: nil)
+        }
+        let distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(self, selector: #selector(suspendDesktop),
+                                name: .init("com.apple.screenIsLocked"), object: nil)
+        distributed.addObserver(self, selector: #selector(resumeDesktop),
+                                name: .init("com.apple.screenIsUnlocked"), object: nil)
+        Session.shared.resumeDesktop()
+    }
+
+    @objc private func suspendDesktop(_ note: Notification) { Session.shared.suspendDesktop() }
+    @objc private func resumeDesktop(_ note: Notification) { Session.shared.resumeDesktop() }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Session.shared.quit()
     }
@@ -66,13 +85,13 @@ struct MenuApp: App {
     @StateObject private var session = Session.shared
 
     var body: some Scene {
-        let paired = session.phase == .paired
+        let paired = session.online
         MenuBarExtra {
             ControlPanel(session: session)
         } label: {
             Image(nsImage: paired ? DiveMask.paired : DiveMask.idle)
                 .renderingMode(.template)
-                .accessibilityLabel(paired ? "Scubadive, phone paired" : "Scubadive, no phone paired")
+                .accessibilityLabel(paired ? "Scubadive, phone paired" : "Scubadive, waiting for phone")
         }
         .menuBarExtraStyle(.window)
     }
@@ -85,7 +104,7 @@ struct MenuApp: App {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Image(nsImage: session.phase == .paired ? DiveMask.paired : DiveMask.idle)
+                Image(nsImage: session.online ? DiveMask.paired : DiveMask.idle)
                     .renderingMode(.template)
                     .foregroundStyle(.cyan)
                     .accessibilityHidden(true)
@@ -105,11 +124,24 @@ struct MenuApp: App {
                 Text("Other apps using your Mac input may hear phone audio while the mic is on.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if session.busy {
-                Button(session.phase == .paired ? "Unpair phone" : "Cancel", role: .destructive) {
-                    session.stop()
+            if !session.dryRun && (session.phase == .paired || session.phase == .idle) {
+                HStack(spacing: 10) {
+                    Button(session.paused && session.phase == .paired ? "Resume phone audio" : "Restore Mac audio") {
+                        session.audioButton()
+                    }
+                    .disabled(session.changingAudio)
+                    Button("Sound settings…") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!)
+                    }.buttonStyle(.link)
                 }
-                .disabled(session.phase == .stopping)
+                if !session.audioNotice.isEmpty {
+                    Text(session.audioNotice).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if session.trusted || session.storageError || session.phase == .paired {
+                Button("Unpair phone", role: .destructive) { session.unpair() }
+            } else if session.busy {
+                Button("Cancel", role: .destructive) { session.stop() }.disabled(session.phase == .stopping)
             }
             Divider()
             Button("Quit Scubadive") { NSApp.terminate(nil) }
@@ -124,28 +156,36 @@ struct MenuApp: App {
     @ViewBuilder private var content: some View {
         switch session.phase {
         case .idle:
-            if session.dryRun {
-                Text("Test the embedded WebRTC connection. The Mac won’t route audio or share its display. Leave the phone mic off.")
+            if session.storageError {
+                Button("Retry Keychain") { session.resumeDesktop() }
+            } else if session.trusted {
+                Button("Reconnect now") { session.start() }.disabled(session.changingAudio)
             } else {
-                Toggle("Control Skydive’s microphone", isOn: $session.skydive)
-                if session.skydive {
-                    Text("Your paired phone can open and quit Skydive. Mute its English launcher before using the phone mic.")
+                if session.dryRun {
+                    Text("Test the embedded WebRTC connection. The Mac won’t route audio or share its display. Leave the phone mic off.")
                 } else {
-                    Text("Select BlackHole 2ch in the app where you want to hear your phone. The Mac’s default input stays unchanged.")
+                    Toggle("Control Skydive’s microphone", isOn: $session.skydive)
+                    if session.skydive {
+                        Text("Your paired phone can open and quit Skydive. Mute its English launcher before using the phone mic.")
+                    } else {
+                        Text("Select Scubadive Mic (or BlackHole 2ch) in the app where you want to hear your phone. The Mac’s default input stays unchanged.")
+                    }
+                    Picker("Connection", selection: $session.tailnet) {
+                        Text("WebRTC").tag(false)
+                        Text("Tailscale").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    Toggle("Remember this phone in Keychain", isOn: $session.remember)
+                    Toggle("Share entire primary screen", isOn: $session.screen)
+                    Text("Other apps using your Mac input may hear phone audio.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-                Picker("Connection", selection: $session.tailnet) {
-                    Text("WebRTC").tag(false)
-                    Text("Tailscale").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                Toggle("Share entire primary screen", isOn: $session.screen)
-                Text("Other apps using your Mac input may hear phone audio.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Button(session.dryRun ? "Start self-test" : "Show pairing QR") { session.start() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .disabled(session.changingAudio)
             }
-            Button(session.dryRun ? "Start self-test" : "Show pairing QR") { session.start() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
         case .checking:
             ProgressView("Checking permissions…").controlSize(.small)
         case .waiting:
@@ -188,10 +228,10 @@ struct MenuApp: App {
         case .confirming:
             ProgressView("Confirming phone…").controlSize(.small)
         case .paired:
-            Label("Phone paired", systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green).font(.headline)
+            Label(session.online ? "Phone connected" : "Waiting for phone", systemImage: session.online ? "checkmark.circle.fill" : "iphone")
+                .foregroundStyle(session.online ? Color.green : Color.secondary).font(.headline)
             if !session.dryRun {
-                Text(session.skydive ? "Voice to Skydive" : "Voice to BlackHole 2ch")
+                Text(session.paused ? "Phone audio paused" : session.skydive ? "Skydive via " + session.microphone : "Voice to " + session.microphone)
                 Divider()
                 Label(session.screen ? "Sharing the entire primary screen" : "Screen sharing is off",
                       systemImage: "display")
@@ -218,7 +258,7 @@ struct MenuApp: App {
                 }
             }
             Text(session.dryRun ? "Test connection established. End the session when finished." :
-                "Keep Scubadive running to stay paired. Unpair to revoke access.")
+                session.trusted ? "Phone remembered. Unpair to revoke access." : "This connection ends when you quit Scubadive.")
         case .stopping:
             ProgressView("Ending session…").controlSize(.small)
         }

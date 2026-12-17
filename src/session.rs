@@ -15,6 +15,7 @@ pub struct Session {
     last_audio: Option<Instant>,
     sink: Box<dyn Sink>,
     pub ended: bool,
+    paused: bool,
 }
 
 pub fn token() -> String {
@@ -39,7 +40,25 @@ impl Session {
             last_audio: None,
             sink,
             ended: false,
+            paused: false,
         }
+    }
+    /// Only the parent menu can supply an approved key on a new private pipe.
+    /// Never restore an invitation, a live turn, or a screen grant.
+    pub fn restore(&mut self, key: String) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !self.ended
+                && self.key.is_none()
+                && self.turn == 0
+                && key.len() == 64
+                && key
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
+            "Invalid saved phone"
+        );
+        self.invite.clear();
+        self.key = Some(key);
+        Ok(())
     }
     pub fn set_code(&mut self, code: &str) {
         self.invite = ring::digest::digest(&ring::digest::SHA256, code.as_bytes())
@@ -64,8 +83,16 @@ impl Session {
         self.key = Some(key.clone());
         Some(key)
     }
+    pub fn approved_key(&self) -> anyhow::Result<&str> {
+        self.key
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("No saved phone"))
+    }
+    pub fn recognizes(&self, auth: &str) -> bool {
+        self.key.as_ref().is_some_and(|k| matches(k, auth))
+    }
     pub fn authorized(&self, auth: &str) -> bool {
-        !self.ended && self.key.as_ref().is_some_and(|k| matches(k, auth))
+        !self.ended && self.recognizes(auth)
     }
     pub fn tick(&mut self) {
         if self.sink.closed() || (self.key.is_none() && Instant::now() >= self.deadline) {
@@ -87,6 +114,13 @@ impl Session {
             self.ended = true;
         }
     }
+    // Controlled only by the Mac menu over the private stdin pipe.
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        if paused {
+            self.mute(self.turn);
+        }
+    }
     pub fn start(&mut self, turn: u64) -> StatusCode {
         if turn <= self.turn {
             return StatusCode::CONFLICT;
@@ -94,6 +128,9 @@ impl Session {
         self.mute(turn);
         if self.ended {
             return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        if self.paused {
+            return StatusCode::LOCKED;
         }
         match self.sink.start() {
             Ok(crate::audio::Start::Ready) => (),
@@ -148,6 +185,10 @@ impl Session {
             }
         }
     }
+    pub fn revoke(&mut self) {
+        self.key = None;
+        self.end();
+    }
     pub fn end(&mut self) {
         self.mute(self.turn);
         self.ended = true;
@@ -157,6 +198,46 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_pause_mutes_and_fences_old_audio_without_revoking_trust() {
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        let key = s.pair(&s.invite.clone()).unwrap();
+        assert_eq!(s.start(1), 204);
+        s.set_paused(true);
+        assert!(s.authorized(&key));
+        assert_eq!(s.write(1, 1, &[0; FRAME]), 409);
+        assert_eq!(s.start(2), 423);
+        s.set_paused(false);
+        assert_eq!(s.start(2), 409);
+        assert_eq!(s.start(3), 204);
+        s.revoke();
+        assert!(!s.recognizes(&key));
+    }
+    #[test]
+    fn restored_session_is_exclusive_and_starts_muted() {
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        let invite = s.invite.clone();
+        let key = token();
+        for bad in [
+            "".to_string(),
+            "a".repeat(63),
+            "G".repeat(64),
+            "0".repeat(65),
+        ] {
+            assert!(s.restore(bad).is_err());
+        }
+        s.restore(key.clone()).unwrap();
+        assert!(s.restore(token()).is_err());
+        assert!(s.pair(&invite).is_none());
+        assert!(s.pair(&key).is_none());
+        assert!(!s.authorized(&invite));
+        assert!(s.authorized(&key));
+        assert_eq!(s.write(1, 1, &[0; FRAME]), 409);
+        assert_eq!(s.start(2), 204);
+        s.end();
+        assert!(!s.authorized(&key));
+        assert!(s.restore(key).is_err());
+    }
     #[test]
     fn unavailable_launcher_keeps_pairing_and_requires_fresh_turn() {
         use crate::audio::Start;

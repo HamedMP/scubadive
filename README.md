@@ -17,7 +17,7 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 
 ## Start with the Mac menu
 
-1. **Prepare the Mac.** Install [BlackHole 2ch](https://existential.audio/blackhole/) separately. Open Scubadive on macOS 14 or later. Look for the dive mask in the menu bar.
+1. **Prepare the Mac.** For the alpha.2 preview install [BlackHole 2ch](https://existential.audio/blackhole/). Source builds also support [Scubadive Mic](mac/Driver/README.md). Open Scubadive on macOS 14 or later. Look for the dive mask in the menu bar.
 2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
 3. **Pair your phone.** Open [scubadive.dev](https://scubadive.dev) on your phone and tap **Scan QR code**, or click the code under the Mac QR to copy it and enter it manually. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
@@ -34,7 +34,7 @@ open target/release/Scubadive.app
 
 | Start here | What happens |
 | --- | --- |
-| **Dive mask on your Mac** | Your voice goes to Skydive or another app using BlackHole 2ch. Optional viewing shares the whole primary display. |
+| **Dive mask on your Mac** | Your voice goes to Skydive or another app using the virtual microphone. Optional viewing shares the whole primary display. |
 | **[Desktop browser](https://scubadive.dev/pair)** | Audio plays through the browser’s output. Use headphones to avoid echo. Choose a window or display to share. |
 
 Either QR works with the phone browser or the optional [Swift iPhone app](ios/README.md). Keep the browser in front to speak. The native app also supports opt-in background voice. A reconnect always starts muted.
@@ -43,7 +43,7 @@ Either QR works with the phone browser or the optional [Swift iPhone app](ios/RE
 
 - Keep the Mac awake, unlocked and physically secure. Other apps using its microphone input can hear phone audio. Screen viewing is read-only. Skydive acts on your normal desktop.
 - Try cellular while the Mac is on its usual VPN. Direct WebRTC can fail on restrictive networks. There is no TURN relay. If both devices can use the same tailnet, choose **Tailscale** in the Mac menu.
-- Choose **Unpair** on either device to revoke access. Quitting the menu host ends its pairing. See [remembered devices](docs/guide.md#remembered-devices), [privacy](PRIVACY.md) and [security](SECURITY.md).
+- Choose **Unpair** on either device to revoke access. In source builds, **Remember this phone in Keychain** keeps your approval across restarts. **Restore Mac audio** pauses phone voice without unpairing. See [remembered devices](docs/guide.md#remembered-devices), [privacy](PRIVACY.md) and [security](SECURITY.md).
 
 ## Inside the project
 
