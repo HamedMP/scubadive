@@ -18,14 +18,20 @@ try {
     if(line.startsWith("https://scubadive.dev/pair#")) {remote=line;break}
   }
   assert.ok(local && remote);
-  browser = await chromium.launch({executablePath: process.env.CHROMIUM,args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+  const args = ["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"];
+  if (process.argv.includes("--local")) {
+    // Both endpoints are inside this runner. Multicast DNS can be unavailable
+    // on a hosted VM. These flags never apply to service-backed tests.
+    args.push("--allow-loopback-in-peer-connection", "--disable-features=WebRtcHideLocalIpsWithMdns");
+  }
+  browser = await chromium.launch({executablePath: process.env.CHROMIUM,args});
   const laptop=await browser.newPage();
   const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const assetErrors = [];
   for (const page of [phone,laptop]) {
     await preview(page);
     if (process.argv.includes("--local")) await localSignaling(page);
-    page.on("console",m=>{if(m.type()==="error") console.log("console",m.text().replace(/[0-9a-f]{48,}/g,"…").slice(0,200))});
+    page.on("console",m=>{if(m.text().startsWith("Test ICE ")) console.log(page===phone?"phone":"laptop",m.text()); if(m.type()==="error") console.log("console",m.text().replace(/[0-9a-f]{48,}/g,"…").slice(0,200))});
     page.on("response", r => {
       if (r.ok()) return;
       const path = new URL(r.url()).pathname;
@@ -57,6 +63,7 @@ try {
   await phone.waitForFunction(()=>document.querySelector("#code").textContent.length===6);
   assert.equal(await phone.evaluate(()=>location.hash),"");
   const code=await phone.locator("#code").textContent();
+  await laptop.locator("#digits").waitFor();
   await laptop.locator("#digits").fill(code);
   await laptop.locator("#confirm button").click();
   try{
@@ -286,7 +293,7 @@ try {
   assert.deepEqual(assetErrors, []);
   console.log("Two synthetic microphone turns, confirmed mute, no public HTTP voice posts, clean shutdown passed");
 } catch(e) {
-  console.error(e.name,e.message.replace(/#[a-f0-9]{64}/g,"#…").slice(0,600));
+  console.error(e.name,e.message.split("\n")[0].replace(/[a-f0-9]{6,}/gi,"…").slice(0,180));
   process.exitCode=1;
 } finally {
   if(browser) await browser.close();

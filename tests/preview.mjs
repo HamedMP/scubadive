@@ -15,13 +15,22 @@ const rooms = new Map();
 export async function localSignaling(page) {
   await page.addInitScript(() => {
     window.RTCPeerConnection = class extends RTCPeerConnection {
-      constructor(config) { super({...config, iceServers: []}); }
+      constructor(config) {
+        super({...config, iceServers: []});
+        this.addEventListener("iceconnectionstatechange", () => console.log("Test ICE state", this.iceConnectionState));
+        this.addEventListener("icecandidate", ({candidate}) => {
+          if (!candidate) console.log("Test ICE gathering complete");
+          else console.log("Test ICE candidate", candidate.protocol, candidate.type,
+            candidate.address?.endsWith(".local") ? "mdns" : "ip");
+        });
+      }
     };
   });
   await page.routeWebSocket(/^wss:\/\/scubadive\.dev\/signal\//, socket => {
     const {pathname,search} = new URL(socket.url());
     const role = search === "?host" ? "host" : "phone";
     const other = role === "host" ? "phone" : "host";
+    console.log("Local signaling joined",role);
     const room = rooms.get(pathname) || {};
     rooms.set(pathname,room);
     room[role]?.close();
