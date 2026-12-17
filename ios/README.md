@@ -23,6 +23,10 @@ xcodebuild -project ios/Scubadive.xcodeproj -scheme Scubadive \
 5. When the laptop shares its screen, it appears across the width of your iPhone. Tap **Hide screen** to pause viewing or **View screen** to resume. Changing apps hides the view.
 6. Tap **Unpair** to remove the saved pairing from Keychain. End the host locally too if the network is unavailable.
 
+### Open or quit Skydive
+
+Pair through the [Mac menu](../mac/Menu/README.md) with **Control Skydive’s microphone** enabled. Choose **Skydive** beside **Unpair**, then **Open Skydive** or **Stop Skydive**. Both actions mute phone audio. Stopping asks for confirmation before requesting a normal quit. Skydive can still require your attention on the Mac.
+
 ### View the laptop screen
 
 Tap **Full screen** to expand the view, then turn your phone sideways for a larger picture. Pinch to zoom up to 6× and drag to pan. Double-tap a detail to magnify it or double-tap again to fit the whole screen. Zoom carries over as new frames arrive. These gestures stay on the phone.
@@ -36,7 +40,7 @@ Use the microphone button in the upper right to speak or mute. Tap **Exit full s
 
 ### Background voice and privacy
 
-**Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. After the Mac menu host exits, unpair the stale entry and scan a new invitation.
+Open **Skydive** or **Options** beside **Unpair**. **Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. After the Mac menu host exits, unpair the stale entry and scan a new invitation.
 
 The QR camera runs only in the scanner. Keep pairing codes and links private. The app stores its approved key in the device-only Keychain, rejects HTTP redirects and does not archive audio or screens. Any laptop app using the selected input may hear you. Mute stops new speech but cannot cancel a task already started on the laptop.
 

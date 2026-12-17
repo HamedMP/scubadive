@@ -1,8 +1,6 @@
 import {chromium} from "playwright-core";
-import {existsSync} from "node:fs";
 import {readFile} from "node:fs/promises";
-const cached=process.env.HOME+"/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell";
-const browser=await chromium.launch({executablePath:existsSync(cached)?cached:undefined});
+const browser=await chromium.launch({executablePath: process.env.CHROMIUM});
 try{
   const page=await browser.newPage({viewport:{width:1200,height:630},reducedMotion:"reduce"});
   const mark=(await readFile("web/index.html","utf8")).match(/<h1>\s*(<svg[^]*?<\/svg>)/)[1];

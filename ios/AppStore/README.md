@@ -20,6 +20,12 @@ These are drafts for the owner. [English listing](en-US.md) contains the product
 
 **Encryption.** Review [Apple’s export compliance questions](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance/) for the shipping binary and selected territories. It uses TLS, CryptoKit AES-GCM and SHA-256 for signaling, and a bundled WebRTC library with its own transport encryption. Check which algorithms and protocols the library implements, whether an exemption applies, and whether documentation or country-specific filings are needed. Do not assume system-only encryption or set `ITSAppUsesNonExemptEncryption` without resolving the classification.
 
+## Reproduce the draft screenshots
+
+Use a dedicated booted iPhone simulator with no personal data. Build it with `./tests/build-ios.sh` on your Mac. From the test workstation set `MAC` to the SSH host, `HERDR` and `SCUBA_DIR` to absolute remote paths and `SIMULATOR` to the simulator UDID. Run `pnpm exec node tests/ios-display.mjs --screenshots`. This replaces the simulator test app, pairs with a browser using the live signaling service, and shares a generated presentation. It never requests a real display or microphone.
+
+Inspect `target/paired-test.png`, `target/display-test.png` and `target/welcome-test.png` on the Mac before use. Verify that only the app and synthetic content are visible. These are development previews. Repeat the checks against the final release candidate.
+
 ## Complete App Store Connect
 
 - [ ] Confirm the [app information](https://developer.apple.com/help/app-store-connect/reference/app-information/app-information/) and [version metadata](https://developer.apple.com/help/app-store-connect/reference/app-information/platform-version-information/). Consider Utilities as the primary category. Complete age rating, content rights, availability, pricing, trader information where applicable, copyright and real review contact details.

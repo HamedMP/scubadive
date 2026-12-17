@@ -71,6 +71,6 @@ pnpm exec node tests/insets.mjs
 pnpm exec node tests/menu-sharing.mjs
 ```
 
-Browser integration tests use the real signaling service with synthetic microphone and screen data. Preview serves local assets to the test browser. The other test exercises deployed assets. For authorized Cloudflare releases, `pnpm run deploy` builds the client and publishes the Worker. Keep all invitations, approval digits, screen frames and keys out of logs.
+Set `CHROMIUM` to an existing browser executable if you want to skip the Playwright browser download. Browser integration tests use the real signaling service with synthetic microphone and screen data. Preview serves local assets to the test browser. The other test exercises deployed assets. For authorized Cloudflare releases, `pnpm run deploy` builds the client and publishes the Worker. Keep all invitations, approval digits, screen frames and keys out of logs.
 
 See [menu checks](../mac/Menu/README.md) and [iPhone setup](../ios/README.md). On a Mac, `./tests/ios-smoke.sh SIMULATOR_UDID` uses a booted test simulator, installs the debug build, decodes the native menu QR and sends synthetic audio through the real WebRTC path to the discard target. It replaces that simulator’s Scubadive debug app. Use a dedicated test device. Physical voice, Bluetooth, iOS locking, Skydive actions, screen consent and cellular handoff need real-device testing.

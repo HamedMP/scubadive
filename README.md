@@ -8,7 +8,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-127d79" alt="Apache 2.0"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/HamedMP/scubadive/releases">Mac builds</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="ios/README.md">Build for iPhone</a></strong>
+  <strong><a href="https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.1">Download Mac preview</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="ios/README.md">Build for iPhone</a></strong>
 </p>
 
 # Scubadive
@@ -23,7 +23,7 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
 5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired.
 
-**Mac previews are experimental.** Apple silicon builds are ad hoc signed and lack Apple notarization. macOS may block them. To build locally with Rust and Xcode command line tools, run these commands from the repository root.
+**[Download the experimental Mac preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.1).** Apple silicon builds are ad hoc signed and lack Apple notarization. macOS may block them. To build locally with Rust and Xcode command line tools, run these commands from the repository root.
 
 ```sh
 ./mac/Menu/build.sh

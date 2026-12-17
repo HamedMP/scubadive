@@ -2,16 +2,14 @@
 // Test the menu's UI events using synthetic frames. The discard host has
 // no access to the display. Rust tests separately exercise capture revocation.
 import {spawn} from "node:child_process";
-import {existsSync} from "node:fs";
 import {createInterface} from "node:readline";
 import assert from "node:assert/strict";
 import qr from "qrcode-generator";
 import {createHash} from "node:crypto";
 import {chromium} from "playwright-core";
 
-const executable = process.env.HOME + "/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell";
 const browser = await chromium.launch({
-  executablePath: existsSync(executable) ? executable : undefined,
+  executablePath: process.env.CHROMIUM,
   args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"],
 });
 const host = spawn("./target/debug/scubadive", ["test","--menu"], {stdio:["pipe","ignore","pipe"]});

@@ -2,12 +2,10 @@
 // Use the real phone UI, local assets, and synthetic levels. The browser
 // never opens a microphone, initiates a connection, or reads a saved pair.
 import { chromium } from "playwright-core";
-import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 
-const cached = process.env.HOME + "/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell";
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM || (existsSync(cached) ? cached : undefined),
+  executablePath: process.env.CHROMIUM,
   args: ["--enable-unsafe-swiftshader"],
 });
 

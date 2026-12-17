@@ -1,4 +1,3 @@
-import {existsSync} from "node:fs";
 // Launch two clean browser contexts against the real public client.
 // Pair with the loopback discard sink, never with an existing user session.
 import {spawn} from "node:child_process";
@@ -17,8 +16,7 @@ try {
     if(line.startsWith("https://scubadive.dev/pair#")) {remote=line;break}
   }
   assert.ok(local && remote);
-  const cached=process.env.HOME+"/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell";
-  browser = await chromium.launch({executablePath:existsSync(cached)?cached:undefined,args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
+  browser = await chromium.launch({executablePath: process.env.CHROMIUM,args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]});
   const laptop=await browser.newPage();
   const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const assetErrors = [];

@@ -1,8 +1,6 @@
 import {chromium} from "playwright-core";
-import {existsSync} from "node:fs";
 import assert from "node:assert/strict";
-const cached=process.env.HOME+"/.cache/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-linux64/chrome-headless-shell";
-const browser=await chromium.launch({executablePath:existsSync(cached)?cached:undefined});
+const browser=await chromium.launch({executablePath: process.env.CHROMIUM});
 try{
   const p=await browser.newPage({isMobile:true,hasTouch:true,viewport:{width:393,height:852}});
   await p.goto("https://scubadive.dev/pair");
