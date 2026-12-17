@@ -177,3 +177,21 @@ test("unavailable IndexedDB falls back to one-time pairing without storing plain
   peer.claimPair(() => assert.fail("ephemeral session has no stored owner"));
   assert.equal(values.size, 0);
 });
+
+test("deliberate disconnect survives reload, stays local to the saved pair, and can be reversed", async t => {
+  storage(t);
+  const first = await tab();
+  assert.ok(await first.savePair(session));
+  first.claimPair(()=>{});
+  assert.ok(first.setDisconnected(true));
+  const next = await tab();
+  assert.deepEqual(await next.savedPair(), session);
+  assert.ok(next.isDisconnected());
+  next.claimPair(()=>{});
+  assert.equal(first.setDisconnected(false), false);
+  assert.ok(next.setDisconnected(false));
+  assert.equal(next.isDisconnected(), false);
+  assert.ok(next.setDisconnected(true));
+  assert.ok(await next.savePair({...session, key:"d".repeat(64)}));
+  assert.equal(next.isDisconnected(), false);
+});

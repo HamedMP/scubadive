@@ -28,9 +28,10 @@ import CoreImage
         var scanned = false
         let restart = folder.appendingPathComponent("scuba-test-restart")
         var restoring = false
+        var manuallyStopped = false
         session.remember = true // --self-test stores only in process memory
         session.start()
-        for _ in 0..<1500 {
+        for _ in 0..<2200 {
             try? await Task.sleep(for:.milliseconds(100))
             if session.phase == .scan && !scanned {
                 guard let url = decode(session) else { print("Failed to decode QR"); break }
@@ -69,6 +70,22 @@ import CoreImage
                             try? "ok".write(to: folder.appendingPathComponent(name + "-ok"), atomically: true, encoding: .utf8)
                         } else { session.audioButton() }
                     }
+                }
+                let stop = folder.appendingPathComponent("disconnect")
+                if session.phase == .paired, FileManager.default.fileExists(atPath: stop.path) {
+                    try? FileManager.default.removeItem(at: stop)
+                    manuallyStopped = true
+                    session.disconnect()
+                }
+                if manuallyStopped && session.phase == .idle {
+                    guard session.disconnected && session.trusted && !session.screen && !session.online else { break }
+                    try? "ok".write(to: folder.appendingPathComponent("disconnected"), atomically: true, encoding: .utf8)
+                    if FileManager.default.fileExists(atPath: folder.appendingPathComponent("reconnect").path) {
+                        session.reconnect()
+                        guard !session.disconnected else { break }
+                        manuallyStopped = false
+                    }
+                    continue
                 }
                 if session.phase == .idle && !restoring {
                     exit(confirmed && !session.trusted && session.message == "Session ended." ? 0 : 1)

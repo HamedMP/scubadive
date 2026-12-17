@@ -12,7 +12,11 @@ use tokio::{
 // for each grant. Revocation interrupts a pending capture without waiting
 // for its response or holding the microphone session lock.
 #[derive(Clone)]
-pub struct Sharing(watch::Sender<Option<Arc<Mutex<Screen>>>>);
+pub struct Sharing {
+    grant: watch::Sender<Option<Arc<Mutex<Screen>>>>,
+    // Invalidates permission requests still waiting on the macOS picker.
+    revision: Arc<std::sync::Mutex<u64>>,
+}
 
 fn helper() -> Result<std::path::PathBuf> {
     Ok(std::env::current_exe()?.with_file_name("ScubadiveScreen"))
@@ -20,7 +24,10 @@ fn helper() -> Result<std::path::PathBuf> {
 
 impl Sharing {
     pub fn new(enabled: bool) -> Result<Self> {
-        let grant = Self(watch::channel(None).0);
+        let grant = Self {
+            grant: watch::channel(None).0,
+            revision: Arc::default(),
+        };
         if enabled {
             grant.start(&helper()?)?;
         }
@@ -28,17 +35,19 @@ impl Sharing {
     }
 
     pub fn enabled(&self) -> bool {
-        self.0.borrow().is_some()
+        self.grant.borrow().is_some()
     }
 
     fn start(&self, path: &Path) -> Result<()> {
         let screen = Screen::new(path)?;
-        self.0.send_replace(Some(Arc::new(Mutex::new(screen))));
+        self.grant.send_replace(Some(Arc::new(Mutex::new(screen))));
         Ok(())
     }
 
     pub(crate) fn stop(&self) {
-        self.0.send_replace(None);
+        let mut revision = self.revision.lock().unwrap();
+        *revision += 1;
+        self.grant.send_replace(None);
     }
 
     // Only the parent menu's private stdin pipe can grant access. The
@@ -102,6 +111,7 @@ impl Sharing {
         if self.enabled() {
             return Ok(());
         }
+        let revision = *self.revision.lock().unwrap();
         let mut check = Command::new(path)
             .arg("--request-access")
             .stdin(Stdio::null())
@@ -113,11 +123,13 @@ impl Sharing {
                 .success(),
             "Screen Recording permission required"
         );
+        let current = self.revision.lock().unwrap();
+        ensure!(*current == revision, "Screen request canceled");
         self.start(path)
     }
 
     pub async fn frame(&self) -> Result<Vec<u8>, StatusCode> {
-        let mut grant = self.0.subscribe();
+        let mut grant = self.grant.subscribe();
         let screen = grant
             .borrow_and_update()
             .clone()

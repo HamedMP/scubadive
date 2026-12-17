@@ -9,6 +9,10 @@ export function setKey(sessionKey, firstTurn = 1) {
   key = sessionKey;
 }
 
+export function disconnectTurn() {
+  return Math.max(Date.now(), nextTurn);
+}
+
 const stalled = "Audio stopped reaching your laptop. Tap the mic to try again.";
 const unavailable = "Your laptop couldn’t start listening. Check it and tap the mic to retry.";
 const interrupted = "The microphone was interrupted. Tap the mic to try again.";

@@ -123,7 +123,7 @@ final class WebLink: NSObject, Transport {
 
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
-        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end",
+        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end", "/disconnect",
                         "/skydive/open", "/skydive/stop"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
@@ -146,7 +146,7 @@ final class WebLink: NSObject, Transport {
         switch path {
         case "/pair": seconds = 65
         case "/ping": seconds = 4
-        case "/audio", "/mute", "/end": seconds = 2
+        case "/audio", "/mute", "/end", "/disconnect": seconds = 2
         default: seconds = 10
         }
         return try await withTaskCancellationHandler {

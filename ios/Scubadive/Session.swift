@@ -3,7 +3,7 @@ import Combine
 import UIKit
 
 @MainActor final class Session: ObservableObject {
-    enum Phase { case idle, pairing, muted, starting, live, reconnecting }
+    enum Phase { case idle, pairing, muted, starting, live, reconnecting, disconnected }
     enum SkydiveAction: String {
         case open = "/skydive/open"
         case stop = "/skydive/stop"
@@ -22,6 +22,8 @@ import UIKit
 
     private struct Reply: Decodable { let key: String; let screen: Bool?; let skydive: Bool? }
     private var link: Transport?
+    private var origin: String?
+    private var closing: Task<Void, Never>?
     private var generation = UUID()
     private var key = ""
     private let mic = Microphone()
@@ -44,16 +46,31 @@ import UIKit
         #endif
         guard let saved = PairingStore.read() else { return }
         key = saved.key
-        screenAvailable = saved.screen
+        origin = saved.origin
+        if saved.disconnected == true {
+            phase = .disconnected
+            return
+        }
+        resumePair()
+    }
+
+    private func resumePair() {
         phase = .reconnecting
         message = "Still paired. Open Scubadive on your laptop."
-        _ = connect(origin: saved.origin, secret: key, paired: true)
-        checkConnection()
-        Task { await ping() }
+        let id = generation
+        Task {
+            // Let the old connection finish its bounded disconnect first.
+            await closing?.value
+            guard generation == id, phase == .reconnecting else { return }
+            closing = nil
+            _ = connect(origin: origin, secret: key, paired: true)
+            checkConnection()
+            await ping()
+        }
     }
 
     private func checkConnection() {
-        turn = Int(Date().timeIntervalSince1970 * 1000)
+        turn = max(turn, Int(Date().timeIntervalSince1970 * 1000))
         heartbeat = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(4)) } catch { break }
@@ -76,7 +93,7 @@ import UIKit
             }
             web.onUnpair = { [weak self] in
                 guard let self, self.generation == id else { return }
-                self.end("Your laptop unpaired this phone.")
+                self.forget("Your laptop unpaired this phone.")
             }
             web.onScreen = { [weak self] available in
                 guard let self, self.generation == id else { return }
@@ -107,16 +124,17 @@ import UIKit
                 guard generation == id else { return }
                 let reply = try JSONDecoder().decode(Reply.self, from: data)
                 guard status == 200, Invitation.hex(reply.key, count: 64) else { throw URLError(.badServerResponse) }
-                let saved = PairingStore(key: reply.key, origin: invite.origin, screen: reply.screen == true)
+                origin = invite.origin
+                let saved = PairingStore(key: reply.key, origin: origin)
                 if !saved.save() { message = "Couldn’t save this pairing. Keep the app open." }
                 key = reply.key
                 code = ""
                 phase = .muted
                 skydiveAvailable = reply.skydive == true
-                updateScreen(saved.screen)
+                updateScreen(reply.screen == true)
                 checkConnection()
             } catch {
-                if generation == id { end("Couldn’t pair. Check the connection and scan a fresh code.") }
+                if generation == id { forget("Couldn’t pair. Check the connection and scan a fresh code.") }
             }
         }
     }
@@ -147,7 +165,7 @@ import UIKit
             }
             if let shared = (link as? DirectLink)?.screenAvailable { updateScreen(shared) }
         } else if response?.0 == 401 || response?.0 == 403 {
-            end("Session expired. Scan a new code.")
+            forget("Session expired. Scan a new code.")
         } else { lost() }
     }
 
@@ -363,32 +381,64 @@ import UIKit
         }
     }
 
-    func end(_ notice: String = "Unpaired.") {
+    func disconnect() {
+        guard connected || phase == .reconnecting, !key.isEmpty else { return }
+        let notify = connected
+        releaseLink(notify ? "/disconnect" : nil)
+        phase = .disconnected
+        message = PairingStore(key: key, origin: origin, disconnected: true).save()
+            ? "" : "Couldn’t save your preference. The app may reconnect on relaunch."
+    }
+
+    func reconnect() {
+        guard phase == .disconnected, foreground, !key.isEmpty else { return }
+        _ = PairingStore(key: key, origin: origin, disconnected: false).save()
+        resumePair()
+    }
+
+    func end() {
+        forget(phase == .disconnected ? "Unpaired on this iPhone." : "Unpaired.", notify: connected)
+    }
+
+    private func forget(_ notice: String, notify: Bool = false) {
         if !key.isEmpty { PairingStore.forget() }
+        releaseLink(notify ? "/end" : nil)
+        key = ""
+        origin = nil
+        partner = ""
+        message = notice
+        phase = .idle
+    }
+
+    private func releaseLink(_ path: String?) {
         cancelCommand()
         skydiveAvailable = false
         generation = UUID()
         pingID = nil
         heartbeat?.cancel()
+        heartbeat = nil
         hideScreen()
-        mute()
+        // Stop capture synchronously even in background voice mode. The
+        // authenticated disconnect itself fences the last turn at the host.
+        watchdog?.cancel()
+        mic.stop()
+        levels = Array(repeating: 0, count: levels.count)
+        muteRequest?.cancel()
         muteRequest = nil
         if let link {
-            if key.isEmpty { link.close() }
-            else {
-                let auth = headers()
-                Task {
-                    _ = try? await link.request("/end", headers: auth, body: nil)
+            if let path {
+                let auth = headers(max(1, turn))
+                closing = Task {
+                    _ = try? await link.request(path, headers: auth, body: nil)
                     link.close()
                 }
+            } else {
+                link.close()
             }
         }
         link = nil
-        key = ""
         code = ""
         backgroundVoice = false
         screenAvailable = false
-        message = notice
-        phase = .idle
     }
 }

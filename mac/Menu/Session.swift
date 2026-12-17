@@ -51,6 +51,7 @@ import CoreImage.CIFilterBuiltins
     @Published var remember = true
     @Published private(set) var trusted = false
     @Published private(set) var online = false
+    @Published private(set) var disconnected = false
     @Published private(set) var paused = false
     @Published private(set) var changingAudio = false
     @Published private(set) var audioNotice = ""
@@ -101,7 +102,8 @@ import CoreImage.CIFilterBuiltins
             phone = try store.read()
             storageError = false
             trusted = phone != nil
-            if trusted { start() } else { message = "" }
+            disconnected = trusted && UserDefaults.standard.bool(forKey: "phoneDisconnected")
+            if trusted && !disconnected { start() } else { message = "" }
         } catch {
             storageError = true
             message = "Can’t read the trusted phone. Unlock your login Keychain and retry."
@@ -126,6 +128,7 @@ import CoreImage.CIFilterBuiltins
             }
             phone = saved
             trusted = true
+            setDisconnected(false)
         } catch {
             message = "Connected for this session only. Couldn’t save the phone in Keychain."
         }
@@ -135,6 +138,7 @@ import CoreImage.CIFilterBuiltins
         retry?.cancel()
         phone = nil
         trusted = false
+        setDisconnected(false)
         paused = false
         if !dryRun {
             do {
@@ -156,6 +160,46 @@ import CoreImage.CIFilterBuiltins
         if !storageError { message = "Phone unpaired." }
     }
 
+    // This preference belongs to the Mac. A phone going offline leaves
+    // the host available for its next connection.
+    private func setDisconnected(_ value: Bool) {
+        disconnected = value
+        if !dryRun { UserDefaults.standard.set(value, forKey: "phoneDisconnected") }
+    }
+
+    func disconnect() {
+        guard trusted, !disconnected else { return }
+        setDisconnected(true)
+        retry?.cancel()
+        stop()
+        markOffline()
+        clearSharing()
+        message = ""
+        audioNotice = ""
+    }
+
+    func reconnect() {
+        guard trusted, !busy, !changingAudio, !storageError, !quitting, desktopActive else { return }
+        setDisconnected(false)
+        failures = 0
+        start()
+    }
+
+    private func markOffline() {
+        offlineTimer?.cancel()
+        offlineTimer = nil
+        online = false
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+
+    private func clearSharing() {
+        screen = false
+        changingScreen = false
+        screenError = ""
+        relay?.setSharing(false)
+    }
+
     private func heartbeat() {
         if activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(
@@ -167,20 +211,18 @@ import CoreImage.CIFilterBuiltins
         offlineTimer?.cancel()
         offlineTimer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(14)) } catch { return }
-            self?.online = false
-            if let activity = self?.activity { ProcessInfo.processInfo.endActivity(activity) }
-            self?.activity = nil
+            self?.markOffline()
         }
     }
 
     private func scheduleRetry() {
-        guard trusted, !quitting, !suspended else { return }
+        guard trusted, !disconnected, !quitting, !suspended else { return }
         retry?.cancel()
         let seconds = 1 << min(failures, 5)
         failures += 1
         retry = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
-            guard let self, self.trusted, self.desktopActive else { return }
+            guard let self, self.trusted, !self.disconnected, self.desktopActive else { return }
             if self.changingAudio { self.scheduleRetry() } else { self.start() }
         }
     }
@@ -239,7 +281,7 @@ import CoreImage.CIFilterBuiltins
     var validCode: Bool { code.utf8.count == 6 && code.utf8.allSatisfy { (48...57).contains($0) } }
 
     func start() {
-        guard !busy, !changingAudio, !storageError, !quitting, desktopActive else { return }
+        guard !busy, !disconnected, !changingAudio, !storageError, !quitting, desktopActive else { return }
         retry?.cancel()
         if let phone {
             skydive = phone.skydive
@@ -291,6 +333,7 @@ import CoreImage.CIFilterBuiltins
                     if paused { args.append("--paused") }
                 } else if remember { args.append("--remember") }
                 let result = try await run("scubadive", args, host: true)
+                guard !disconnected else { return }
                 if phase != .stopping && !result.success {
                     message = tailnet
                         ? "Couldn’t start a private route. Check Tailscale, HTTPS and Serve port 8443."
@@ -401,6 +444,11 @@ import CoreImage.CIFilterBuiltins
             message = ""
         } else if line == "SCUBA heartbeat", phase == .paired {
             heartbeat()
+        } else if line == "SCUBA disconnected", phase == .paired {
+            markOffline()
+            clearSharing()
+            message = ""
+            audioNotice = ""
         } else if line == "SCUBA audio-paused", phase == .paired {
             paused = true
             if dryRun { changingAudio = false; return }
@@ -494,8 +542,7 @@ import CoreImage.CIFilterBuiltins
     }
 
     private func cleanUp() {
-        if let activity { ProcessInfo.processInfo.endActivity(activity) }
-        activity = nil
+        markOffline()
         try? input?.close()
         input = nil
         relay?.close(unpair: false)
@@ -503,11 +550,7 @@ import CoreImage.CIFilterBuiltins
         clearInvitation()
         qr = nil
         code = ""
-        screen = false
-        changingScreen = false
-        screenError = ""
-        offlineTimer?.cancel()
-        online = false
+        clearSharing()
         changingAudio = false
         phase = .idle
         scheduleRetry()

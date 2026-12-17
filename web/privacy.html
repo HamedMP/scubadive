@@ -36,9 +36,9 @@
     <p><strong>Private HTTPS.</strong> Your phone connects to the configured endpoint, such as a Tailscale Serve address. This route does not need the website’s signaling service. A proxy that terminates the encrypted connection can read credentials and media. Use only a server you trust.</p>
 
     <h2>What stays on your device</h2>
-    <p>Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout. Use only devices and profiles you control.</p>
+    <p>Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout. Disconnect keeps your approval and saves your choice to stay offline on that device. Use only devices and profiles you control.</p>
     <ul>
-      <li><strong>iPhone app.</strong> The device-only Keychain holds the approved key, the private server address if used and whether screen sharing was available. Safari has a separate pairing.</li>
+      <li><strong>iPhone app.</strong> The device-only Keychain holds the approved key, the private server address if used and whether you chose to disconnect. Safari has a separate pairing.</li>
       <li><strong>Browser.</strong> Each site origin and browser profile can remember one peer. The encrypted record lives in localStorage. Its non-exportable encryption key lives in IndexedDB. Code running on that origin can use the key.</li>
       <li><strong>Mac menu.</strong> In source builds, <strong>Remember this phone in Keychain</strong> saves one approved key, connection mode and Skydive control choice locally by default. Quitting stops access until you reopen the menu. Reconnecting after a restart leaves voice muted and screen sharing off.</li>
       <li><strong>Command-line host, alpha.2 menu or remembering disabled.</strong> Quitting discards the pairing.</li>

@@ -17,12 +17,12 @@ When sharing is enabled, the laptop sends requested screen images. The Mac host 
 
 ## Remembered access
 
-Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout.
+Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout. Disconnect keeps your approval and saves your choice to stay offline on that device.
 
 | Client | Local storage |
 | --- | --- |
 | Phone or desktop browser | One approved peer per site origin and browser profile. An encrypted record is kept in localStorage. Its non-exportable wrapping key is in IndexedDB. Scripts running on the same origin can use that key. |
-| Native iPhone app | The device-only Keychain holds the approved key, optional HTTPS origin and screen availability flag. Safari has a separate pairing. |
+| Native iPhone app | The device-only Keychain holds the approved key, optional HTTPS origin and disconnect preference. Safari has a separate pairing. |
 | Mac menu, source builds | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the menu can reconnect that phone with the mic muted and sharing off. |
 | Command-line host, alpha.2 menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
 

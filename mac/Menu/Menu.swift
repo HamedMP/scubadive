@@ -91,7 +91,8 @@ struct MenuApp: App {
         } label: {
             Image(nsImage: paired ? DiveMask.paired : DiveMask.idle)
                 .renderingMode(.template)
-                .accessibilityLabel(paired ? "Scubadive, phone paired" : "Scubadive, waiting for phone")
+                .accessibilityLabel(paired ? "Scubadive, phone paired" :
+                    session.disconnected ? "Scubadive, disconnected" : "Scubadive, waiting for phone")
         }
         .menuBarExtraStyle(.window)
     }
@@ -139,7 +140,18 @@ struct MenuApp: App {
                 }
             }
             if session.trusted || session.storageError || session.phase == .paired {
-                Button("Unpair phone", role: .destructive) { session.unpair() }
+                HStack(spacing: 10) {
+                    if session.trusted && !session.storageError && session.phase != .stopping {
+                        if session.disconnected {
+                            Button("Reconnect") { session.reconnect() }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(session.changingAudio)
+                        } else {
+                            Button("Disconnect") { session.disconnect() }
+                        }
+                    }
+                    Button("Unpair phone", role: .destructive) { session.unpair() }
+                }
             } else if session.busy {
                 Button("Cancel", role: .destructive) { session.stop() }.disabled(session.phase == .stopping)
             }
@@ -158,8 +170,11 @@ struct MenuApp: App {
         case .idle:
             if session.storageError {
                 Button("Retry Keychain") { session.resumeDesktop() }
+            } else if session.disconnected {
+                Label("Phone disconnected", systemImage: "iphone").font(.headline)
+                Text("Your phone stays paired. Reconnect here to allow access again.")
             } else if session.trusted {
-                Button("Reconnect now") { session.start() }.disabled(session.changingAudio)
+                Button("Reconnect now") { session.reconnect() }.disabled(session.changingAudio)
             } else {
                 if session.dryRun {
                     Text("Test the embedded WebRTC connection. The Mac won’t route audio or share its display. Leave the phone mic off.")

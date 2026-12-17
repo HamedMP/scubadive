@@ -236,6 +236,29 @@ try {
   await laptop.locator("#share").click();
   await phone.locator("#view").click();
   await phone.waitForSelector("#display");
+  if (await phone.locator("#connection").count()) {
+    await phone.getByRole("button",{name:"Disconnect", exact:true}).click();
+    await phone.waitForSelector('body[data-state="disconnected"] #connection:enabled');
+    await laptop.waitForFunction(()=>window.testTrack.readyState==="ended");
+    await phone.reload();
+    await phone.waitForSelector('body[data-state="disconnected"] #connection:enabled');
+    assert.ok(await phone.locator("#toggle").isHidden());
+    await phone.getByRole("button",{name:"Reconnect", exact:true}).click();
+    await restored();
+    await laptop.locator("#hostConnection").click();
+    await laptop.reload();
+    await laptop.waitForSelector('#hostConnection:text("Reconnect")');
+    await phone.waitForSelector('body[data-state="reconnecting"]',{timeout:30000});
+    await laptop.locator("#hostConnection").click();
+    await restored();
+    console.log("Both disconnect controls persisted through reload and reconnected muted.");
+    // Reload also resets the synthetic picker to cancel its first request.
+    await laptop.locator("#share").click();
+    await laptop.waitForSelector("#sharing");
+    await laptop.locator("#share").click();
+    await phone.locator("#view").click();
+    await phone.waitForSelector("#display");
+  }
   await phone.goto("https://scubadive.dev/");
   await restored();
   await laptop.waitForFunction(()=>window.testTrack.readyState==="ended");

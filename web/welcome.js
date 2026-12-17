@@ -1,4 +1,4 @@
-import {claimPair, forgetPair, savePair} from "./pairing.js";
+import {claimPair, forgetPair, savePair, setDisconnected, isDisconnected} from "./pairing.js";
 import {hostBridge} from "./transport.js";
 import {createReceiver} from "./receiver.js";
 import qr from "./qr.js";
@@ -42,11 +42,14 @@ export function welcome(fragment,pair,saved) {
     el("intro").querySelector("h2").textContent="Browser audio";
     el("intro").querySelector("p").textContent="Hear your phone through this browser. Use headphones to prevent echo.";
   }
+  const connection = el("hostConnection");
+  let offline = !!saved && isDisconnected();
   let link, version=0, expiry, live=false, receiver;
   function release() {
     link?.close();
     receiver?.end?.();
     live=false;
+    connection.hidden=true;
     el("heading").textContent="Connection moved";
     status.textContent="Open Scubadive here to use this tab.";
     el("again").hidden=false;
@@ -59,8 +62,28 @@ export function welcome(fragment,pair,saved) {
     el("heading").textContent="Paired";
     el("again").hidden=native;
     el("again").textContent="Unpair phone";
+    connection.hidden=native;
     if(!native) claimPair(release);
   }
+  function showOffline(persisted) {
+    el("heading").textContent="Disconnected";
+    connection.textContent="Reconnect";
+    status.textContent=persisted ? "Your phone stays paired. Reconnect here to allow access." :
+      "Still paired in this tab. Your browser couldn’t save this preference.";
+  }
+  connection.onclick=()=>{
+    if(!live || native) return;
+    offline=!offline;
+    const persisted=setDisconnected(offline);
+    if(offline) {
+      link?.close();
+      receiver?.end();
+      return showOffline(persisted);
+    }
+    connection.textContent="Disconnect";
+    choose(false);
+    el("resumeAudio").click();
+  };
   function retire(message) {
     clearTimeout(expiry);
     link?.close();
@@ -95,6 +118,7 @@ export function welcome(fragment,pair,saved) {
     }
     if(saved) {
       paired();
+      if(offline) return showOffline(true);
       status.textContent="Waiting for your phone…";
     } else {
       draw("https://scubadive.dev/pair#"+secret);
@@ -123,7 +147,8 @@ export function welcome(fragment,pair,saved) {
         if(result.ok) {
           if(!native) {
             const {key}=await result.clone().json();
-            const stored=await savePair({key,host:true});
+            saved={key,host:true};
+            const stored=await savePair(saved);
             if(!stored) el("purpose").textContent="Browser storage unavailable. Keep this tab open.";
           }
           paired();
@@ -135,6 +160,7 @@ export function welcome(fragment,pair,saved) {
       }
       if(path==="/end" && result.ok){
         forgetPair();
+        connection.hidden=true;
         live=false;
         el("heading").textContent="Disconnected";
         el("again").textContent="New pairing";
@@ -160,8 +186,9 @@ export function welcome(fragment,pair,saved) {
   el("again").onclick=()=>{
     if(!live) return location.reload();
     forgetPair();
-    receiver.end();
-    link.unpair();
+    receiver?.end();
+    link?.unpair();
+    connection.hidden=true;
     live=false;
     el("heading").textContent="Phone unpaired";
     status.textContent="This phone can no longer connect.";

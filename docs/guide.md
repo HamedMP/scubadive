@@ -30,6 +30,16 @@ Open [browser pairing](https://scubadive.dev/pair) on a laptop. Use headphones t
 
 After pairing on a supported desktop browser, select **Share screen**, choose a window or display, then tap **View screen** on the phone. **Hide screen** stops requesting frames. **Stop sharing** on the desktop releases capture. A disconnected browser receiver needs fresh consent to resume screen sharing. Keep the desktop tab open to receive audio. The sound button plays optional local water ambience that fades out on pairing.
 
+## Disconnect and reconnect
+
+**Disconnect** stops the current session and keeps the pairing. Press **Reconnect** on the device where you disconnected. If both sides disconnected, reconnect both. The microphone stays muted until you tap it. Start screen sharing again from the laptop.
+
+- On the phone, disconnect to stop sending audio and close the viewer. The laptop remains available for your next connection. If you lost the network before disconnecting, check the sharing indicator on the laptop.
+- In the Mac menu, disconnect to stop the host. A trusted phone cannot restart it. The Mac remembers this choice across launches. This option requires **Remember this phone in Keychain** when pairing with a source build.
+- In a desktop browser, disconnect to stop receiving audio and close any screen capture. Reconnect in the same browser profile. Allow audio playback if prompted.
+
+An unexpected connection loss still retries automatically. Use **Unpair** to remove trust. An offline device can only remove its own copy.
+
 ## Remembered devices
 
 Use a trusted device and browser profile. The website remembers one approved peer per origin and browser profile until you unpair or clear site data. Open the same site again on each device. If the desktop tab reloaded, click **Resume laptop audio**. Restoring a pairing leaves the mic muted and the screen hidden. Reapprove any browser screen capture that stopped. **Unpair** also works offline. If the other device was unreachable, clear its old pairing there too.

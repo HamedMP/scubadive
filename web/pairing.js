@@ -2,6 +2,7 @@
 // in localStorage. The non-exportable wrapping key lives in IndexedDB.
 // Both stores belong to this origin, so all same-origin scripts must be trusted.
 const record = "scubadive.pair.v1";
+const offline = "scubadive.offline";
 const owner = "scubadive.tab";
 const here = crypto.randomUUID();
 let active;
@@ -94,6 +95,22 @@ export async function savedPair() {
   }
 }
 
+// Match the encrypted record's random IV. Replacing a pairing never carries
+// an old offline preference to the new device or exposes the pairing key.
+export function setDisconnected(value) {
+  try {
+    if (!active || localStorage.getItem(record) !== active || localStorage.getItem(owner) !== here) return false;
+    if (value) localStorage.setItem(offline, active.slice(0, 16));
+    else localStorage.removeItem(offline);
+    return true;
+  } catch { return false; }
+}
+
+export function isDisconnected() {
+  try { return !!active && localStorage.getItem(offline) === active.slice(0, 16); }
+  catch { return false; }
+}
+
 export function forgetPair() {
   unwatch?.();
   if (!active) return;
@@ -103,6 +120,7 @@ export function forgetPair() {
     if (localStorage.getItem(record) === previous) {
       localStorage.removeItem(record);
       localStorage.removeItem(owner);
+      localStorage.removeItem(offline);
     }
   } catch {
     // Local storage failures must never prevent stopping capture or /end.

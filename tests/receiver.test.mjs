@@ -215,3 +215,22 @@ test("revoking a share drops in-flight JPEGs and invalidates the track", async t
   assert.equal(canvas.width, 0);
   assert.deepEqual(screen, [true, false]);
 });
+
+test("explicit disconnect stops audio and sharing without revoking the approved key", async t => {
+  const {status, resumeAudio, share, track, playing} = setup(t, true);
+  await resumeAudio.onclick();
+  assert.equal(await status("/ping"), 204);
+  await share.onclick();
+  assert.equal(await status("/start", {turn: 3}), 204);
+  assert.equal(await status("/audio", {turn: 3, body: packet()}), 204);
+  assert.equal(await status("/disconnect", {key: "x", turn: 3}), 401);
+  assert.equal(await status("/disconnect", {turn: 2}), 409);
+  assert.equal(track.readyState, "live");
+  assert.equal(playing.size, 1);
+  assert.equal(await status("/disconnect", {turn: 3}), 204);
+  assert.equal(track.readyState, "ended");
+  assert.equal(playing.size, 0);
+  assert.equal(await status("/audio", {turn: 3, body: packet()}), 409);
+  assert.equal(await status("/ping"), 204);
+  assert.equal(await status("/start", {turn: 4}), 204);
+});

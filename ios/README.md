@@ -25,7 +25,7 @@ xcodebuild -project ios/Scubadive.xcodeproj -scheme Scubadive \
 
 ### Open or quit Skydive
 
-Pair through the [Mac menu](../mac/Menu/README.md) with **Control Skydive’s microphone** enabled. Choose **Skydive** beside **Unpair**, then **Open Skydive** or **Stop Skydive**. Both actions mute phone audio. Stopping asks for confirmation before requesting a normal quit. Skydive can still require your attention on the Mac.
+Pair through the [Mac menu](../mac/Menu/README.md) with **Control Skydive’s microphone** enabled. Choose **Skydive** beside **Disconnect**, then **Open Skydive** or **Stop Skydive**. Both actions mute phone audio. Stopping asks for confirmation before requesting a normal quit. Skydive can still require your attention on the Mac.
 
 ### View the laptop screen
 
@@ -38,9 +38,13 @@ Use the microphone button in the upper right to speak or mute. Tap **Exit full s
 - **Private HTTPS** connects directly through a reachable Tailscale or LAN origin. The certificate must be trusted by iOS and match the host. A Tailscale connection requires your phone and laptop on the same permitted tailnet. Plain HTTP and redirects are refused.
 - **Website pairing** uses the `https://scubadive.dev/pair` QR or manual code, encrypted signaling and WebRTC data channels. Keep the desktop tab open for browser sessions. The Mac menu runs its own embedded connection. If a restrictive network blocks the direct connection, use the private HTTPS option. A browser receiver plays audio on the laptop, so wear headphones to avoid echo.
 
+### Disconnect without forgetting your Mac
+
+Tap **Disconnect** to stop voice and close the viewer. The app remembers this choice even after reopening. Tap **Reconnect** to return muted. If you also disconnected on your laptop, choose **Reconnect** there too. To remove the pairing, open **Skydive** or **Options** and choose **Unpair**. Unpairing while offline removes only the local copy.
+
 ### Background voice and privacy
 
-Open **Skydive** or **Options** beside **Unpair**. **Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. If the Mac menu remembered your phone in Keychain, reopen the menu to reconnect. For a temporary session or the alpha.2 menu, unpair the old entry and scan a fresh invitation after the host exits.
+Open **Skydive** or **Options** beside **Disconnect**. **Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. If the Mac menu remembered your phone in Keychain, reopen the menu to reconnect. For a temporary session or the alpha.2 menu, unpair the old entry and scan a fresh invitation after the host exits.
 
 The QR camera runs only in the scanner. Keep pairing codes and links private. The app stores its approved key in the device-only Keychain, rejects HTTP redirects and does not archive audio or screens. Any laptop app using the selected input may hear you. Mute stops new speech but cannot cancel a task already started on the laptop.
 

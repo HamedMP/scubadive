@@ -153,6 +153,17 @@ async fn menu_sharing_is_local_revocable_and_independent_of_voice() {
     assert_eq!(*recorder.0.lock().unwrap(), pcm);
     screen.request(&fixture).await.unwrap();
     assert_eq!(call("/frame").await.0, 200);
+    assert_eq!(
+        request(&app, "/disconnect", "invalid", origin, &[]).await.0,
+        401
+    );
+    assert!(screen.enabled());
+    assert_eq!(call("/disconnect").await.0, 204);
+    assert!(!screen.enabled());
+    assert_eq!(call("/frame").await.0, 403);
+    assert_eq!(call("/ping").await.0, 204);
+    assert_eq!(call("/start").await.0, 409);
+    assert_eq!(request(&app, "/audio", &key, origin, &pcm).await.0, 409);
     assert_eq!(call("/end").await.0, 204);
     assert_eq!(call("/frame").await.0, 401);
 }

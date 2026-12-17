@@ -8,7 +8,7 @@ export type Signal =
 
 export type Command =
   | { path: "/pair"; code: string }
-  | { path: "/start" | "/mute"; turn: number }
+  | { path: "/start" | "/mute" | "/disconnect"; turn: number }
   | { path: "/audio"; turn: number; seq: number; audio: string }
   | { path: "/ping" | "/frame" | "/end" | "/skydive/open" | "/skydive/stop" };
 export type RequestMessage = Command & { id: number; key: string };
@@ -71,7 +71,7 @@ export function readRequest(value: unknown): RequestMessage {
     case "/pair":
       valid(typeof code === "string" && /^\d{6}$/.test(code));
       return { id, key, path, code };
-    case "/mute": case "/start":
+    case "/mute": case "/start": case "/disconnect":
       positive(turn);
       return { id, key, path, turn };
     case "/audio":

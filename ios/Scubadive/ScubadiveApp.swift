@@ -73,6 +73,7 @@ struct DiveView: View {
                     switch session.phase {
                     case .idle: welcome
                     case .pairing: pairing
+                    case .disconnected: disconnected
                     default: controls(width: min(proxy.size.width, 650), height: proxy.size.height)
                     }
                     if !session.message.isEmpty {
@@ -204,6 +205,10 @@ struct DiveView: View {
                     Divider()
                 }
                 Toggle("Keep speaking in background", isOn: $session.backgroundVoice)
+                Divider()
+                Button(role: .destructive) { session.end() } label: {
+                    Label("Unpair", systemImage: "xmark.circle")
+                }
             } label: {
                 HStack(spacing: 7) {
                     if session.skydiveAction != nil { ProgressView().tint(.white).controlSize(.small) }
@@ -214,7 +219,7 @@ struct DiveView: View {
                 .background(deep.opacity(0.85), in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(0.35)))
             }
-            .accessibilityHint("Includes background microphone settings.")
+            .accessibilityHint("Includes background microphone settings and Unpair.")
             .disabled(session.skydiveAction != nil)
             .confirmationDialog("Stop Skydive on your Mac?", isPresented: $confirmStop, titleVisibility: .visible) {
                 Button("Stop Skydive", role: .destructive) { session.runSkydive(.stop) }
@@ -223,11 +228,30 @@ struct DiveView: View {
                 Text("This mutes your phone and asks Skydive to quit. Work in progress may be interrupted. Your phone stays paired.")
             }
         }
-        Button { session.end() } label: {
-            Label(session.phase == .pairing ? "Cancel" : "Unpair", systemImage: "xmark.circle")
+        let disconnect = session.connected || session.phase == .reconnecting
+        Button {
+            if disconnect { session.disconnect() } else { session.end() }
+        } label: {
+            Label(disconnect ? "Disconnect" : session.phase == .pairing ? "Cancel" : "Unpair",
+                  systemImage: disconnect ? "power" : "xmark.circle")
                 .padding(.horizontal, 18).frame(minHeight: 48)
                 .background(.black.opacity(0.18), in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(0.4)))
+        }
+        .accessibilityHint(disconnect ? "Stay paired without automatically reconnecting." : "")
+    }
+
+    private var disconnected: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "mic.slash.fill").font(.largeTitle).accessibilityHidden(true)
+            Text("Disconnected").font(.title.bold())
+            Text("Still paired. Your microphone stays off until you turn it on.")
+                .foregroundStyle(.white.opacity(0.88))
+            Button { session.reconnect() } label: {
+                Label("Reconnect", systemImage: "arrow.clockwise")
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
+                    .foregroundStyle(deep).background(mint, in: Capsule())
+            }
         }
     }
 

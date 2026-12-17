@@ -159,6 +159,16 @@ try {
   await waitFile("resume-ok");
   await muted();
   await turn(4);
+  stage = "Mac disconnect without automatic retry";
+  remote(`touch ${dir}/disconnect`);
+  await waitFile("disconnected");
+  await phone.waitForSelector('body[data-state="reconnecting"]', {timeout:30000});
+  await delay(2400);
+  if (!await phone.evaluate(() => document.body.dataset.state === "reconnecting")) throw Error();
+  remote(`touch ${dir}/reconnect`);
+  await muted();
+  await turn(5);
+  console.log("Mac disconnect stayed offline until local reconnect. Same approval, fresh audio.");
   stage = "phone unpair and Mac shutdown";
   await phone.tap("#end");
   await phone.waitForSelector('body[data-state="offline"]');

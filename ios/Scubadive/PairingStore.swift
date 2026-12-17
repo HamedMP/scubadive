@@ -1,12 +1,14 @@
 import Foundation
 import Security
 
-// Store only the approved credential. Invitations, six digits, media and
+// Store one approval and its reconnect preference. Invitations, digits, media and
 // microphone state are never persisted or synced to another device.
 struct PairingStore: Codable {
     let key: String
     let origin: String?
-    let screen: Bool
+    // Absent in older records, which reconnected automatically. Never restore
+    // screen availability from disk. Wait for a fresh announcement instead.
+    var disconnected: Bool? = nil
 
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -27,10 +29,13 @@ struct PairingStore: Codable {
 
     func save() -> Bool {
         guard let data = try? JSONEncoder().encode(self) else { return false }
-        var item = Self.query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        Self.forget()
+        let fields: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        ]
+        let status = SecItemUpdate(Self.query as CFDictionary, fields as CFDictionary)
+        if status != errSecItemNotFound { return status == errSecSuccess }
+        let item = Self.query.merging(fields) { _, value in value }
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
 

@@ -233,6 +233,13 @@ export function createReceiver(secret, notifyScreen, restored = false) {
     if (path === "/frame") return frame();
     const id = Number(headers.get("X-Turn"));
     if (!Number.isSafeInteger(id) || id < 1) return reply(400);
+    if (path === "/disconnect") {
+      if (id < turn) return reply(409);
+      turn = id;
+      mute();
+      disconnect();
+      return reply(204);
+    }
     if (path === "/mute") {
       if (id >= turn) {
         turn = id;

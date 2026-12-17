@@ -43,6 +43,7 @@ Either QR works with the phone browser or the optional [Swift iPhone app](ios/RE
 
 - Keep the Mac awake, unlocked and physically secure. Other apps using its microphone input can hear phone audio. Screen viewing is read-only. Skydive acts on your normal desktop.
 - Try cellular while the Mac is on its usual VPN. Direct WebRTC can fail on restrictive networks. There is no TURN relay. If both devices can use the same tailnet, choose **Tailscale** in the Mac menu.
+- **Disconnect** keeps the approval. Choose **Reconnect** on the same device to resume muted. [How it works](docs/guide.md#disconnect-and-reconnect) in the web client and current source builds.
 - Choose **Unpair** on either device to revoke access. In source builds, **Remember this phone in Keychain** keeps your approval across restarts. **Restore Mac audio** pauses phone voice without unpairing. See [remembered devices](docs/guide.md#remembered-devices), [privacy](PRIVACY.md) and [security](SECURITY.md).
 
 ## Inside the project

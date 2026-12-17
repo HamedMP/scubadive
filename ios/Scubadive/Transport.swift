@@ -74,7 +74,12 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         request.allHTTPHeaderFields = headers
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.httpBody = body
-        request.timeoutInterval = path == "/pair" ? 75 : path == "/ping" ? 3 : 10
+        switch path {
+        case "/pair": request.timeoutInterval = 75
+        case "/ping": request.timeoutInterval = 3
+        case "/disconnect", "/end": request.timeoutInterval = 2
+        default: request.timeoutInterval = 10
+        }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, http.url == url,
               data.count <= (path == "/frame" ? 2_097_152 : 4096) else {

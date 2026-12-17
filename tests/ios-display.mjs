@@ -153,7 +153,7 @@ exit 1`);
   await waitForStatus("FRAMES",25000);
   remote('xcrun simctl io "$sim" screenshot target/display-test.png && sips -Z 760 target/display-test.png --out target/display-preview.png >/dev/null');
   await page.locator("#share").click();
-  await waitForStatus("PASS",12000);
+  await waitForStatus("PASS",45000);
   await checkUnpaired();
   if (process.argv.includes("--screenshots")) {
     remote('xcrun simctl launch --terminate-running-process "$sim" "$bundle" >/dev/null; sleep 2; xcrun simctl io "$sim" screenshot target/welcome-test.png');

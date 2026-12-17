@@ -217,9 +217,9 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
         const { path, id, key } = msg;
         if (key !== secret) return;
         if (path === "/pair" ? paired : !paired) return;
-        if (busy.has(id) || (busy.size >= 8 && path !== "/mute" && path !== "/end")) return;
+        if (busy.has(id) || (busy.size >= 8 && path !== "/mute" && path !== "/disconnect" && path !== "/end")) return;
         if (paired) watch();
-        if (path === "/start") lastTurn = Math.max(lastTurn, msg.turn);
+        if (path === "/start" || path === "/disconnect") lastTurn = Math.max(lastTurn, msg.turn);
         busy.add(id);
         try {
           const result = await deliver(path, options);

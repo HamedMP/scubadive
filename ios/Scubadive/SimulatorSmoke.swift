@@ -36,6 +36,26 @@ import Foundation
                     for _ in 0..<150 {
                         try await Task.sleep(for: .milliseconds(100))
                         if !session.screenAvailable && !session.viewing && session.frame == nil {
+                            stage = "intentional disconnect"
+                            session.disconnect()
+                            session.setForeground(false)
+                            session.setForeground(true)
+                            try await Task.sleep(for: .seconds(5))
+                            guard session.phase == .disconnected, PairingStore.read()?.disconnected == true,
+                                  session.frame == nil, !session.viewing, !session.backgroundVoice else {
+                                throw URLError(.badServerResponse)
+                            }
+                            stage = "muted manual reconnect"
+                            session.reconnect()
+                            for _ in 0..<350 {
+                                if session.connected { break }
+                                try await Task.sleep(for: .milliseconds(100))
+                            }
+                            guard session.phase == .muted, PairingStore.read()?.disconnected == false,
+                                  session.code.isEmpty, !session.screenAvailable,
+                                  session.frame == nil, !session.viewing else {
+                                throw URLError(.badServerResponse)
+                            }
                             try "PASS".write(to:result,atomically:true,encoding:.utf8)
                             return
                         }

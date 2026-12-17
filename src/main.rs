@@ -178,6 +178,20 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
                 audio::AppAction::Quit
             })
         }
+        "/disconnect" if turn > 0 && data.is_empty() => {
+            if !session.disconnect(turn) {
+                return Code::CONFLICT.into_response();
+            }
+            host.screen.stop();
+            if host.menu {
+                eprintln!("SCUBA disconnected");
+            }
+            if session.ended {
+                Code::SERVICE_UNAVAILABLE
+            } else {
+                Code::NO_CONTENT
+            }
+        }
         "/end" => {
             if host.menu {
                 eprintln!("SCUBA forget");

@@ -8,7 +8,7 @@ const base = {id: 1, key};
 const audio = { ...base, path:"/audio", turn:Date.now(), seq:1, audio:"/".repeat(5120) };
 
 for (const command of [
-  { path:"/pair", code:"001234" }, { path:"/start", turn:1 }, { path:"/mute", turn:1 },
+  { path:"/pair", code:"001234" }, { path:"/start", turn:1 }, { path:"/mute", turn:1 }, { path:"/disconnect", turn:2 },
   { path:"/ping" }, { path:"/frame" }, { path:"/end" }, { path:"/skydive/open" },
   { path:"/skydive/stop" }, audio,
 ]) {

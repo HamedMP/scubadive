@@ -1,12 +1,15 @@
 import "./water.js";
 import { welcome } from "./welcome.js";
-import { claimPair, savePair, savedPair, forgetPair } from "./pairing.js";
+import { claimPair, savePair, savedPair, forgetPair, isDisconnected, setDisconnected } from "./pairing.js";
 import { request, restorePhone, closePhone } from "./transport.js";
-import { createMic, setKey } from "./mic.js";
+import { createMic, setKey, disconnectTurn } from "./mic.js";
 
 const el = id => document.getElementById(id);
 const toggle = el("toggle");
 const end = el("end");
+const connection = el("connection");
+let held;
+let closing = false;
 const skydive = el("skydive");
 const actions = el("skydiveDialog");
 const actionMessage = el("skydiveMessage");
@@ -48,8 +51,11 @@ function show(next, title, hint) {
   toggle.disabled = !key || !!action;
   skydive.disabled = !key || next === "reconnecting";
   if (skydive.disabled) actions.close();
-  end.disabled = !key && next !== "offline";
-  el("endLabel").textContent = key ? "Unpair" : "Back to pairing";
+  connection.hidden = !key && !held;
+  connection.textContent = held ? "Reconnect" : "Disconnect";
+  connection.disabled = closing;
+  end.disabled = closing || (!key && !held && next !== "offline");
+  el("endLabel").textContent = key || held ? "Unpair" : "Back to pairing";
   toggle.setAttribute("aria-pressed", String(next === "live"));
   toggle.setAttribute("aria-label", next === "live" ? "Mute microphone"
     : next === "starting" ? "Cancel microphone" : "Unmute microphone");
@@ -85,10 +91,11 @@ toggle.addEventListener("click", async () => {
   }
 });
 
-async function post(path, credential, code) {
+async function post(path, credential, code, turn) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), code ? 90000 : path.startsWith("/skydive/") ? 10000 : 3500);
   const headers = { Authorization: "Bearer " + credential };
+  if (turn) headers["X-Turn"] = String(turn);
   if (code) headers["X-Code"] = code;
   try {
     return await request(path, {
@@ -96,7 +103,7 @@ async function post(path, credential, code) {
       headers,
       signal: controller.signal,
       redirect: "error",
-      keepalive: path === "/end",
+      keepalive: path === "/end" || path === "/disconnect",
     });
   } finally {
     clearTimeout(timeout);
@@ -167,13 +174,51 @@ function disconnect(title, hint, ending = false) {
   show("offline", title, hint);
 }
 
+function showDisconnected(session, persisted) {
+  held = session;
+  disconnect("Disconnected", persisted
+    ? "Still paired. Reconnect when you’re ready."
+    : "Still paired in this tab. Your browser couldn’t save this preference.");
+  show("disconnected", el("title").textContent, el("hint").textContent);
+}
+
+connection.onclick = async () => {
+  if (closing) return;
+  if (held) {
+    const session = held;
+    held = undefined;
+    setDisconnected(false);
+    return connected(session, true);
+  }
+  if (!key) return;
+  const previous = key, turn = disconnectTurn();
+  closing = true;
+  showDisconnected({ key, screen: false }, setDisconnected(true));
+  try {
+    // Mute is sent independently for older hosts that lack /disconnect.
+    await post("/disconnect", previous, undefined, turn);
+  } catch { /* Local capture has already stopped even if the host is offline. */ }
+  finally {
+    closePhone();
+    closing = false;
+    connection.disabled = end.disabled = false;
+  }
+};
+
 function unpaired() {
+  held = undefined;
   forgetPair();
   disconnect("Unpaired", "Scan a new QR code to connect again.", true);
   closePhone();
 }
 window.addEventListener("scubadive-unpaired", unpaired);
 end.addEventListener("click", async () => {
+  if (held) {
+    held = undefined;
+    forgetPair();
+    disconnect("Unpaired here", "Remove this phone on your laptop too.");
+    return;
+  }
   if (!key) return location.reload();
   const previous = key;
   forgetPair();
@@ -285,15 +330,17 @@ function showPhone() {
   history.replaceState(null, "", location.pathname);
 }
 
-function connected(session, restoring) {
-  key = session.key;
-  skydive.hidden = session.skydive !== true;
+function connected(session, restoring, stayOffline = false) {
   claimPair(() => {
+    held = undefined;
     disconnect("Connection moved", "Open Scubadive again to use this tab.");
     closePhone();
   });
+  if (stayOffline) return showDisconnected(session, true);
+  key = session.key;
+  skydive.hidden = session.skydive !== true;
   setKey(key, Date.now());
-  el("viewer").hidden = !session.screen;
+  el("viewer").hidden = restoring || !session.screen;
   el("screenHint").hidden = !session.canShare;
   if (restoring) {
     show("reconnecting", "Reconnecting…", "Still paired. Open Scubadive on your laptop. Your mic stays off.");
@@ -534,7 +581,7 @@ async function boot() {
   const saved = !localHost && await savedPair();
   if (saved && !saved.host) {
     showPhone();
-    connected(saved, true);
+    connected(saved, true, isDisconnected());
   } else if (location.hostname === "scubadive.dev" || localHost) {
     welcome(fragment, pair, saved);
   } else {

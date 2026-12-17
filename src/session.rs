@@ -185,6 +185,15 @@ impl Session {
             }
         }
     }
+    // Fence late uploads without invalidating the credential. A delayed
+    // disconnect from a previous connection must not stop a newer turn.
+    pub fn disconnect(&mut self, turn: u64) -> bool {
+        if turn < self.turn {
+            return false;
+        }
+        self.mute(turn);
+        true
+    }
     pub fn revoke(&mut self) {
         self.key = None;
         self.end();
