@@ -43,6 +43,7 @@ const mic = createMic({ onLevel, onError: message => mute(message) });
 
 function show(next, title, hint) {
   state = next;
+  el("hint").classList.remove("important");
   document.body.dataset.state = next;
   toggle.disabled = !key || !!action;
   skydive.disabled = !key || next === "reconnecting";
@@ -60,9 +61,12 @@ function show(next, title, hint) {
   }
 }
 
-function mute(message = "Tap the mic to speak through your laptop.") {
+function mute(message) {
   mic.stop();
-  if (key) show("muted", "Mic muted", message);
+  if (key) {
+    show("muted", "Mic muted", message || "Tap the mic to speak through your laptop.");
+    if (message) el("hint").classList.add("important");
+  }
 }
 
 toggle.addEventListener("click", async () => {
@@ -311,7 +315,7 @@ async function pair(token) {
   }
   try {
     el("code").textContent = pairingCode();
-    show("approval", "Pair your phone", "Enter this code on your laptop within 60 seconds. This browser will remember your laptop.");
+    show("approval", "Pair your phone", "When your laptop asks, enter these digits within a minute. This browser will remember your laptop.");
     const response = await post("/pair", token, el("code").textContent);
     if (!response.ok) throw new Error();
     const session = await response.json();

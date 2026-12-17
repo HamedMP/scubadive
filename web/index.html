@@ -69,7 +69,7 @@
         <ol>
           <li>Install <a href="https://existential.audio/blackhole/">BlackHole 2ch</a>. Open Scubadive and leave Skydive muted.</li>
           <li>Click the dive mask in the menu bar and choose <strong>Show pairing QR</strong>.</li>
-          <li>Scan with your phone camera. Enter the six digits on your Mac.</li>
+          <li>Tap <strong>Scan QR code</strong> on your phone at scubadive.dev. Enter the six digits on your Mac.</li>
         </ol>
         <a id="browserPair" href="/pair">Show QR for browser audio →</a>
       </section>
@@ -96,10 +96,15 @@
         <p id="purpose"></p>
       </section>
       <form id="join" hidden>
-        <h2>Enter code</h2>
-        <p>For Skydive, scan the Mac menu QR with your camera. For browser audio, enter the code from your laptop.</p>
+        <h2>Connect to your Mac</h2>
+        <p>Use the QR in the dive mask menu for Skydive.</p>
+        <button type="button" class="primary" id="scan">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M6 12h12"/></svg>
+          Scan QR code
+        </button>
+        <div class="rule">or enter the code from your laptop</div>
         <input id="entry" autocomplete="off" autocapitalize="characters" placeholder="Pairing code" required aria-label="Pairing code">
-        <button class="primary">Connect</button>
+        <button id="submitCode" class="primary">Connect</button>
         <p id="error" role="alert"></p>
       </form>
       <nav id="resources" aria-label="Scubadive links">
@@ -110,6 +115,12 @@
       </nav>
     </div>
   </div>
+  <dialog id="camera" aria-labelledby="cameraTitle">
+    <h2 id="cameraTitle">Scan the QR code</h2>
+    <video id="preview" muted autoplay playsinline></video>
+    <p id="scanHint" role="status"></p>
+    <button id="stopCamera" autofocus>Cancel</button>
+  </dialog>
   <main id="session" hidden>
     <p id="screenHint" hidden>To see your screen, click <strong>Share screen</strong> on your laptop.</p>
     <section id="viewer" hidden>

@@ -381,3 +381,29 @@ body:has(#viewer.expanded) #skydive { visibility: hidden; }
   #welcome:has(#setup:not([hidden])) {padding-top:2vh}
   #setup li {font-size:14px}
 }
+#panel #scan {gap:10px;margin:22px auto}
+#panel #entry {margin:14px auto 10px}
+#panel #submitCode {background:#143749;border:1px solid #ffffff47;color:#f0fffc;margin:0 auto 8px}
+#camera {width:min(90vw,390px);border:1px solid #ffffff38;background:#002438;color:white;border-radius:26px;padding:22px;max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 24px)}
+#camera::backdrop {background:#000f20c9}
+#camera h2 {font-size:22px}
+#preview {display:block;aspect-ratio:1;width:min(100%,48dvh);margin:18px auto 0;border-radius:18px;background:#00131e;object-fit:cover}
+#scanHint {min-height:0;font-size:15px}
+#stopCamera {margin:15px auto 0;min-height:44px;background:#ffffff14;border:1px solid #ffffff38;padding:0 24px}
+/* A failed mic request must remain readable even if normal tips are hidden. */
+body #session #hint.important {
+  display:block;position:fixed;z-index:25;top:calc(var(--safe-top) + 10px);
+  left:50%;transform:translateX(-50%);width:min(90vw,390px);max-width:none;
+  border-radius:16px;background:#052133;color:white;box-shadow:0 6px 24px #00131e55;
+  padding:12px 18px;font-size:15px;min-height:0;margin:0;
+}
+@media (max-width:380px), (max-height:680px) and (orientation:portrait) {
+  #welcome {padding-block:0 10px}
+  #panel {padding:14px}
+  #panel h2 {font-size:23px}
+  #modes {margin-bottom:14px}
+  #panel #scan {margin:12px auto}
+  #panel #entry {min-height:46px;margin:10px auto 8px}
+  #resources {gap:0 10px;margin-top:0}
+  #resources a {font-size:12px}
+}

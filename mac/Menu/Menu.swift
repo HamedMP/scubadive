@@ -160,7 +160,17 @@ struct MenuApp: App {
                     .accessibilityLabel("Private Scubadive invitation")
                     .frame(maxWidth: .infinity)
             }
-            Text("Keep this QR code private. It expires in two minutes.")
+            if !session.invitation.isEmpty {
+                Button { session.copyInvitation() } label: {
+                    HStack(spacing: 8) {
+                        Text(session.manualCode).font(.system(size: 13, weight: .medium, design: .monospaced))
+                        Image(systemName: session.copied ? "checkmark" : "doc.on.doc")
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                }
+                .help(session.copied ? "Copied" : "Copy private pairing code")
+            }
+            Text("Keep this invitation private. It expires in two minutes.")
                 .font(.callout).foregroundStyle(.secondary)
         case .approve:
             Text("Confirm your phone").font(.headline)

@@ -8,6 +8,33 @@ import CoreImage.CIFilterBuiltins
     @Published private(set) var qr: NSImage?
     @Published private(set) var message = ""
     @Published var code = ""
+    @Published private(set) var invitation = ""
+    @Published private(set) var copied = false
+    private var clipboardChange: Int?
+
+    var manualCode: String {
+        guard !tailnet else { return "Copy private link" }
+        let value = Array(invitation.uppercased())
+        return stride(from: 0, to: value.count, by: 4)
+            .map { String(value[$0..<min($0 + 4, value.count)]) }.joined(separator: " ")
+    }
+
+    func copyInvitation() {
+        guard phase == .scan, !invitation.isEmpty else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        copied = board.setString(invitation, forType: .string)
+        if copied { clipboardChange = board.changeCount }
+    }
+
+    private func clearInvitation() {
+        invitation = ""
+        copied = false
+        if let change = clipboardChange, NSPasteboard.general.changeCount == change {
+            NSPasteboard.general.clearContents()
+        }
+        clipboardChange = nil
+    }
     @Published var screen = false
     @Published private(set) var changingScreen = false
     @Published private(set) var screenError = ""
@@ -126,6 +153,11 @@ import CoreImage.CIFilterBuiltins
                 self?.relayFailed()
             }
             if relay == nil { relayFailed() }
+        } else if line.hasPrefix("SCUBA manual "), phase == .waiting, !tailnet {
+            let manual = String(line.dropFirst("SCUBA manual ".count))
+            if manual.range(of: #"^[a-f0-9]{20}$"#, options: .regularExpression) != nil {
+                invitation = manual
+            }
         } else if line.hasPrefix("SCUBA invite "), phase == .waiting {
             let invite = String(line.dropFirst("SCUBA invite ".count))
             let pattern = tailnet
@@ -137,11 +169,13 @@ import CoreImage.CIFilterBuiltins
                 stop()
                 return
             }
+            if tailnet { invitation = invite }
             qr = image
             if dryRun { print("Self-test: generated a private QR code.") }
             phase = .scan
         } else if line == "SCUBA approve", phase == .scan {
             if dryRun { print("Self-test: received a pairing request over WebRTC.") }
+            clearInvitation()
             qr = nil
             phase = .approve
         } else if line == "SCUBA paired" {
@@ -207,6 +241,7 @@ import CoreImage.CIFilterBuiltins
     func stop() {
         guard busy && phase != .stopping else { return }
         phase = .stopping
+        clearInvitation()
         qr = nil
         code = ""
         relay?.close()
@@ -230,6 +265,7 @@ import CoreImage.CIFilterBuiltins
         input = nil
         relay?.close()
         relay = nil
+        clearInvitation()
         qr = nil
         code = ""
         screen = false

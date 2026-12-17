@@ -6,7 +6,7 @@ The phone sends microphone audio after you unmute. The desktop website plays it 
 
 In Skydive mode, your paired phone can also request that the Mac open or quit Skydive. Both actions mute phone audio.
 
-The phone browser stops capturing when hidden. The iPhone app can keep an already live mic running through a lock or app switch if you enable **Keep speaking in background**. Reconnecting leaves the mic muted. The iPhone QR scanner uses the camera locally.
+The phone browser stops capturing when hidden. The iPhone app can keep an already live mic running through a lock or app switch if you enable **Keep speaking in background**. Reconnecting leaves the mic muted. The iPhone and web QR scanners use the camera locally. Video is never uploaded.
 
 When sharing is enabled, the laptop sends requested screen images. The Mac host shares the entire primary screen. The desktop browser shares the surface you choose. The iPhone app may show a newly shared screen automatically. To withdraw access, choose **Stop sharing** on the laptop. Zoom and pan stay on the phone. Scubadive does not keep a media archive. A recipient can still record what it receives.
 

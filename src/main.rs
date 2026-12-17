@@ -418,7 +418,7 @@ async fn main() -> Result<()> {
             reply: Mutex::new(None),
         })
     });
-    if via_web && !menu {
+    if via_web {
         session.set_code(&manual);
     }
     let link = format!("{phone_origin}#{}", session.invite());
@@ -436,6 +436,7 @@ async fn main() -> Result<()> {
     if menu {
         if via_web {
             eprintln!("SCUBA host {origin}/relay#{}", session.invite());
+            eprintln!("SCUBA manual {manual}");
         }
         eprintln!("SCUBA invite {link}");
     } else if via_web && target != "test" {

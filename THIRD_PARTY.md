@@ -28,6 +28,10 @@ The Xcode project references [stasel/WebRTC 159.0.0](https://github.com/stasel/W
 
 For iPhone binary distribution, include the [WebRTC project license and additional IP rights grant](https://webrtc.org/support/license) and the notices for the third-party components in the specific framework build.
 
+## Browser QR scanner
+
+The hosted web client loads [jsQR 1.4.0](https://github.com/cozmo/jsQR) under [Apache-2.0](LICENSE) only when scanning. It decodes camera frames locally.
+
 ## Artwork, sound and fonts
 
 - `web/ocean.js` and `web/reef.js` render the underwater scene. `web/water.js` synthesizes the ambience using Web Audio.

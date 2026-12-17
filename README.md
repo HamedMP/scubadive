@@ -19,7 +19,7 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 
 1. **Prepare the Mac.** Install [BlackHole 2ch](https://existential.audio/blackhole/) separately. Open Scubadive on macOS 14 or later. Look for the dive mask in the menu bar.
 2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
-3. **Pair your phone.** Scan the menu QR with your phone camera. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
+3. **Pair your phone.** Open [scubadive.dev](https://scubadive.dev) on your phone and tap **Scan QR code**, or click the code under the Mac QR to copy it and enter it manually. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
 5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired.
 

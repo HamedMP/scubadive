@@ -27,13 +27,14 @@ const outdir="target/worker-assets";
 await rm(outdir,{recursive:true,force:true});
 await mkdir(outdir,{recursive:true});
 const {metafile}=await build({
+  splitting:true,
   entryPoints:["app.js","reef.js","ocean.js","style.css"].map(name=>"web/"+name),
   outdir,entryNames:"[name]-[hash]",bundle:true,format:"esm",minify:true,metafile:true,
   legalComments:"inline"
 });
 let html=await readFile("web/index.html","utf8");
 for(const [file,info] of Object.entries(metafile.outputs)){
-  html=html.replaceAll("/"+basename(info.entryPoint),"/"+basename(file));
+  if(info.entryPoint) html=html.replaceAll("/"+basename(info.entryPoint),"/"+basename(file));
 }
 await writeFile(outdir+"/index.html",html);
 for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg"]){

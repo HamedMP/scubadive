@@ -169,12 +169,99 @@ export function welcome(fragment,pair,saved) {
   };
   el("desktop").onclick=()=>choose(false);
   el("mobile").onclick=()=>choose(true);
+  if(!native) setupScanner(pair);
   el("join").onsubmit=async e=>{
     e.preventDefault();
+    const value = el("entry").value.trim();
+    if(privateLink(value)) {el("entry").value=""; return openPrivate(value);}
     const text=el("entry").value.replace(/[\s-]/g,"").toLowerCase();
     if(!/^[a-f0-9]{20}$/.test(text)) {el("error").textContent="Enter all 20 letters and numbers.";return;}
     el("entry").value="";
     pair(await derive(text));
   };
   choose(!saved && !native && mobile);
+}
+// Camera frames never leave this page. Only the hosted pairing form starts
+// the scanner, so direct HTTPS hosts need neither camera access nor a decoder.
+function setupScanner(pair) {
+  const dialog = el("camera"), video = el("preview"), hint = el("scanHint");
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { willReadFrequently:true });
+  let active;
+  function stop() {
+    if (!active) return;
+    clearTimeout(active.timer);
+    active.stream?.getTracks().forEach(track => track.stop());
+    active = undefined;
+    video.srcObject = null;
+    dialog.close();
+  }
+  dialog.oncancel = stop;
+  el("stopCamera").onclick = stop;
+  window.addEventListener("pagehide", stop);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
+  el("scan").onclick = async () => {
+    if (active) return;
+    const run = active = {};
+    el("error").textContent = "";
+    hint.textContent = "Allow camera access to scan. Images stay on this device.";
+    dialog.showModal();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: {ideal:"environment"}, width:{ideal:1280} }, audio:false,
+      });
+      if (run !== active) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      run.stream = stream;
+      video.srcObject = stream;
+      const [{default:decode}] = await Promise.all([import("jsqr"), video.play()]);
+      if (run !== active) return;
+      hint.textContent = "Center the QR code in the frame.";
+      const scan = () => {
+        if (run !== active) return;
+        if (stream.getVideoTracks()[0]?.readyState !== "live") {
+          stop();
+          el("error").textContent = "Camera stopped. Scan again or enter the code.";
+          return;
+        }
+        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+          const side = Math.min(video.videoWidth, video.videoHeight);
+          const size = Math.min(640, side);
+          if (canvas.width !== size) canvas.width = canvas.height = size;
+          ctx.drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,size,size);
+          const result = decode(ctx.getImageData(0,0,size,size).data,size,size,{inversionAttempts:"dontInvert"});
+          if (result) {
+            const match = /^https:\/\/scubadive\.dev\/pair#([a-f0-9]{64})$/.exec(result.data);
+            if (match) {
+              stop();
+              void pair(match[1]);
+              return;
+            }
+            if (privateLink(result.data)) {
+              stop();
+              openPrivate(result.data);
+              return;
+            }
+            hint.textContent = "Use a Scubadive QR from your own laptop.";
+          }
+        }
+        run.timer = setTimeout(scan,150);
+      };
+      scan();
+    } catch {
+      if (run !== active) return;
+      stop();
+      el("error").textContent = "Couldn’t open the camera. Allow camera access or enter the code instead.";
+    }
+  };
+}
+
+const privateLink = value => /^https:\/\/[a-z0-9.-]+\.ts\.net:8443\/?#[a-f0-9]{64}$/i.test(value);
+function openPrivate(value) {
+  const host = new URL(value).hostname;
+  if (confirm("Connect to " + host + " over Tailscale? Only continue if this is your own Mac.")) {
+    location.assign(value);
+  }
 }

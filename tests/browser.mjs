@@ -138,7 +138,7 @@ try {
   assert.equal(await laptop.locator("#water").getAttribute("aria-pressed"),"true");
   const manual = await laptop.locator("#manual").textContent();
   await phone.locator("#entry").fill(manual);
-  await phone.locator("#join button").click();
+  await phone.locator("#submitCode").click();
   await phone.waitForFunction(()=>document.querySelector("#code").textContent.length===6);
   await laptop.locator("#digits").fill(await phone.locator("#code").textContent());
   await laptop.locator("#confirm button").click();
