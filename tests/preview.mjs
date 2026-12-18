@@ -4,7 +4,7 @@ export async function preview(page) {
   await page.route("https://scubadive.dev/**", route => {
     const path = new URL(route.request().url()).pathname;
     const file = path === "/" || path === "/pair" ? "/index.html" : path;
-    if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg)$/.test(file)) return route.abort();
+    if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg|woff2)$/.test(file) && !/^\/shots\/[a-z]+\.png$/.test(file)) return route.abort();
     return route.fulfill({ path: "target/worker-assets" + file });
   });
 }

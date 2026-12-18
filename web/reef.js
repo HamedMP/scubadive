@@ -20,7 +20,7 @@ function fish(x,y,s,a,f){
   c.fill();c.restore();
 }
 function render(now){
-  if(document.hidden)return;
+  if(document.hidden || document.body.classList.contains("above"))return;
   if(!document.body.classList.contains("paused"))raf=requestAnimationFrame(render);
   if(last && now-last<40)return;
   if(last)t+=Math.min(.1,(now-last)/1000);
@@ -51,5 +51,6 @@ function pause(stop){
 motion.onclick=()=>pause(!document.body.classList.contains("paused"));
 reduced.onchange=()=>pause(reduced.matches);
 addEventListener("resize",resize);
+addEventListener("depthchange",resize);
 document.addEventListener("visibilitychange",resize);
 pause(reduced.matches);

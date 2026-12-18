@@ -16,6 +16,23 @@ const origin = "https://scubadive.dev";
 const pages = Object.entries(sections).flatMap(([group, entries]) =>
   Object.entries(entries).map(([id,label]) => ({id, label, group, path:url(id)})));
 
+// Render a standalone screenshot's Markdown title as its visible caption.
+async function screenshot(tokens, i) {
+  const image = tokens[i].children[0];
+  const src = image.attrGet("src"), caption = image.attrGet("title");
+  if (!/^\/shots\/[a-z-]+\.png$/.test(src) || !image.content.trim() || !caption)
+    throw Error("Use a local screenshot, descriptive alt text and a caption for "+src);
+  const png = await readFile("web"+src);
+  tokens[i-1].tag = tokens[i+1].tag = "figure";
+  image.type = "screenshot";
+  image.meta = {width:png.readUInt32BE(16),height:png.readUInt32BE(20),src,caption};
+}
+
+md.renderer.rules.screenshot = (tokens,i) => {
+  const {width,height,src,caption} = tokens[i].meta;
+  return `<a href="${esc(src)}"><img src="${esc(src)}" width="${width}" height="${height}" loading="lazy" alt="${esc(tokens[i].content)}"></a><figcaption>${esc(caption)}</figcaption>`;
+};
+
 async function article(page) {
   const source = await readFile("docs/pages/"+page.id+".md","utf8");
   const tokens = md.parse(source,{});
@@ -30,6 +47,8 @@ async function article(page) {
       token.attrSet("id",id);
       if (token.tag === "h2") headings.push({label,id});
     }
+    if (token.children?.length===1 && token.children[0].type==="image" &&
+        tokens[i-1]?.type==="paragraph_open") await screenshot(tokens,i);
     for (const child of token.children ?? []) {
       if (child.type === "link_open") links.push(child.attrGet("href"));
     }
@@ -58,7 +77,7 @@ function template(page,i,list) {
 <link rel="canonical" href="${origin+path}">
 <meta property="og:title" content="${esc(title)} · Scubadive Docs">
 <meta property="og:description" content="${esc(intro)}">
-<meta property="og:image" content="${origin}/underwater-v1.jpg">
+<meta property="og:image" content="${origin}/scubadive-live.jpg">
 <link rel="alternate" type="text/markdown" href="${path}.md">
 <link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/docs/guide.css">
 <script type="module" src="/docs/guide.js"></script>
@@ -110,5 +129,5 @@ export async function buildDocs(root) {
   await writeFile(root+"/llms.txt","# Scubadive\n\n"+all.map(p=>`- [${p.title}](${origin}${p.path}.md)`).join("\n")+"\n");
   await writeFile(root+"/sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["",...all.map(p=>p.path)].map(path=>"<url><loc>"+origin+path+"</loc></url>").join("")}</urlset>`);
   for (const asset of ["mask.png","instrument-sans.woff2","instrument-sans-OFL.txt"]) await copyFile("docs/"+asset,dir+"/"+asset);
-  await build({entryPoints:["web/docs/guide.ts","web/docs/guide.css"],outdir:dir,bundle:true,minify:true,format:"esm",external:["/docs/*","/underwater-v1.jpg"]});
+  await build({entryPoints:["web/docs/guide.ts","web/docs/guide.css"],outdir:dir,bundle:true,minify:true,format:"esm",external:["/docs/*","/scubadive-live.jpg"]});
 }

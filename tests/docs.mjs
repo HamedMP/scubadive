@@ -4,6 +4,13 @@ import {readFile} from "node:fs/promises";
 const root = "target/worker-assets";
 const pages = JSON.parse(await readFile(root+"/docs/search.json","utf8"));
 const url = process.env.DOCS_ORIGIN || "https://scubadive.dev";
+const screenshots = {
+  "/docs/installation":"live",
+  "/docs/permissions":"guide",
+  "/docs/pairing":"phone",
+  "/docs/live":"settings",
+  "/docs/canvas":"canvas",
+};
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
 try {
   for(const width of [1380,390,320]) {
@@ -15,7 +22,7 @@ try {
     page.on("response",response=>{if(response.status()>=400) errors.push(response.url())});
     if(!process.env.DOCS_ORIGIN) await page.route("**/*",route=>{
       const path=new URL(route.request().url()).pathname;
-      if(!/^\/docs(?:\/[a-z.-]+)?$|^\/(?:favicon.svg|underwater-v1.jpg)$/.test(path))return route.abort();
+      if(!/^\/docs(?:\/[a-z.-]+)?$|^\/(?:favicon\.svg|scubadive-live\.jpg|shots\/[a-z-]+\.png)$/.test(path))return route.abort();
       return route.fulfill({path:root+path+(path.includes(".")?"":".html")});
     });
     for(const entry of pages) {
@@ -23,6 +30,19 @@ try {
       assert.equal(response.status(),200);
       assert.equal(await page.locator("article h1").textContent(),entry.title);
       assert.equal(await page.locator("nav [aria-current]").getAttribute("href"),entry.path);
+      if (entry.path==="/docs") {
+        const links = await page.locator("article a").evaluateAll(anchors=>anchors.map(a=>a.pathname));
+        for (const other of pages) if (other.path!==entry.path) assert.ok(links.includes(other.path),other.path);
+      }
+      if (screenshots[entry.path]) {
+        const src = "/shots/"+screenshots[entry.path]+".png";
+        const image = page.locator(`article figure a[href="${src}"] img[src="${src}"]`);
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate(img=>img.decode());
+        assert.ok(await image.evaluate(img=>img.alt.length>20 && img.naturalWidth===Number(img.getAttribute("width")) &&
+          img.naturalHeight===Number(img.getAttribute("height")) && img.width<=img.closest("article").clientWidth),src);
+        assert.ok((await page.locator("article figcaption").innerText()).length>20,src);
+      }
       await page.evaluate(()=>document.fonts.ready);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,entry.path);
       if(process.env.DOCS_PREVIEW && entry.path==="/docs") await page.screenshot({path:"target/guide-"+width+".png"});

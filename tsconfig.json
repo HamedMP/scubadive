@@ -7,8 +7,9 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "strict": true,
+    "allowJs": true,
     "noEmit": true,
     "types": []
   },
-  "include": ["web/transport/**/*.ts", "web/docs/**/*.ts"]
+  "include": ["web/transport/**/*.ts", "web/docs/**/*.ts", "web/home.ts"]
 }

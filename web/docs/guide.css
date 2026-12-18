@@ -35,12 +35,16 @@ main{padding:42px 0 65px;min-width:0;overflow-wrap:anywhere}
 #copy{border:1px solid var(--line);border-radius:9px;color:var(--muted);padding:4px 11px;font-weight:500}
 h1{font-size:clamp(36px,4vw,54px);line-height:1.06;letter-spacing:-.048em;text-wrap:balance;margin:18px 0}
 .lead{font-size:20px;line-height:1.54;color:var(--muted)}
-.banner{margin:28px 0 32px;border-radius:20px;background:#062e47 url(/underwater-v1.jpg) center top /auto 350% no-repeat;height:184px;display:grid;place-items:center}
+.banner{margin:28px 0 32px;border-radius:20px;background:#062e47 url(/scubadive-live.jpg) center top /auto 350% no-repeat;height:184px;display:grid;place-items:center}
 .banner img{width:158px;filter:drop-shadow(0 10px 24px #04243277)}
 article h2{font-size:26px;letter-spacing:-.028em;line-height:1.25;margin:42px 0 18px}
 article{font-size:17px;line-height:1.72}
 article p,article ul,article ol{margin-bottom:18px}
 article a,.pager a:hover,footer a:hover{color:var(--aqua);text-decoration:underline;text-underline-offset:3px}
+article figure{margin:26px 0 32px}
+article figure a{display:block;border-radius:14px;cursor:zoom-in}
+article figure img{display:block;width:100%;height:auto;border-radius:inherit;box-shadow:0 6px 20px #021b2a1a}
+article figcaption{margin-top:12px;color:var(--muted);font-size:15px;line-height:1.5}
 article li{margin-block:10px;padding-left:4px}
 li::marker{font-weight:600;color:var(--aqua)}
 ul,ol{padding-left:22px}
@@ -71,3 +75,4 @@ input{padding:10px;flex:1;min-width:0;cursor:text}
 main{padding:26px 4px 50px}
 article{font-size:16px}.lead{font-size:18px}.banner{height:138px}.banner img{width:124px}
 }
+article figure a[href="/shots/canvas.png"]{background:linear-gradient(145deg,#036580,#052038);padding:22px;max-width:400px}

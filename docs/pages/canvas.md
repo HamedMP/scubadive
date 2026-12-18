@@ -2,6 +2,8 @@
 
 Canvas floats over your desktop with a transparent background. Open it for a quick local note, or ask Live for a list or diagram. It’s included in [Mac alpha.6](/docs/installation).
 
+![Mac Canvas showing a train time and four checkboxes for a weekend trip.](/shots/canvas.png "A sample checklist. The space between each line stays transparent so you can see your work.")
+
 ## Make a note without a call
 
 1. Open the dive mask menu and choose **Canvas**. Drag the three-line handle to move it beside your work.

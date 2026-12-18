@@ -366,24 +366,11 @@ body:has(#viewer.expanded) #skydive { visibility: hidden; }
 
 /* Keep installation separate from browser playback and its private QR. */
 #welcome a {color:#96f6e1;text-underline-offset:3px}
-#panel:has(#setup:not([hidden])) {background:linear-gradient(145deg,#033246e6,#001524e0)}
-#download, #browserPair, #resources {display:flex;align-items:center;justify-content:center}
-#setup #download {background:#85f3df;color:#002733;border-radius:32px;gap:9px;font-weight:650;min-height:50px;text-decoration:none;margin:23px 0 12px}
-#setup #download:hover {background:#b4ffed}
-#setup small {display:block;font-size:12px;line-height:1.55;color:#c0e0e9}
-#setup ol {counter-reset:step;list-style:none;padding:20px 0;margin:20px 0 8px;border-block:1px solid #ffffff24}
-#setup li {counter-increment:step;display:block;position:relative;text-align:left;padding-left:40px;font-size:15px;line-height:1.45;color:#e0f6fb;text-wrap:pretty}
-#setup li+li {margin-top:16px}
-#setup li::before {content:counter(step);position:absolute;inset:0 auto auto 0;background:#85f3df18;color:#96f6e1;border:1px solid #85f3df40;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-size:13px;font-weight:650}
-#browserPair {min-height:44px;font-size:14px;font-weight:600;text-decoration:none}
+#resources {display:flex;align-items:center;justify-content:center}
 #resources {flex-wrap:wrap;gap:0 16px;margin:6px 0 -7px}
 #resources a {display:grid;align-items:center;min-height:40px;color:#c0dce5;text-decoration:none;font-size:13px}
-#resources a:hover,#browserPair:hover {text-decoration:underline}
+#resources a:hover {text-decoration:underline}
 #intro h2,#intro p {text-shadow:0 2px 14px #002032b0}
-@media (max-width:780px) {
-  #welcome:has(#setup:not([hidden])) {padding-top:2vh}
-  #setup li {font-size:14px}
-}
 #panel #scan {gap:10px;margin:22px auto}
 #panel #entry {margin:14px auto 10px}
 #panel #submitCode {background:#143749;border:1px solid #ffffff47;color:#f0fffc;margin:0 auto 8px}

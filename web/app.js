@@ -628,10 +628,14 @@ view.addEventListener("click", async () => {
 });
 
 const fragment=location.hash.slice(1);
-history.replaceState(null, "", location.pathname);
+const explore = location.pathname === "/" && location.search === "?explore" && el("homepage");
+history.replaceState(null, "", location.pathname + (explore ? "?explore" : ""));
 async function boot() {
   if (/^[0-9a-f]{64}$/i.test(fragment)) return pair(fragment);
   const localHost = location.hostname === "127.0.0.1" && location.pathname === "/host";
+  if (explore) {
+    return welcome(fragment || "explore", pair, null);
+  }
   const saved = !localHost && await savedPair();
   if (saved && !saved.host) {
     showPhone();

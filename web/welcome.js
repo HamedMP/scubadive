@@ -28,16 +28,29 @@ export function welcome(fragment,pair,saved) {
   const [code,approval] = native ? fragment.split(".") : [];
   const status = el("status");
   const form=el("confirm");
-  el("welcome").hidden=false;
   const mobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
-  const setup = !native && !saved && !mobile && location.pathname === "/";
-  el("resources").hidden=native || !!saved;
-  el("modes").hidden=native || setup;
-  if (setup) {
-    el("receive").hidden=true;
-    el("setup").hidden=false;
+  if (!native && !saved && location.pathname === "/" && (!mobile || location.search === "?explore") && el("homepage")) {
+    document.body.classList.add("site");
+    document.body.append(el("homepage").content);
+    document.querySelector("header").hidden = true;
+    const tools = document.querySelector("#site .sound");
+    tools.append(el("water"), el("motion"));
+    const mark = document.querySelector("header svg");
+    for (const brand of document.querySelectorAll("#site .brand")) brand.prepend(mark.cloneNode(true));
+    void import("./home.ts").then(({openSite}) => openSite(fragment)).catch(() => {
+      // Keep reading, download and pairing available if a deploy replaced this chunk.
+      document.querySelector("#surface canvas").hidden = true;
+      for (const info of document.querySelectorAll(".choices [hidden]")) info.hidden = false;
+      for (const button of document.querySelectorAll(".choices button")) {
+        button.setAttribute("aria-expanded", "true");
+        button.disabled = true;
+      }
+    });
     return;
   }
+  el("welcome").hidden=false;
+  el("resources").hidden=native || !!saved;
+  el("modes").hidden=native;
   if (!native) {
     el("intro").querySelector("h2").textContent="Browser audio";
     el("intro").querySelector("p").textContent="Hear your phone through this browser. Use headphones to prevent echo.";

@@ -9,6 +9,15 @@ Scubadive alpha.6 (build 16) runs on Apple silicon Macs with macOS 14 or later. 
 3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
 4. Scubadive opens **Home**. Choose **Getting started** in the sidebar to check [permissions](/docs/permissions), review audio setup or read the iPhone guide. Click the Dock icon or choose **Home** in the dive mask menu to reopen the window.
 
+![Scubadive Home with Live selected, a Start Live button and a sidebar for Phone, Canvas, Getting started and Settings.](/shots/live.png "Home after setup. Before you save a project key, the button reads Set up Live. You can use Phone and Canvas without a key.")
+
+## Keep Scubadive in the Dock
+
+- **Pin the app.** While Scubadive is running, Control-click its Dock icon and choose **Options → Keep in Dock**. The icon stays there after you quit.
+- **Switch back.** Hold **Command** and press **Tab** until Scubadive is selected. If you closed the window, click the Dock icon or choose **Home** from the dive mask menu.
+- **Close the window.** The red close button leaves Scubadive running. A paired phone can stay connected and an active Mac Live call continues. Use **End Live** to stop the call.
+- **Quit the app.** Choose **Quit Scubadive** from the dive mask menu to stop the Mac app and disconnect your phone. A remembered pairing stays saved. End an established iPhone Live call on the phone itself.
+
 ## Choose a first task
 
 - **Write or draw.** Open [Canvas](/docs/canvas) to make a local note or sketch. You can use it without an API key.

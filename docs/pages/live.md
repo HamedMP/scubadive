@@ -7,6 +7,9 @@ Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This
 You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. The project pays for voice, optional video and delegated tasks. WebRTC setup can incur a charge even if the connection fails. Check your project’s usage before retrying.
 
 - **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open **Getting started** in the main window to check permissions. Open **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive stores the key only in this Mac’s Keychain and reuses it automatically. Saving the key never starts a call. Choose **Forget saved key** to remove it.
+
+![Mac Live settings show Saved in Keychain and switches for screen sharing, separate browsing and remembered locations, all turned off.](/shots/settings.png "For a voice-only call, check that the summary beside Start Live says Microphone only. Sharing options reset when Live ends.")
+
 - **Windows or Linux.** Open the native desktop app. Enter an API key for this call or use a saved key. Saving is optional on these platforms. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
 
 To run the Windows or Linux app from the repository with Python 3.12 and uv, use these commands.

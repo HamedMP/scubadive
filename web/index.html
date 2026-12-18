@@ -9,22 +9,22 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="referrer" content="no-referrer">
-  <title>Scubadive — Your phone as a wireless microphone</title>
-  <meta name="description" content="Scan a QR code to use your phone as a wireless microphone for your Mac. Connect directly from your browser.">
+  <title>Scubadive — Talk to your Mac</title>
+  <meta name="description" content="An open-source voice assistant for Mac. Talk to GPT-Live, sketch on a transparent Canvas and connect your phone.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Scubadive">
-  <meta property="og:title" content="Scubadive — Your phone as a wireless microphone">
-  <meta property="og:description" content="Pair your phone and Mac with a QR code. Talk to Skydive from your phone.">
+  <meta property="og:title" content="Scubadive — Talk to your Mac">
+  <meta property="og:description" content="Talk about your screen, sketch on Canvas or use your phone as a wireless mic.">
   <meta property="og:url" content="https://scubadive.dev/">
-  <meta property="og:image" content="https://scubadive.dev/underwater-v1.jpg">
+  <meta property="og:image" content="https://scubadive.dev/scubadive-live.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Scubadive. Your phone as a wireless microphone, beneath sunlit ocean waves.">
+  <meta property="og:image:alt" content="Scubadive for Mac above the open ocean.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Scubadive — Your phone as a wireless microphone">
-  <meta name="twitter:description" content="Pair your phone and Mac with a QR code.">
-  <meta name="twitter:image" content="https://scubadive.dev/underwater-v1.jpg">
+  <meta name="twitter:title" content="Scubadive — Talk to your Mac">
+  <meta name="twitter:description" content="An open-source voice assistant, transparent Canvas and wireless phone microphone.">
+  <meta name="twitter:image" content="https://scubadive.dev/scubadive-live.jpg">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
@@ -52,27 +52,13 @@
     <span hidden id="link" role="status">Connecting</span>
   </header>
 
+  <!-- Browser homepage -->
   <div id="welcome" hidden>
     <div id="intro">
       <h2>Talk to your Mac.</h2>
       <p>Use your phone’s browser to speak to Skydive and see your Mac’s screen.</p>
     </div>
     <div id="panel">
-      <section id="setup" hidden>
-        <h2>Start on your Mac</h2>
-        <p>Apple silicon · macOS 14 or later</p>
-        <a id="download" href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-          Download for Mac
-        </a>
-        <small>Developer ID signed · Apple notarized<br><a href="https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6">Alpha.6 release</a> · <a href="https://github.com/HamedMP/scubadive#start-with-the-mac-menu">Build from source</a><br><a href="/docs/live">Live with your API key</a> · <a href="/docs/canvas">Canvas</a></small>
-        <ol>
-          <li>For phone audio, install <a href="https://existential.audio/blackhole/">BlackHole 2ch</a> separately. Leave Skydive muted.</li>
-          <li>Open Scubadive. Click the dive mask and choose <strong>Show pairing QR</strong>.</li>
-          <li>Tap <strong>Scan QR code</strong> on your phone at scubadive.dev. Enter the six digits on your Mac.</li>
-        </ol>
-        <a id="browserPair" href="/pair">Show QR for browser audio →</a>
-      </section>
       <div id="modes">
         <button id="desktop" aria-pressed="true">Show QR</button>
         <button id="mobile" aria-pressed="false">Enter code</button>
@@ -109,6 +95,7 @@
         <p id="error" role="alert"></p>
       </form>
       <nav id="resources" aria-label="Scubadive links">
+        <a href="/?explore">Explore Scubadive</a>
         <a href="https://github.com/HamedMP/scubadive">GitHub</a>
         <a href="https://github.com/HamedMP/scubadive/tree/main/ios">iPhone source</a>
         <a href="/docs">Docs</a>

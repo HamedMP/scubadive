@@ -34,17 +34,29 @@ await rm(outdir,{recursive:true,force:true});
 await mkdir(outdir,{recursive:true});
 const {metafile}=await build({
   splitting:true,
-  entryPoints:["app.js","reef.js","ocean.js","style.css"].map(name=>"web/"+name),
+  external:["/surface.jpg","/instrument-sans.woff2"],
+  entryPoints:["app.js","reef.js","ocean.js","style.css","home.css"].map(name=>"web/"+name),
   outdir,entryNames:"[name]-[hash]",bundle:true,format:"esm",minify:true,metafile:true,
   legalComments:"inline"
 });
-let html=await readFile("web/index.html","utf8");
+const site=await readFile("web/home.html","utf8");
+let html=(await readFile("web/index.html","utf8"))
+  .replace("<!-- Browser homepage -->",site)
+  .replace("</head>",'  <link rel="stylesheet" href="/home.css">\n</head>');
 for(const [file,info] of Object.entries(metafile.outputs)){
   if(info.entryPoint) html=html.replaceAll("/"+basename(info.entryPoint),"/"+basename(file));
 }
 await writeFile(outdir+"/index.html",html);
-for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg"]){
+for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg","scubadive-live.jpg","surface.jpg"]){
   await copyFile("web/"+file,outdir+"/"+file);
+}
+
+for(const font of ["instrument-sans.woff2","instrument-sans-OFL.txt"]) {
+  await copyFile("docs/"+font,outdir+"/"+font);
+}
+await mkdir(outdir+"/shots");
+for (const name of ["live", "phone", "settings", "guide", "canvas", "scan", "muted"]) {
+  await copyFile("web/shots/"+name+".png", outdir+"/shots/"+name+".png");
 }
 
 import {buildDocs} from "./docs.mjs";

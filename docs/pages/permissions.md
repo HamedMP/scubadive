@@ -6,6 +6,8 @@ Grant access for the feature you’re using. To hear your phone in a laptop brow
 
 In Mac alpha.6, choose **Getting started** in the main window. Opening this guide checks access without starting a call. **Ready** means permission is available. **Asked when you start** means the first request is still ahead. **Check access** or **Access needed** means you should review the corresponding setting.
 
+![Getting started shows the microphone status under Talk on this Mac, with sections for screen sharing and phone setup.](/shots/guide.png "Expand the feature you need. After changing access in macOS, choose Check again at the bottom of the guide.")
+
 You can also use **System Settings → Privacy & Security**.
 
 - **Microphone** lets [Live](/docs/live) hear the Mac input. A receiving app may also need microphone permission to use a virtual input.

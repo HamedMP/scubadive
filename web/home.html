@@ -1,0 +1,125 @@
+<template id="homepage">
+  <div id="surface" aria-hidden="true"><canvas></canvas></div>
+  <div id="site" role="main">
+    <div id="explore">
+      <nav class="horizon" aria-label="Main">
+        <a class="brand" href="#explore">Scubadive</a>
+        <a href="#features">Features</a>
+        <a href="/docs">Docs</a>
+        <a class="repo" href="https://github.com/HamedMP/scubadive">GitHub <span aria-hidden="true">↗</span></a>
+        <div class="sound"></div>
+      </nav>
+      <div class="headline">
+        <h1>Talk to your Mac.</h1>
+      </div>
+      <div class="start">
+        <p>Use your voice to control your Mac, sketch an idea or ask about your screen. Scubadive is open source.</p>
+        <div class="actions">
+          <a id="download" href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download for Mac
+          </a>
+          <a id="browserPair" href="/pair">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM21 14v4m-7 3h3m4 0h-.3"/></svg>
+            Pair in browser
+          </a>
+        </div>
+        <small>Apple silicon · macOS 14+ · <a href="https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6">Notarized alpha.6</a></small>
+      </div>
+      <a class="dive" href="#features">Dive in <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 8 6 6 6-6"/></svg></a>
+    </div>
+
+    <section class="depth" id="features" aria-label="Scubadive features">
+      <div class="tour">
+        <div class="tour-copy">
+          <h2>Meet Scubadive.</h2>
+          <div class="choices" aria-label="Mac app screenshots">
+            <div>
+              <button aria-expanded="true" aria-controls="live-info" data-shot="live">Talk or type</button>
+              <div id="live-info"><p>Start GPT-Live with a shortcut and your own API key. Share your screen to ask about a document or request an action. Review clicks and typing before they happen. The controls tuck into the notch or float below the menu bar.</p>
+              <a href="/docs/live">Try your first call →</a></div>
+            </div>
+            <div>
+              <button aria-expanded="false" aria-controls="phone-info" data-shot="phone">Connect your phone</button>
+              <div id="phone-info" hidden><p>Scan the Mac’s QR code to send audio, check your screen or control Skydive. Disconnect without losing your pairing. Browser playback needs no driver. Sending audio to Mac apps requires a virtual mic.</p>
+              <a href="/docs/pairing">Connect a phone →</a></div>
+            </div>
+            <div>
+              <button aria-expanded="false" aria-controls="settings-info" data-shot="settings">Choose what to share</button>
+              <div id="settings-info" hidden><p>Save your API key once in Mac Keychain. Screen access, browsing in a separate window and remembered locations start off. Enable only what you need for this call.</p>
+              <a href="/docs/privacy">How privacy works →</a></div>
+            </div>
+            <div>
+              <button aria-expanded="false" aria-controls="guide-info" data-shot="guide">Set up your Mac</button>
+              <div id="guide-info" hidden><p>Check your microphone, review screen and Accessibility permissions, then pair a phone if you want one. A voice-only call just needs microphone access and your API key.</p>
+              <a href="/docs/installation">Installation guide →</a></div>
+            </div>
+          </div>
+        </div>
+        <figure>
+          <img id="shot" width="760" height="528" loading="lazy" src="/shots/live.png" alt="Scubadive Live Home on Mac with the Start Live button">
+          <figcaption>Mac app · <span aria-live="polite">Live</span></figcaption>
+        </figure>
+      </div>
+      <div class="paper">
+        <img loading="lazy" src="/shots/canvas.png" alt="A sample packing checklist in the transparent Mac Canvas" width="690" height="716">
+        <div>
+          <h2>Keep a thought<br>in sight.</h2>
+          <p>Ask Live for a packing list or a diagram. Canvas floats over the app you’re using. Check off the list, edit a line or draw right on your desktop.</p>
+          <p>You can also write and sketch locally without a call or API key.</p>
+          <a href="/docs/canvas">Explore Canvas →</a>
+        </div>
+      </div>
+      <div class="roam">
+        <div>
+          <h2>Take your Mac<br>for a walk.</h2>
+          <p>Pair before you leave. Open Scubadive in your phone’s browser, scan the QR code and confirm the six digits on your Mac.</p>
+          <p>Keep the Mac awake and the phone page open. Tap the mic to speak, zoom in on a shared screen or switch back to your Mac’s usual input.</p>
+          <a href="/pair">Pair in your browser →</a>
+          <p>Prefer a native app? <a href="https://github.com/HamedMP/scubadive/tree/main/ios">Build for iPhone ↗</a></p>
+        </div>
+        <div class="devices">
+          <img loading="lazy" src="/shots/scan.png" width="390" height="844" alt="Scan a QR code or enter a pairing code in the mobile browser">
+          <img loading="lazy" src="/shots/muted.png" width="390" height="844" alt="Paired phone with a muted mic, Disconnect and Unpair controls">
+        </div>
+      </div>
+    </section>
+
+    <section class="library" id="guides">
+      <div>
+        <div class="index-head"><h2>Field guide</h2><a href="/docs">Search all docs →</a></div>
+        <div class="chapters">
+          <div>
+            <h3>Get started</h3>
+            <a href="/docs/installation">Install the Mac app</a>
+            <a href="/docs/permissions">Check permissions</a>
+            <a href="/docs/live">Voice, video and shortcuts</a>
+            <a href="/docs/canvas">Notes and drawings</a>
+          </div>
+          <div>
+            <h3>Use your phone</h3>
+            <a href="/docs/pairing">Pair and reconnect</a>
+            <a href="/docs/audio">Test audio and switch inputs</a>
+            <a href="/docs/screen">View the Mac screen</a>
+            <a href="/docs/skydive">Control Skydive</a>
+            <a href="/docs/phone-live">Start Live on iPhone</a>
+          </div>
+          <div>
+            <h3>Go further</h3>
+            <a href="/docs/privacy">Privacy and device trust</a>
+            <a href="/docs/troubleshooting">Troubleshooting</a>
+            <a href="https://github.com/HamedMP/scubadive/tree/main/ios">Build for iPhone ↗</a>
+            <a href="https://github.com/HamedMP/scubadive/tree/main/desktop">Windows and Linux source ↗</a>
+          </div>
+        </div>
+        <p>Live is experimental. OpenAI bills your API project for calls and delegated work. Phone pairing, browser audio and local Canvas are free to use.</p>
+        <footer>
+          <a class="brand" href="#explore">Scubadive</a>
+          <a href="https://github.com/HamedMP/scubadive">GitHub</a>
+          <a href="/support">Support</a>
+          <a href="/privacy">Privacy</a>
+        </footer>
+      </div>
+    </section>
+  </div>
+</template>

@@ -15,7 +15,8 @@
     "test:ios-menu": "./tests/ios-smoke.sh",
     "test:matrix": "node tests/matrix.mjs",
     "test:browser:local": "node tests/browser.mjs --preview --local",
-    "test:docs": "node tests/docs.mjs"
+    "test:docs": "node tests/docs.mjs",
+    "test:home": "node tests/home.mjs --preview"
   },
   "dependencies": {
     "jsqr": "1.4.0",

@@ -72,6 +72,7 @@ jobs:
           pnpm exec playwright-core install --only-shell chromium
           pnpm test:browser:local
           pnpm test:docs
+          pnpm test:home
       - name: Check formatting and lint the host
         if: runner.os == 'Linux'
         run: |

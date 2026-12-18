@@ -8,6 +8,12 @@ Pair in person so you can check both screens. A QR code or private link starts t
 
 **iPhone app.** Scubadive isn’t on the App Store yet. With iOS 17 or newer, you can [download the source](https://github.com/HamedMP/scubadive/archive/refs/heads/main.zip) and open `ios/Scubadive.xcodeproj` in Xcode 16 or newer. Resolve the WebRTC package, select your signing team for the Scubadive target, choose your iPhone and run. The [iPhone build guide](https://github.com/HamedMP/scubadive/tree/main/ios) covers signing and device checks.
 
+## Prepare the Mac app
+
+If you’re using a laptop browser, skip to [Connect the devices](#connect-the-devices). In the Mac app, open **Phone** after installing a [virtual microphone](/docs/installation#set-up-phone-audio). For [Skydive](/docs/skydive), leave **Control Skydive’s microphone** on. For a different app, turn it off and select the virtual microphone in that app.
+
+![Mac Phone tab with WebRTC selected, Remember this phone checked, screen sharing off and the Show pairing QR button.](/shots/phone.png "Check who can reconnect before showing the QR. For a temporary pairing, clear Remember this phone in Keychain.")
+
 ## Connect the devices
 
 1. On your computer, open [browser pairing](https://scubadive.dev/pair) or open **Phone** in the Mac app, select **WebRTC** and choose **Show pairing QR**. The dive mask menu has the same controls.
