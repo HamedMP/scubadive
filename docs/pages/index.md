@@ -19,9 +19,9 @@ Browser pairing plays sound through the laptop. For a microphone you can select 
 
 Choose **Share primary screen** in the Mac menu or **Share screen** in the laptop browser. Hide sensitive content first. Tap **View screen** on your phone. Pinch to zoom and drag to pan. The viewer is read-only. Choose **Stop sharing** on the laptop to end capture.
 
-## Explore the source builds
+## Explore Mac alpha.3
 
-The public Mac alpha.2 download supports pairing. Pairing needs no Scubadive account or OpenAI API key. The current source builds add more options.
+Open **Home** in the dive mask menu or choose **Getting started** to check permissions. Phone pairing needs no account or API key. The same [Mac download](/docs/installation) also includes these features.
 
 - [Scubadive Live](/docs/live) connects to OpenAI using a paid API project.
 - [Canvas](/docs/canvas) gives you a place for lists and drawings on Mac.

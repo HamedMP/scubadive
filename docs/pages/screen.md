@@ -1,6 +1,6 @@
 # Share your screen with a phone or Live
 
-Choose the recipient before sharing. A paired phone can view your computer through a read-only screen viewer. Experimental desktop Live can send video and screenshots to OpenAI and propose desktop actions. The public Mac alpha.2 download supports phone pairing only.
+Choose the recipient before sharing. A paired phone can view your computer through a read-only screen viewer. Experimental desktop Live can send video and screenshots to OpenAI and propose desktop actions.
 
 ## View your computer on a paired phone
 

@@ -1,6 +1,6 @@
 # Write or draw on the Mac canvas
 
-Canvas floats over your desktop with a transparent background. Open it for a quick local note, or ask Live for a list or diagram. Canvas is available in the current Mac source build. The public alpha.2 download does not include it.
+Canvas floats over your desktop with a transparent background. Open it for a quick local note, or ask Live for a list or diagram. It’s included in [Mac alpha.3](/docs/installation).
 
 ## Make a note without a call
 

@@ -17,14 +17,14 @@ Before pairing, switch off **Control Skydive’s microphone**. In the receiving 
 
 ## Test the connection
 
-Current Mac source builds offer a five-second voice test. With the phone muted, choose **Skydive → Test my voice · 5s** or look under **Options**. Keep the phone open and count aloud. On the Mac choose **Play recording**.
+Mac alpha.3 offers a five-second voice test. With the phone muted, choose **Skydive → Test my voice · 5s** or look under **Options**. Keep the phone open and count aloud. On the Mac choose **Play recording**.
 
 A clear recording confirms the phone-to-Mac path. This test bypasses the virtual mic and Skydive. Choose **Delete** to clear the clip, or let it expire after five minutes. Disconnecting or starting another test also clears it.
 
 ## Restore normal Mac audio
 
-Mute the phone and verify that Skydive is muted on the Mac before switching back to a real microphone. In source builds, Scubadive restores the previous physical input after it confirms mute.
+Mute the phone and verify that Skydive is muted on the Mac before switching back to a real microphone. Scubadive restores the previous physical input after it confirms mute.
 
-If the Mac stays on a virtual device, choose **Restore Mac audio** in the source app. This pauses phone audio while keeping your pairing. Choose **Resume phone audio** when ready, then tap the phone mic again.
+If the Mac stays on a virtual device, choose **Restore Mac audio** in the Mac menu. This pauses phone audio while keeping your pairing. Choose **Resume phone audio** when ready, then tap the phone mic again.
 
-On alpha.2, or if automatic recovery fails, check **System Settings → Sound**. After verifying mute, select your normal input and output. See [Troubleshooting](/docs/troubleshooting) if speech still doesn’t reach the app.
+If automatic recovery fails, check **System Settings → Sound**. After verifying mute, select your normal input and output. See [Troubleshooting](/docs/troubleshooting) if speech still doesn’t reach the app.

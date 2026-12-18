@@ -1,4 +1,6 @@
-Scubadive pairs a real iPhone with a laptop. No login, purchase, desktop install, virtual audio driver or assistant account is needed for this review. Use a laptop with current desktop Chrome, headphones to prevent feedback and a network allowing WebRTC. Keep the laptop tab open. The browser plays the phone audio through the laptop’s selected output.
+Pairing and screen viewing
+
+Use a real iPhone and a laptop. These pairing steps require no login, purchase, desktop installation, virtual audio driver or OpenAI account. Use a laptop with current desktop Chrome, headphones to prevent feedback and a network allowing WebRTC. Keep the laptop tab open. The browser plays the phone audio through the laptop’s selected output.
 
 1. In a fresh Chrome profile on the laptop, open https://scubadive.dev/pair and select Show QR if necessary. A fresh code is generated for each pairing and expires in two minutes.
 2. On the iPhone, tap Scan QR code and allow camera access. The scanner reads the laptop code locally. Alternatively tap Enter code instead and type the 20 characters shown under the QR. Allow Local Network access if prompted.
@@ -9,3 +11,15 @@ Scubadive pairs a real iPhone with a laptop. No login, purchase, desktop install
 7. Tap Unpair on the iPhone. If the laptop was offline, select Unpair phone there as well. A remembered pairing otherwise lets the same devices reconnect muted.
 
 If the invitation expires, request a new pairing on the laptop. If the browser prompts for Resume laptop audio, select it. A restrictive VPN or firewall can prevent direct pairing. Try a network that permits peer connections.
+
+
+Optional Scubadive Live
+
+To inspect setup without a charge, open Scubadive Live from the welcome screen or mute the laptop feed and choose Options → Scubadive Live. Select Paired Mac. The setup screen explains the authorization, payment and optional camera sharing. Expand Where things are, enter a synthetic hint such as “Blue folder on the shelf,” choose Remember, then Clear. Do not enter credentials or an invite. Hosted preview is unavailable.
+
+The browser receiver above cannot authorize a Live call. Live requires a supported Scubadive Mac host paired over WebRTC and a paid OpenAI API project with model access. The Mac operator authorizes a single setup request using Allow one phone call. The API key stays on the Mac. No reviewer should need a personal API project or private developer credentials.
+
+For a full call test, use only a review host arranged by the developer with usage covered. Once the operator authorizes the paired iPhone, select Paired Mac and tap Start Live within two minutes. Say “What color is a banana?” Optionally tap Share camera and point at a blank sheet of paper, then Stop sharing camera. Voice and optional rear-camera video travel directly to OpenAI. The optional hint goes through the Mac to OpenAI. Live does not control the laptop. Tap End call to finish. Leaving the app also ends the call. The pairing background-audio setting does not extend Live calls.
+
+Setup guide https://scubadive.dev/docs/phone-live
+Privacy https://scubadive.dev/privacy

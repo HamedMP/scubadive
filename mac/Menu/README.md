@@ -1,8 +1,10 @@
 # Scubadive menu bar app
 
-The [public Mac alpha.2 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) supports phone pairing. Current source builds also include [experimental Scubadive Live](../../docs/live.md). Open **Scubadive Live** from the dive mask menu to start a paid OpenAI API call on your Mac or authorize one call on a paired iPhone. The guide also covers Windows and Linux.
+The [Mac alpha.3 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). Open **Scubadive Live** from the dive mask menu to start a paid OpenAI API call on your Mac or authorize one call on a paired iPhone. A virtual microphone is installed separately for phone pairing.
 
-Choose **Home** in the dive mask menu for Live, phone controls, Canvas and settings. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on **Canvas** without starting a call.
+Choose **Home** in the dive mask menu for Live, phone controls, Canvas and settings. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
+
+During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
 ## Build and test
 
@@ -34,7 +36,7 @@ cat "$report"
 
 Open the English Skydive launcher, leave it muted and install [Scubadive Mic](../Driver/README.md) or BlackHole 2ch. Leave **Control Skydive’s microphone** enabled and click **Show pairing QR** to check Accessibility and the virtual microphone. The launcher check runs when you unmute. Select **Share primary screen** after pairing, or enable **Share entire primary screen** before connecting. Grant Screen Recording access if prompted. **Stop sharing** revokes the screen grant and leaves voice paired. The toggle resets at the end of each session. Apps using the system microphone may receive phone audio while it is active.
 
-In current source builds, leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
+Leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
 
 To switch manually, choose **Mac input** in the dive mask menu. On a paired phone, choose **Skydive → Mac input** and select **Built-in microphone** or **Phone (virtual mic)**. Switching stops the current voice turn. Other apps using the Mac’s default input will also switch. If you paused phone audio on the Mac, choose **Resume phone audio** there first.
 

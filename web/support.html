@@ -19,10 +19,10 @@
   </header>
   <main>
     <h1>Support</h1>
-    <p class="lead">Use your iPhone or phone browser as a wireless microphone. Choose a laptop receiver, then pair the two devices in person.</p>
+    <p class="lead">Pair your phone with a laptop to use it as a wireless microphone, or start a separate Live conversation with OpenAI in a supported native app. See the <a href="/docs">setup guides</a> for each option.</p>
 
     <h2>Choose where your voice goes</h2>
-    <p><a href="/">Set up the Mac menu</a> to use your phone as an input for Skydive or another Mac app. Use BlackHole 2ch for alpha.2 or Scubadive Mic with a source build. Choose <strong>Show pairing QR</strong> in the menu.</p>
+    <p><a href="/docs/installation">Set up the Mac menu</a> to use your phone as an input for Skydive or another Mac app. Install BlackHole 2ch or Scubadive Mic separately for phone audio. Choose <strong>Show pairing QR</strong> in the menu.</p>
     <p><a href="/pair">Open browser pairing</a> on your laptop to play your voice through its speakers or headphones. Choose <strong>Show QR</strong> if needed. Headphones help prevent feedback.</p>
 
     <h2>Connect your phone</h2>
@@ -32,7 +32,13 @@
       <li>Tap the mic and allow microphone access. Wait for <strong>Mic is live</strong>, then speak. Tap again to mute.</li>
     </ol>
 
+    <h2>Scubadive Live</h2>
+    <p><a href="/docs/live">Live on desktop</a> requires a paid OpenAI API project with model access. On Mac alpha.3, open <strong>Getting started</strong> in the dive mask menu, then <strong>Scubadive Live</strong>. The browser receiver supports pairing only. You can use an unsaved desktop key or choose secure storage. If saving fails, unlock the system credential store or start again without saving.</p>
+    <p>For <a href="/docs/phone-live">Live on iPhone</a>, pair with a Live-capable Mac using WebRTC. Keep the laptop feed muted. In Live on the Mac choose <strong>Allow one phone call</strong>. On iPhone choose <strong>Paired Mac</strong>, review the optional hint and tap <strong>Start Live</strong> within two minutes. Each retry needs a fresh grant. The hosted invite service is unavailable.</p>
+    <p>Voice and optional rear-camera video go directly to OpenAI. The Mac’s project pays. Tap <strong>Stop sharing camera</strong> to stop video. Mute keeps the call running. Tap <strong>End call</strong> on iPhone to finish. Leaving the app ends Live.</p>
+
     <h2>Troubleshooting</h2>
+    <details><summary>Where are the Mac Live controls?</summary><p>During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar. Choose <strong>Show Live</strong> in the dive mask menu to reopen the panel.</p></details>
     <details>
       <summary>How can I hear what reached my Mac?</summary>
       <p>With the current Mac menu app, mute the phone mic, open <strong>Skydive</strong> or <strong>Options</strong> on the phone and tap <strong>Test my voice · 5s</strong>. Count out loud with the phone open. Click the dive mask on the Mac and select <strong>Play recording</strong>. Check your speaker volume or use headphones.</p>
@@ -53,7 +59,7 @@
     </details>
     <details>
       <summary>Audio stops when I lock my phone</summary>
-      <p>A phone browser mutes when hidden. In the iPhone app, choose Options or Skydive, then enable <strong>Keep speaking in background</strong> before locking the phone. This keeps a live microphone on. After an interruption or reconnection, tap the mic to start again.</p>
+      <p>A phone browser mutes when hidden. For a paired laptop feed in the iPhone app, choose Options or Skydive, then enable <strong>Keep speaking in background</strong> before locking the phone. This keeps a live microphone on. After an interruption or reconnection, tap the mic to start again.</p>
     </details>
     <details>
       <summary>I can’t see the laptop screen</summary>
@@ -70,7 +76,7 @@
 
     <aside id="contact">
       <h2>Contact Scubadive support</h2>
-      <p><a href="https://github.com/HamedMP/scubadive/issues">Ask a question or report a problem on GitHub</a>. Include your operating system, browser or app version, connection mode and what went wrong. GitHub issues are public. Keep personal information, pairing codes, links, screenshots and recordings out of reports.</p>
+      <p><a href="https://github.com/HamedMP/scubadive/issues">Ask a question or report a problem on GitHub</a>. Include your operating system, browser or app version, connection mode and what went wrong. GitHub issues are public. Keep API keys, invites, personal information, pairing codes, links, screenshots and recordings out of reports.</p>
       <p>For security issues, <a href="https://github.com/HamedMP/scubadive/security/advisories/new">use the private reporting form</a>.</p>
     </aside>
   </main>

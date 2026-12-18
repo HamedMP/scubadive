@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#073347">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="How Scubadive handles your audio, screen images, pairing credentials and connection metadata.">
+  <meta name="description" content="How Scubadive handles phone pairing, Live calls, screen sharing, camera video and credentials.">
   <title>Privacy policy — Scubadive</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/help.css">
@@ -14,47 +14,67 @@
 <body>
   <header>
     <a class="brand" href="/" aria-label="Return to Scubadive"><img src="/favicon.svg" alt="" width="40" height="40">Scubadive</a>
+    <a href="/docs">Docs</a>
     <a href="/support">Support</a>
   </header>
   <main>
     <h1>Privacy policy</h1>
-    <p class="lead">Scubadive connects your phone to a laptop you approve. This policy covers the iPhone app, phone and desktop browsers, Mac menu and command-line host.</p>
+    <p class="lead">Pairing connects your phone to a laptop you approve. Scubadive Live is an optional paid connection to OpenAI in supported native apps. This policy covers both modes.</p>
 
-    <h2>Microphone and camera</h2>
+    <h2>Phone pairing</h2>
     <p>When you unmute, the phone sends audio to the paired laptop. A desktop browser plays it through its selected output. A native host can route audio to a virtual microphone or another app.</p>
     <p>The Mac’s optional Skydive integration uses Accessibility to operate microphone controls and temporarily changes the default input. Other apps using that input may hear you. Each receiving app has its own data practices.</p>
     <p>Choosing Test my voice sends about five seconds of phone audio to the paired Mac menu for local playback. The Mac keeps the latest clip in memory only. It clears the clip after five minutes, on disconnect, when you delete it or when you start another test. Test audio bypasses Skydive and the virtual mic. Keep the phone in the foreground for this test.</p>
     <p>A phone browser stops capturing when you hide the page. In the iPhone app, <strong>Keep speaking in background</strong> lets an already live mic continue when you switch apps or lock your phone. Reconnecting leaves the mic muted.</p>
     <p>If you enable Skydive control, your paired phone can ask your Mac to open, quit or mute Skydive. Starting the phone microphone can take over an active Skydive voice session. Your paired phone can also select the built-in or virtual microphone as the Mac’s system input. These actions mute phone audio. Device names stay on the Mac.</p>
-    <p>The iPhone app and phone browser use the camera to scan QR codes locally. Video stays on the device. Scanning ends when you cancel or connect. You can enter a code instead. Change camera, microphone and local network access in iPhone Settings.</p>
+    <p>The iPhone app and phone browser use the camera to scan QR codes locally. QR scanner images stay on the device. Scanning ends when you cancel or connect. You can enter a code instead. Change camera, microphone and local network access in iPhone Settings.</p>
 
-    <h2>Screen images</h2>
+    <h2>Viewing a paired laptop</h2>
     <p>When you share, the laptop sends requested images to your phone. The Mac menu shares the whole primary display, including visible notifications. A desktop browser shares the surface you choose. The iPhone app can open a newly shared screen automatically. Zoom and pan stay on your phone.</p>
     <p>Choose <strong>Stop sharing</strong> on the laptop to withdraw access. Hiding the phone viewer leaves the sharing permission in place. Scubadive does not keep a media archive. Recipients can still record what they receive.</p>
 
-    <h2>Connection data</h2>
+    <h2>Pairing connection data</h2>
     <p><strong>Website and WebRTC.</strong> Cloudflare serves the website, helps the devices discover network addresses and forwards encrypted setup messages. It can observe IP addresses, connection times and a room identifier derived from the pairing secret. The paired devices exchange audio and screen images directly over encrypted WebRTC channels. The signaling service does not carry this media.</p>
     <p><strong>Private HTTPS.</strong> Your phone connects to the configured endpoint, such as a Tailscale Serve address. This route does not need the website’s signaling service. A proxy that terminates the encrypted connection can read credentials and media. Use only a server you trust.</p>
 
-    <h2>What stays on your device</h2>
+    <h2>Remembered devices</h2>
     <p>Unused invitations expire after two minutes. Approved pairings have no fixed inactivity timeout. Disconnect keeps your approval and saves your choice to stay offline on that device. Use only devices and profiles you control.</p>
     <ul>
       <li><strong>iPhone app.</strong> The device-only Keychain holds the approved key, the private server address if used and whether you chose to disconnect. Safari has a separate pairing.</li>
       <li><strong>Browser.</strong> Each site origin and browser profile can remember one peer. The encrypted record lives in localStorage. Its non-exportable encryption key lives in IndexedDB. Code running on that origin can use the key.</li>
-      <li><strong>Mac menu.</strong> In source builds, <strong>Remember this phone in Keychain</strong> saves one approved key, connection mode and Skydive control choice locally by default. Quitting stops access until you reopen the menu. Reconnecting after a restart leaves voice muted and screen sharing off.</li>
-      <li><strong>Command-line host, alpha.2 menu or remembering disabled.</strong> Quitting discards the pairing.</li>
+      <li><strong>Mac menu.</strong> In alpha.3, <strong>Remember this phone in Keychain</strong> saves one approved key, connection mode and Skydive control choice locally by default. Quitting stops access until you reopen the menu. Reconnecting after a restart leaves voice muted and screen sharing off.</li>
+      <li><strong>Command-line host, legacy pairing-only menu or remembering disabled.</strong> Quitting discards the pairing.</li>
     </ul>
 
     <h2>Remove a pairing</h2>
     <p>Choose <strong>Unpair</strong> on the phone or <strong>Unpair phone</strong> on the laptop. If the other device was offline, unpair there separately. Clearing site data removes a browser’s local copy. If your phone is lost, revoke access on the laptop immediately.</p>
 
+    <h2>Scubadive Live</h2>
+    <p>Starting <a href="/docs/live">Live</a> sends your microphone audio directly to OpenAI. Typed Live requests on Mac also go to OpenAI. On iPhone, <strong>Share camera</strong> also sends rear-camera video to OpenAI. On desktop, enabling screen sharing sends primary-display video and requested screenshots. Visible documents and notifications can appear in these images.</p>
+    <p>Mute pauses your voice. It leaves the call, billing and any active video running. Stop video separately or end the call. Leaving the iPhone app ends Live even if you enabled background speech for pairing.</p>
+    <p>OpenAI processes the conversation and delegated tasks. Tool results may include screenshots, approved actions, matching location hints and excerpts from shared pages. Scubadive requests disabled session storage and keeps no transcript or media archive. Service providers may retain data under their own policies. See <a href="https://platform.openai.com/docs/guides/your-data">OpenAI’s API data controls</a>.</p>
+
+    <h2>iPhone call setup</h2>
+    <p>For <a href="/docs/phone-live">Paired Mac</a>, your Mac receives connection details and your optional hint. It uses its OpenAI project key to authorize one setup request within two minutes. The key stays on the Mac. Voice and camera streams go directly from iPhone to OpenAI. The Mac project pays for usage. Phone Live has no desktop controls.</p>
+    <p>The <strong>Hosted preview</strong> invite service is unavailable. If enabled, the broker would receive your one-use invite, connection details and hint, then forward the connection details and hint to OpenAI. It would keep a spent-invite digest to prevent reuse. Never enter an API key in the invite field.</p>
+
+    <h2>Desktop tools and credentials</h2>
+    <p>Desktop input requires local approval for each batch. The review shows a temporary screenshot in memory. Ending the call clears the review. Opening the normal browser requires separate approval and uses your existing browser profile.</p>
+    <p>The optional Mac reader fetches public HTTPS pages from your Mac in a separate, temporary workspace. Sites can see your network address and requested URL. Live can read page titles and limited text from pages you open there without asking for each excerpt. Ending Live closes the reader. A Canvas note may remain visible until you clear it.</p>
+    <p>Desktop apps use an API key in memory. Saving is optional. Mac uses a device-only Keychain item, Windows uses the current user’s Credential Manager and Linux uses the desktop Secret Service keyring. <strong>Forget saved key</strong> removes the local entry. Revoke a compromised key through OpenAI. Unpairing a phone does not remove a saved API key.</p>
+
+    <h2>Location hints</h2>
+    <p>Desktop apps can save up to eight approved hints in local preferences. With memory enabled, a lookup shares up to two matches with OpenAI and up to four distinct hints per call. Review or forget saved hints in Live setup.</p>
+    <p>On iPhone, the contents of <strong>Where things are</strong> go to your selected host and OpenAI when you start, even if you skip saving. <strong>Remember</strong> stores one hint on this iPhone in a protected file excluded from backups. <strong>Clear</strong> deletes the saved hint. Leave out secrets and sensitive details.</p>
+
     <aside>
       <h2>Privacy questions</h2>
-      <p>Visit <a href="/support">Scubadive support</a> for help with permissions or removing a pairing. For a security concern, <a href="https://github.com/HamedMP/scubadive/security/advisories/new">report it privately on GitHub</a>. Keep pairing details and media out of reports.</p>
+      <p>Visit <a href="/support">Scubadive support</a> for help with permissions or removing a pairing. For a security concern, <a href="https://github.com/HamedMP/scubadive/security/advisories/new">report it privately on GitHub</a>. Keep keys, invites, pairing details and media out of reports.</p>
     </aside>
   </main>
   <footer>
     <a href="/">← Back to Scubadive</a>
+    <a href="/docs">Docs</a>
     <a href="/support">Support</a>
   </footer>
 </body>

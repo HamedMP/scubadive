@@ -25,18 +25,18 @@ Unused invitations expire after two minutes. Approved pairings have no fixed ina
 | --- | --- |
 | Phone or desktop browser | One approved peer per site origin and browser profile. An encrypted record is kept in localStorage. Its non-exportable wrapping key is in IndexedDB. Scripts running on the same origin can use that key. |
 | Native iPhone app | The device-only Keychain holds the approved key, optional HTTPS origin and disconnect preference. Safari has a separate pairing. |
-| Mac menu, source builds | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the menu can reconnect that phone with the mic muted and sharing off. |
-| Command-line host, alpha.2 menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
+| Mac menu, alpha.3 | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the menu can reconnect that phone with the mic muted and sharing off. |
+| Command-line host, legacy pairing-only menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
 
 Use **Unpair** to remove a remembered pairing. If the other device is offline, unpair there separately. Clearing site data removes the browser’s local copy. Storage restrictions or private browsing can prevent a pairing from surviving a reload. See [Security](SECURITY.md) for lost devices.
 
-## Scubadive Live in native source builds
+## Scubadive Live in native apps
 
 Live is separate from the phone-to-laptop feed. The public pairing website does not need your OpenAI API key. [Live setup](docs/live.md) explains the choices and costs.
 
 **Credentials.** On desktops, an unsaved API key is used in memory to authenticate with OpenAI. Saving is optional. Mac uses a non-synchronizing, device-only Keychain item separate from phone trust. Windows uses a local Credential Manager entry for the current user. Linux uses the desktop Secret Service keyring. The Qt clients keep API keys out of application settings. Forgetting a key removes the local entry. It does not revoke the key or remove phone pairings or saved hints.
 
-**Phone authorization.** The iPhone app uses no OpenAI API key. With **Paired Mac**, your Mac receives the WebRTC offer and optional location hint and authenticates a single setup request with OpenAI. Only connection details return to the phone. The optional [hosted invite broker](cloud/README.md) is not deployed. If enabled, its operator would receive the single-use invite, connection metadata and optional hint. A spent invite digest would remain recorded to prevent reuse.
+**Phone authorization.** The iPhone app uses no OpenAI API key. With **Paired Mac**, your Mac receives the WebRTC offer and optional location hint and authenticates a single setup request with OpenAI. Only connection details return to the phone. The optional [hosted invite broker](cloud/README.md) is disabled. If enabled, its operator would receive the single-use invite, connection metadata and optional hint. A spent invite digest would remain recorded to prevent reuse.
 
 **Live media.** The calling device sends microphone audio directly to OpenAI. Sharing adds primary-screen video and requested screenshots on desktops or rear-camera video on iPhone. OpenAI also receives delegated tool requests and results, including matching hints and any shared reader excerpts. Clients request `store: false`. That setting does not establish zero retention by the service. Scubadive does not keep a transcript or media archive. Muting does not stop video or end the session.
 

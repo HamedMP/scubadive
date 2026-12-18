@@ -2,9 +2,9 @@
 
 ## Mac menu
 
-On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Install [BlackHole 2ch](https://existential.audio/blackhole/) separately.
+On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.3/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Open **Getting started** in the dive mask menu to check access. Alpha.3 includes [Live](live.md) and a transparent Canvas. During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
-Source builds prefer [Scubadive Mic](../mac/Driver/README.md), an experimental alternative to BlackHole. To build from source, install Rust and Xcode command line tools and run these commands from the repository root.
+The ZIP includes no driver. For phone audio, install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](../mac/Driver/README.md) separately. Scubadive prefers its own driver if both are available. To build from source, install Rust and full Xcode and run these commands from the repository root.
 
 ```sh
 ./mac/Menu/build.sh
@@ -20,15 +20,15 @@ open target/release/Scubadive.app
 
 The Mac must stay awake, unlocked and physically secure. Lock, user switch and sleep trigger best-effort shutdown. No remote unlock, hidden desktop, touch injection, phone camera forwarding or return audio. Skydive acts on the normal desktop. Muting stops new speech and does not cancel tasks already started. The helper uses English Accessibility labels, switches the default input to the virtual microphone for a turn, and attempts to restore the prior input after confirming mute. Other apps using the input can hear phone audio. If verification fails, check Skydive manually before switching back.
 
-In current source builds, leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
+Leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
 
 To switch manually, choose **Mac input** in the dive mask menu. On a paired phone, choose **Skydive → Mac input** and select **Built-in microphone** or **Phone (virtual mic)**. Switching stops the current voice turn. Other apps using the Mac’s default input will also switch. If you paused phone audio on the Mac, choose **Resume phone audio** there first.
 
-**Before leaving** test with phone Wi-Fi off and the Mac VPN already connected. Keep the Mac host running. Browser microphone capture stops when hidden. The iPhone app has an optional **Keep speaking in background** switch for an already live mic. A disconnect mutes the mic. After reconnecting, tap to unmute. Quitting the Mac host stops access. In source builds, use **Restore Mac audio** to pause phone voice and repair the default input and output without losing the pairing. **Resume phone audio** allows a fresh mic tap.
+**Before leaving** test with phone Wi-Fi off and the Mac VPN already connected. Keep the Mac host running. Browser microphone capture stops when hidden. The iPhone app has an optional **Keep speaking in background** switch for an already live mic. A disconnect mutes the mic. After reconnecting, tap to unmute. Quitting the Mac host stops access. Use **Restore Mac audio** to pause phone voice and repair the default input and output without losing the pairing. **Resume phone audio** allows a fresh mic tap.
 
 When **Control Skydive’s microphone** is enabled, your paired phone also has a **Skydive** menu. **Open Skydive** launches the app or brings it forward. **Stop Skydive** asks for confirmation before requesting a normal quit. Either action mutes the phone. macOS can still require local attention. The filled dive mask with bubbles indicates pairing, even while muted.
 
-In current source builds, **Mute Skydive** works even if the phone already shows **Mic muted**. **Unmute Skydive** starts a phone mic session just like the main mic button. If Skydive is already listening on a different input, Scubadive first confirms mute, then changes inputs and starts voice again. It targets the English launcher directly. If it cannot identify the mic control, choose **Open Skydive** and retry.
+**Mute Skydive** works even if the phone already shows **Mic muted**. **Unmute Skydive** starts a phone mic session just like the main mic button. If Skydive is already listening on a different input, Scubadive first confirms mute, then changes inputs and starts voice again. It targets the English launcher directly. If it cannot identify the mic control, choose **Open Skydive** and retry.
 
 ## Test your voice
 
@@ -49,7 +49,7 @@ After pairing on a supported desktop browser, select **Share screen**, choose a 
 **Disconnect** stops the current session and keeps the pairing. Press **Reconnect** on the device where you disconnected. If both sides disconnected, reconnect both. The microphone stays muted until you tap it. Start screen sharing again from the laptop.
 
 - On the phone, disconnect to stop sending audio and close the viewer. The laptop remains available for your next connection. If you lost the network before disconnecting, check the sharing indicator on the laptop.
-- In the Mac menu, disconnect to stop the host. A trusted phone cannot restart it. The Mac remembers this choice across launches. This option requires **Remember this phone in Keychain** when pairing with a source build.
+- In the Mac menu, disconnect to stop the host. A trusted phone cannot restart it. The Mac remembers this choice across launches. This option requires **Remember this phone in Keychain** when pairing.
 - In a desktop browser, disconnect to stop receiving audio and close any screen capture. Reconnect in the same browser profile. Allow audio playback if prompted.
 
 An unexpected connection loss still retries automatically. Use **Unpair** to remove trust. An offline device can only remove its own copy.
@@ -58,7 +58,7 @@ An unexpected connection loss still retries automatically. Use **Unpair** to rem
 
 Use a trusted device and browser profile. The website remembers one approved peer per origin and browser profile until you unpair or clear site data. Open the same site again on each device. If the desktop tab reloaded, click **Resume laptop audio**. Restoring a pairing leaves the mic muted and the screen hidden. Reapprove any browser screen capture that stopped. **Unpair** also works offline. If the other device was unreachable, clear its old pairing there too.
 
-The browser stores the approved key encrypted with a non-exportable Web Crypto key in IndexedDB. Code running on this origin can use it, so keep third-party scripts off this origin. If storage is unavailable or cleared, pair again. Private browsing may discard saved devices. The iPhone app stores its own approved pairing in the device-only Keychain. Safari and the iPhone app have separate pairings. In source builds the Mac menu saves one approved key with its connection mode and Skydive control setting in the Mac Keychain by default. Disable **Remember this phone in Keychain** before pairing for a temporary session. Quit to stop access and reopen the menu to reconnect a remembered phone. After a Mac helper restart, the mic starts muted and the screen needs a fresh grant. Unpair to switch phones or change the approved mode. The alpha.2 menu and command-line host keep their keys only in memory. Approved pairings have no fixed inactivity timeout.
+The browser stores the approved key encrypted with a non-exportable Web Crypto key in IndexedDB. Code running on this origin can use it, so keep third-party scripts off this origin. If storage is unavailable or cleared, pair again. Private browsing may discard saved devices. The iPhone app stores its own approved pairing in the device-only Keychain. Safari and the iPhone app have separate pairings. The Mac menu saves one approved key with its connection mode and Skydive control setting in the Mac Keychain by default. Disable **Remember this phone in Keychain** before pairing for a temporary session. Quit to stop access and reopen the menu to reconnect a remembered phone. After a Mac helper restart, the mic starts muted and the screen needs a fresh grant. Unpair to switch phones or change the approved mode. The command-line host keeps its key only in memory. Approved pairings have no fixed inactivity timeout.
 
 ## How it connects
 

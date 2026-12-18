@@ -1,12 +1,12 @@
 # Start a Live call on your computer
 
-Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. It’s experimental and available in current source builds. The public Mac alpha.2 download supports [phone pairing](/docs/pairing) only.
+Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.3](/docs/installation). Windows and Linux clients are available from source.
 
 ## Prepare for your first call
 
 You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. The project pays for voice, optional video and delegated tasks. WebRTC setup can incur a charge even if the connection fails. Check your project’s usage before retrying.
 
-- **Mac.** Follow [installation](/docs/installation) using Rust and full Xcode. Open the dive mask menu and choose **Getting started** to check permissions, then **Scubadive Live**.
+- **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open the dive mask menu and choose **Getting started** to check permissions, then **Scubadive Live**.
 - **Windows or Linux.** Open the native desktop app. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
 
 To run the Windows or Linux app from the repository with Python 3.12 and uv, use these commands.
@@ -24,7 +24,7 @@ uv run --frozen python main.py
 3. Choose **Start Live** and allow microphone access. Try “Help me plan a 20-minute walk before lunch.”
 4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. The ten-minute timer is a local safeguard and cannot guarantee a spending limit.
 
-On Mac, use **Talk or type** under the menu bar. Return sends a typed request and Escape cancels it. Typing leaves the microphone setting unchanged. Choose **Show Live** in the dive mask menu to return to the call panel.
+On a MacBook with a display notch, hover over the notch during Live to reveal controls. On displays without a notch, use the floating controls below the menu bar. Choose **Talk or type** to enter a request. Return sends a typed request and Escape cancels it. Typing leaves the microphone setting unchanged. Choose **Show Live** in the dive mask menu to return to the call panel.
 
 ## Choose what Live can do
 

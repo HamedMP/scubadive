@@ -1,13 +1,13 @@
 # Scubadive for iPhone
 
-Use an iPhone running iOS 17 or later for a standalone Live conversation or as the microphone for a paired laptop. A laptop that shares its screen also supports read-only viewing with pinch and pan.
+Use an iPhone running iOS 17 or later as the microphone for a paired laptop or for a Live conversation authorized by a paired Mac. A laptop that shares its screen also supports read-only viewing with pinch and pan.
 
 ## Scubadive Live
 
 Choose **Scubadive Live** on the welcome or disconnected screen. If you’re connected, mute your phone’s laptop feed first, then choose **Skydive** or **Options** → **Scubadive Live**. This hides the viewer and keeps your laptop paired and connected. The iPhone needs no OpenAI API key.
 
-- **Paired Mac** is the default when connected through website pairing. Use the current Scubadive Mac menu app. In its Live panel, approve one phone call. The Mac receives your connection details and optional hint, then requests a call billed to its OpenAI project. Browser receivers, older hosts and direct Tailscale or private HTTPS connections can’t authorize calls.
-- **Hosted preview** works without a Mac. Enter a short-lived, single-use Scubadive invite from the preview host. Use exactly 64 lowercase hexadecimal characters. Keep it private. The app clears the field when you start and sends the invite, connection details and optional hint to `https://scubadive.dev/api/live`. The host pays for the session. If the preview is unavailable or the invite has expired, contact the host.
+- **Paired Mac** is the default when connected through website pairing. Use the [Mac alpha.3 app](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3). In its Live panel, approve one phone call. The Mac receives your connection details and optional hint, then requests a call billed to its OpenAI project. Browser receivers, older hosts and direct Tailscale or private HTTPS connections can’t authorize calls.
+- **Hosted preview** is unavailable on the public service. The experimental flow requires a short-lived, single-use Scubadive invite from a preview host. Use exactly 64 lowercase hexadecimal characters. Keep it private. The app clears the field when you start and sends the invite, connection details and optional hint to `https://scubadive.dev/api/live`. The host pays for the session. If the preview is unavailable or the invite has expired, contact the host.
 
 Tap **Start Live** to make one setup request. The app never retries automatically or switches hosts. Use a host you trust, since it sets up the media connection. Voice and optional rear-camera video travel directly to OpenAI over a separate WebRTC connection. Live cannot control the laptop. The call uses GPT-Live 1.2 with Responses delegation. Check [OpenAI pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Muting disables outgoing voice while billing continues. Choose **Share camera** to start video and stop sharing separately from muting.
 
@@ -38,7 +38,7 @@ xcodebuild -project ios/Scubadive.xcodeproj -scheme Scubadive \
 
 ### Open or quit Skydive
 
-In current source builds, leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
+Leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
 
 To switch manually, choose **Mac input** in the dive mask menu. On a paired phone, choose **Skydive → Mac input** and select **Built-in microphone** or **Phone (virtual mic)**. Switching stops the current voice turn. Other apps using the Mac’s default input will also switch. If you paused phone audio on the Mac, choose **Resume phone audio** there first.
 
@@ -61,7 +61,7 @@ Tap **Disconnect** to stop voice and close the viewer. The app remembers this ch
 
 ### Background voice and privacy
 
-Open **Skydive** or **Options** beside **Disconnect**. **Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. If the Mac menu remembered your phone in Keychain, reopen the menu to reconnect. For a temporary session or the alpha.2 menu, unpair the old entry and scan a fresh invitation after the host exits.
+Open **Skydive** or **Options** beside **Disconnect**. **Keep speaking in background** is off for each new session. Turn it on to let an already live mic continue through an iPhone lock or app switch. Other people near the phone may be heard on the laptop. The setting does not start capture by itself. A call, audio interruption, stalled connection or failed reconnect can mute the phone. Unmute again explicitly after reconnecting. iOS may suspend a muted app. Reopening the app restores the pairing muted if the same laptop host is still running. If the Mac menu remembered your phone in Keychain, reopen the menu to reconnect. For a temporary session or an older pairing-only menu, unpair the old entry and scan a fresh invitation after the host exits.
 
 The QR camera runs only in the scanner. Keep pairing codes and links private. The app stores its approved key in the device-only Keychain, rejects HTTP redirects and does not archive audio or screens. Any laptop app using the selected input may hear you. Mute stops new speech but cannot cancel a task already started on the laptop.
 

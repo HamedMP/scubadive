@@ -1,10 +1,10 @@
 # Authorize an iPhone Live call
 
-Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. This experimental feature requires current Mac and iPhone source builds. The Mac alpha.2 download supports pairing only.
+Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.3 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
 
 ## Connect the devices
 
-1. Follow [installation](/docs/installation) for both devices. On the Mac, open the dive mask menu and select WebRTC website pairing.
+1. Install a separate [virtual microphone](/docs/audio) on the Mac for phone pairing. Then open the dive mask menu and select WebRTC website pairing.
 2. Use the native iPhone app to [pair with the Mac](/docs/pairing). Keep the connection open and mute the phone-to-laptop microphone.
 3. On iPhone, open **Scubadive Live** and choose **Paired Mac**. Keep the app in front.
 
@@ -16,7 +16,7 @@ The desktop browser receiver, private HTTPS and Tailscale pairing cannot authori
 2. On iPhone, review **Where things are (optional)**. Leave it empty or enter a short clue such as “Reports are in Numbers under Recents.” The current text goes to the Mac and OpenAI when you start, even if you skip **Remember**.
 3. Tap **Start Live** within two minutes and allow microphone access. A valid setup request uses the authorization even if the call fails. Check usage and authorize again before retrying.
 
-Choose **Cancel phone authorization** on Mac to withdraw an unused grant. The **Hosted preview** option is experimental and the public invite service is undeployed. Never enter an API key or pairing code in the invite field.
+Choose **Cancel phone authorization** on Mac to withdraw an unused grant. The **Hosted preview** option is experimental and the public invite service is disabled. Never enter an API key or pairing code in the invite field.
 
 ## Talk and share the camera
 

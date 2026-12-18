@@ -1,31 +1,33 @@
 # Install Scubadive on Mac
 
-The public alpha.2 preview runs on Apple silicon Macs with macOS 14 or later. It pairs a phone with your Mac and uses BlackHole 2ch to make phone audio available to other apps.
+Scubadive alpha.3 runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
 
 ## Install the preview
 
 1. Choose **Apple menu → About This Mac**. Check for an Apple chip and macOS 14 or newer.
-2. Download and install [BlackHole 2ch](https://existential.audio/blackhole/). Choose the two-channel version. Finish any recordings before restarting if the installer asks.
-3. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip). This [alpha.2 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) is signed and notarized.
-4. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there. Look for the dive mask in the menu bar.
+2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.3/Scubadive-macOS-arm64.zip). This [alpha.3 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3) is signed with Developer ID and notarized by Apple.
+3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
+4. Click the dive mask in the menu bar and choose **Getting started**. Check [permissions](/docs/permissions), review the audio setup or open the iPhone guide. Choose **Home** to find Live, Canvas, phone controls and settings.
 
-Leave your usual speakers and physical microphone selected in **System Settings → Sound**. Choose where to send your voice in the [audio guide](/docs/audio), then [pair your phone](/docs/pairing).
+## Choose a first task
 
-## Build the newer features from source
+- **Write or draw.** Open [Canvas](/docs/canvas) to make a local note or sketch. You can use it without an API key.
+- **Talk on your Mac.** Open [Scubadive Live](/docs/live) with your normal Mac microphone. Calls require a paid OpenAI API project.
+- **Use a phone as your Mac microphone.** Install a virtual microphone separately, then [pair your phone](/docs/pairing).
 
-Use this route for [Live](/docs/live), [Canvas](/docs/canvas), remembered Mac pairings and audio recovery controls. You need Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**.
+## Set up phone audio
 
-Use a checkout that includes `mac/Menu/LiveSession.swift`. The [public source archive](https://github.com/HamedMP/scubadive/archive/refs/heads/main.zip) may lag behind development. If the file is absent, that version includes pairing only. Run these commands from the folder containing `Cargo.toml`.
+Install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](https://github.com/HamedMP/scubadive/tree/main/mac/Driver). The app prefers Scubadive Mic when both are available. Finish recordings before restarting if the installer asks.
+
+Leave your usual speakers and physical microphone selected in **System Settings → Sound**. Choose where to send your voice in the [audio guide](/docs/audio). To hear the phone through laptop headphones without installing a driver, use [browser pairing](/docs).
+
+## Build from source
+
+This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.3 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.3.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
 
 ```sh
 ./mac/Menu/build.sh
 open target/release/Scubadive.app
 ```
 
-The first build downloads the pinned WebRTC framework. Local builds use ad hoc signing. When switching builds, quit the previous copy and [check permissions](/docs/permissions) again.
-
-## Choose a driver
-
-The source app works with BlackHole 2ch and prefers [Scubadive Mic](https://github.com/HamedMP/scubadive/tree/main/mac/Driver) when both are installed. Scubadive Mic is an experimental driver with separate build and installation steps. Building the menu app alone does not install it.
-
-If you only want to hear the phone through laptop headphones, [browser pairing](/docs) needs no driver.
+The first build downloads the pinned WebRTC framework. Local builds use ad hoc signing. When switching builds, quit the previous copy and check permissions again.

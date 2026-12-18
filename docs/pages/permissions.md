@@ -4,9 +4,9 @@ Grant access for the feature you’re using. To hear your phone in a laptop brow
 
 ## Check the Mac
 
-In current source builds, open **Getting started** from the dive mask menu. Opening this guide checks access without starting a call. **Ready** means permission is available. **Asked when you start** means the first request is still ahead. **Check access** or **Access needed** means you should review the corresponding setting.
+In Mac alpha.3, open **Getting started** from the dive mask menu. Opening this guide checks access without starting a call. **Ready** means permission is available. **Asked when you start** means the first request is still ahead. **Check access** or **Access needed** means you should review the corresponding setting.
 
-In alpha.2, go directly to **System Settings → Privacy & Security**.
+You can also use **System Settings → Privacy & Security**.
 
 - **Microphone** lets [Live](/docs/live) hear the Mac input. A receiving app may also need microphone permission to use a virtual input.
 - **Screen Recording** lets the Mac share the primary display with a paired phone or with Live. Leave it off for voice alone.
