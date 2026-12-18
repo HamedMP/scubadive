@@ -1,14 +1,14 @@
 # Scubadive Live
 
-[Mac alpha.4](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.4) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
+[Mac alpha.5](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.5) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
 
 Check [model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Video and delegated work can increase usage, and [WebRTC initialization can incur a charge](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) even when setup fails. Mute keeps the call and any video running. Choose **End Live** to stop. The clients have a ten-minute timer after startup. It cannot enforce a spending limit.
 
 ## Start a desktop call
 
-On Mac, choose **Getting started** in the dive mask menu to check permissions and find the iPhone setup guide. The guide never starts a call or asks for your key.
+On Mac, launch [Scubadive](../mac/Menu/README.md) from the Dock. Choose **Getting started** in Home to check permissions and find the iPhone setup guide. The guide never starts a call or asks for your key.
 
-Open **Scubadive Live** from the [Mac menu](../mac/Menu/README.md), or start the Windows or Linux app below. Enter a key in the masked field or explicitly choose a saved key. Leave sharing off for a voice-only call and choose **Start Live**. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
+Open **Settings** in the main Mac window, or start the Windows or Linux app below. Enter a key for one request or choose a saved key. Review screen sharing, browsing and remembered locations. Leave these off for a voice-only call. Choose **Start Live**. On Mac, starting from Home or Settings takes you straight to the call controls once configured. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
 
 | Platform | Optional key storage |
 | --- | --- |
@@ -20,8 +20,8 @@ Windows and Linux offer **Use saved key** at startup and **Forget saved key…**
 
 ## Start on iPhone with a Mac authorization
 
-1. Build the [iPhone app](../ios/README.md) and install Mac alpha.4 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
-2. On the Mac, open Live, enter or select your key and choose **Allow one phone call**. Keep the panel open. Cancel an unused grant there if needed.
+1. Build the [iPhone app](../ios/README.md) and install Mac alpha.5 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
+2. On the Mac, open **Settings** in Scubadive, enter or select your key and choose **Allow one phone call**. Keep the app running. Cancel an unused grant there if needed.
 3. On iPhone, choose **Scubadive Live → Paired Mac**. Check any location hint, then tap **Start Live** within two minutes. One valid setup request consumes the grant even if connection fails. Authorize again for a retry.
 4. Choose **Share camera** to send rear-camera video. End the call on the iPhone. Leaving the app ends Live, even if background audio is enabled for pairing.
 
@@ -31,7 +31,7 @@ The Mac’s project pays. The phone sends WebRTC setup details and the optional 
 
 ## Talk or type on Mac
 
-During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar. Use the microphone button to mute. Click **Talk or type** to type a request of up to 2,048 UTF-8 bytes. Return sends the request to the same [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation#accept-typed-input) as a user message. Escape cancels. Typing leaves the current microphone setting unchanged. Choose the square to stop, or **Show Live** in the menu to review the call. The time shown is the remainder of the local ten-minute limit.
+During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar. Use the microphone button to mute. Click **Talk or type** to type a request of up to 2,048 UTF-8 bytes. Return sends the request to the same [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation#accept-typed-input) as a user message. Escape cancels. Typing leaves the current microphone setting unchanged. Choose the square to stop. The time shown is the remainder of the local ten-minute limit.
 
 ## What you can ask for
 

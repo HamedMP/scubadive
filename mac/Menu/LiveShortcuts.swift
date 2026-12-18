@@ -1,0 +1,231 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import Combine
+
+private enum LiveShortcut: String, CaseIterable {
+    case start = "Start Live"
+    case mute = "Mute or unmute"
+    case stop = "End Live"
+
+    var keyCode: UInt32 {
+        switch self {
+        case .start: return UInt32(kVK_Space)
+        case .mute: return UInt32(kVK_ANSI_M)
+        case .stop: return UInt32(kVK_Escape)
+        }
+    }
+
+    func displayName(alternateStart: Bool) -> String {
+        switch self {
+        case .start: return alternateStart ? "Control + Option + Space" : "Control + Space"
+        case .mute: return "Control + Option + M"
+        case .stop: return "Control + Option + Escape"
+        }
+    }
+}
+
+private let shortcutSignature: OSType = 0x53434456 // SCDV
+
+// Carbon dispatches registered application hotkeys on the main event loop.
+// Do not queue another task that could outlive a lock or a registration.
+private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
+                               _ context: UnsafeMutableRawPointer?) -> OSStatus {
+    guard Thread.isMainThread, let event else { return OSStatus(eventNotHandledErr) }
+    var key = EventHotKeyID(signature: 0, id: 0)
+    guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
+                            EventParamType(typeEventHotKeyID), nil,
+                            numericCast(MemoryLayout<EventHotKeyID>.size), nil, &key) == noErr,
+          key.signature == shortcutSignature else { return OSStatus(eventNotHandledErr) }
+    let id = key.id
+    let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+    return MainActor.assumeIsolated {
+        LiveShortcuts.shared.handle(id, pressed: pressed)
+    }
+}
+
+@MainActor final class LiveShortcuts: ObservableObject {
+    static let shared = LiveShortcuts()
+    private static let enabledKey = "live.shortcuts.enabled"
+    private static let alternateKey = "live.shortcuts.alternateStart"
+
+    @Published var enabled = UserDefaults.standard.bool(forKey: LiveShortcuts.enabledKey) {
+        didSet {
+            UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
+            update()
+        }
+    }
+    @Published var alternateStart = UserDefaults.standard.bool(forKey: LiveShortcuts.alternateKey) {
+        didSet {
+            UserDefaults.standard.set(alternateStart, forKey: Self.alternateKey)
+            update()
+        }
+    }
+    @Published fileprivate private(set) var unavailable = Set<LiveShortcut>()
+    private var phaseObserver: AnyCancellable?
+    private var suspended = true
+    private var handler: EventHandlerRef?
+    private var registrations: [UInt32: (LiveShortcut, EventHotKeyRef)] = [:]
+    private var pressedIDs = Set<UInt32>()
+    private var serial: UInt32 = 0
+    private var wakeCheck: Task<Void, Never>?
+
+    private init() {}
+
+    private var desktopActive: Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        let display = CGMainDisplayID()
+        return session[kCGSessionOnConsoleKey] as? Bool == true
+            && session["CGSSessionScreenIsLocked"] as? Bool != true
+            && CGDisplayIsActive(display) != 0 && CGDisplayIsAsleep(display) == 0
+    }
+
+    func start() {
+        guard !Session.shared.dryRun else { return }
+        // Keep the start registration stable while a key is held. Defer changes
+        // until after Carbon has finished dispatching the current key event.
+        phaseObserver = LiveSession.shared.$phase
+            .map { $0 != .idle }.removeDuplicates().dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, !self.suspended else { return }
+                if self.desktopActive { self.register() } else { self.update() }
+            }
+        resume()
+    }
+
+    func suspend() {
+        suspended = true
+        unregister()
+    }
+
+    func resume() {
+        guard !Session.shared.dryRun, suspended || registrations.isEmpty else { return }
+        suspended = false
+        update()
+    }
+
+    private func unregister() {
+        wakeCheck?.cancel()
+        wakeCheck = nil
+        for (_, ref) in registrations.values { UnregisterEventHotKey(ref) }
+        registrations.removeAll()
+        pressedIDs.removeAll()
+        if let handler { RemoveEventHandler(handler) }
+        handler = nil
+        unavailable = []
+    }
+
+    fileprivate func update() {
+        unregister()
+        guard !suspended, !Session.shared.dryRun else { return }
+        if desktopActive {
+            register()
+        } else {
+            // A wake or unlock notification may precede the WindowServer change.
+            wakeCheck = Task { [weak self] in
+                for _ in 0..<12 {
+                    do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                    guard let self, !self.suspended else { return }
+                    if self.desktopActive { self.register(); return }
+                }
+            }
+        }
+    }
+
+    private func register() {
+        let target = GetApplicationEventTarget()
+        let wanted = LiveShortcut.allCases.filter { $0 == .start ? enabled : LiveSession.shared.phase != .idle }
+        for (id, binding) in registrations where !wanted.contains(binding.0) {
+            UnregisterEventHotKey(binding.1)
+            registrations.removeValue(forKey: id)
+            pressedIDs.remove(id)
+        }
+        guard !wanted.isEmpty else { return }
+        if handler == nil {
+            var events = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+                EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+            }
+            let result = events.withUnsafeMutableBufferPointer { types in
+                InstallEventHandler(target, liveHotKeyHandler, numericCast(types.count), types.baseAddress, nil, &handler)
+            }
+            guard result == noErr else {
+                unavailable = Set(wanted)
+                return
+            }
+        }
+        var failed = unavailable.subtracting(wanted)
+        for shortcut in wanted {
+            if registrations.values.contains(where: { $0.0 == shortcut }) { continue }
+            // Old events cannot match after suspend or a settings change.
+            serial &+= 1
+            let key = EventHotKeyID(signature: shortcutSignature, id: serial)
+            let option = shortcut != .start || alternateStart
+            let modifiers = UInt32(controlKey) | (option ? UInt32(optionKey) : 0)
+            var ref: EventHotKeyRef?
+            if RegisterEventHotKey(shortcut.keyCode, modifiers, key, target, 0, &ref) == noErr, let ref {
+                registrations[serial] = (shortcut, ref)
+            } else {
+                failed.insert(shortcut)
+            }
+        }
+        unavailable = failed
+    }
+
+    fileprivate func handle(_ id: UInt32, pressed: Bool) -> OSStatus {
+        guard !suspended, let (action, _) = registrations[id] else {
+            return OSStatus(eventNotHandledErr)
+        }
+        guard pressed else {
+            pressedIDs.remove(id)
+            return noErr
+        }
+        guard pressedIDs.insert(id).inserted, desktopActive else { return noErr }
+        let live = LiveSession.shared
+        switch action {
+        case .start:
+            if enabled, live.phase == .idle { ScubadiveHome.shared.startLive() }
+        case .mute:
+            if live.phase == .talking { live.toggleMute() }
+        case .stop:
+            if live.phase != .idle { live.stop() }
+        }
+        return noErr
+    }
+}
+
+@MainActor struct LiveShortcutSettings: View {
+    @ObservedObject private var shortcuts = LiveShortcuts.shared
+
+    var body: some View {
+        Section("Keyboard shortcuts") {
+            Toggle("Enable global shortcut to start Live", isOn: $shortcuts.enabled)
+            Text("Starting Live can turn on your microphone, use your sharing settings and incur OpenAI API charges.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            ForEach(LiveShortcut.allCases, id: \.self) { action in
+                LabeledContent(action.rawValue) {
+                    HStack(spacing: 8) {
+                        if shortcuts.unavailable.contains(action) {
+                            Label("Unavailable", systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                        }
+                        Text(action.displayName(alternateStart: shortcuts.alternateStart))
+                    }
+                }
+                .opacity(action == .start && !shortcuts.enabled ? 0.65 : 1)
+            }
+            Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if shortcuts.enabled {
+                Toggle("Use Control + Option + Space to start", isOn: $shortcuts.alternateStart)
+                Text("Control + Space may switch keyboard input sources on your Mac. Choose the alternative above to keep that shortcut.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if !shortcuts.unavailable.isEmpty {
+                Text("macOS or another app may be using an unavailable shortcut. Check Keyboard Shortcuts in System Settings. Call controls retry when Live starts.")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Button("Retry shortcuts") { shortcuts.update() }
+            }
+        }
+    }
+}

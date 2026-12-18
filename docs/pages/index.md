@@ -13,15 +13,15 @@ Browser pairing plays sound through the laptop. For a microphone you can select 
 
 ## Talk to Skydive on Mac
 
-[Install Scubadive and BlackHole 2ch](/docs/installation). Open Skydive and leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. [Pair your phone](/docs/pairing), then tap the mic to speak.
+[Install Scubadive and BlackHole 2ch](/docs/installation). Open Skydive and leave its English launcher visible and muted. Under **Phone** in the Mac app, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. [Pair your phone](/docs/pairing), then tap the mic to speak.
 
 ## See the result on your phone
 
 Choose **Share primary screen** in the Mac menu or **Share screen** in the laptop browser. Hide sensitive content first. Tap **View screen** on your phone. Pinch to zoom and drag to pan. The viewer is read-only. Choose **Stop sharing** on the laptop to end capture.
 
-## Explore Mac alpha.4
+## Explore Mac alpha.5
 
-Open **Home** in the dive mask menu or choose **Getting started** to check permissions. Phone pairing needs no account or API key. The same [Mac download](/docs/installation) also includes these features.
+Launch Scubadive from the Dock. In Home, choose **Getting started** to check permissions. The dive mask menu also gives you quick access to phone controls. Phone pairing needs no account or API key. The same [Mac download](/docs/installation) also includes these features.
 
 - [Scubadive Live](/docs/live) connects to OpenAI using a paid API project.
 - [Canvas](/docs/canvas) gives you a place for lists and drawings on Mac.

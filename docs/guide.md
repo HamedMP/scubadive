@@ -2,7 +2,7 @@
 
 ## Mac menu
 
-On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.4/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Open **Getting started** in the dive mask menu to check access. Alpha.4 includes [Live](live.md) and a transparent Canvas. During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
+On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.5/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Choose **Getting started** in Home to check access. Use **Phone** for pairing and **Settings** to configure Live. Click the Dock icon to reopen Home. Alpha.5 includes [Live](live.md) and a transparent Canvas. During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
 The ZIP includes no driver. For phone audio, install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](../mac/Driver/README.md) separately. Scubadive prefers its own driver if both are available. To build from source, install Rust and full Xcode and run these commands from the repository root.
 
@@ -11,7 +11,7 @@ The ZIP includes no driver. For phone audio, install [BlackHole 2ch](https://exi
 open target/release/Scubadive.app
 ```
 
-1. Open Skydive and keep the English launcher visible and muted. Start with your usual physical microphone selected. In the **dive mask** menu enable **Control Skydive’s microphone**. To use the phone in another app instead, switch that off and select the virtual microphone shown in the menu in the destination app.
+1. Open Skydive and keep the English launcher visible and muted. Start with your usual physical microphone selected. Under **Phone** or in the **dive mask** menu, enable **Control Skydive’s microphone**. To use the phone in another app instead, switch that off and select the virtual microphone shown in the menu in the destination app.
 2. Choose **WebRTC** for a direct connection, or **Tailscale** if both devices can use the same tailnet. Enable **Share entire primary screen** only if you want your paired phone to see everything on that display.
 3. Choose **Show pairing QR**. The menu checks the driver and Accessibility before pairing. It checks the Skydive launcher when you unmute. For Skydive control, choose **Open Privacy Settings…** in the dive mask menu if prompted. Enable Scubadive under **Privacy & Security → Device Control and Data Access** on macOS 27.0–27.2 or **Accessibility** on other supported versions. Screen viewing separately needs Screen Recording access. Switching from a local build to the signed preview can require fresh permission.
 4. Scan the QR within two minutes using the iPhone app, [phone browser](https://scubadive.dev) or your phone camera. Click the code below it to copy it. Tailscale mode copies a private link. Keep it private, including on shared clipboard devices. Confirm the six digits on your own phone in the Mac menu within a minute. One wrong answer ends pairing.

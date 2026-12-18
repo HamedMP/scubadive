@@ -32,7 +32,7 @@ You’ll need a laptop with a compatible desktop browser and a network that perm
 Talk with Scubadive Live
 A compatible Mac can authorize one iPhone voice call with OpenAI. Ask a question out loud, or choose Share camera to show what you’re looking at. Voice and optional rear-camera video go directly to OpenAI. You can include a short location hint, which goes to your Mac and OpenAI at startup. Remember saves it on this iPhone. Clear removes the saved hint.
 
-Live requires WebRTC pairing with a Live-capable Scubadive Mac app and a paid OpenAI API project with model access. The project is billed for the call and delegated work. The API key stays on the Mac. Use Mac alpha.4 for authorization. The browser receiver supports pairing only. Hosted preview invites are unavailable.
+Live requires WebRTC pairing with a Live-capable Scubadive Mac app and a paid OpenAI API project with model access. The project is billed for the call and delegated work. The API key stays on the Mac. On Mac alpha.5, choose Settings → Allow one phone call in Scubadive. The browser receiver supports pairing only. Hosted preview invites are unavailable.
 
 Mute keeps Live running. End the call on your iPhone to stop, or leave the app. Live calls have a ten-minute timer and cannot control your laptop.
 

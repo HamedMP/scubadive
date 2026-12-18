@@ -88,6 +88,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         desktop = LiveDesktop()
         phase = .connecting
         status = "Checking access…"
+        LiveHUD.shared.show()
         finishMessage = ""
         opening = Task {
             guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -251,8 +252,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             status = "Listening"
             lastHeard = 0
             lastSpoken = 0
-            LivePanel.shared.compact()
-            LiveHUD.shared.show()
             arm(600) { self.stop("Ten-minute session limit reached.") }
             if rtc != nil { return }
             audio.muted = false
@@ -333,8 +332,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             let requiresInput = wait ? false : try await reviewActions(actions)
             try Task.checkCancellation()
             if requiresInput {
-                LivePanel.shared.hideForInput()
-                defer { LivePanel.shared.restore() }
                 try await Task.sleep(for: .milliseconds(150))
                 try await desktop.execute(actions)
                 try await Task.sleep(for: .milliseconds(300))
@@ -425,7 +422,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         await withCheckedContinuation { continuation in
             decision = continuation
             review = Review(title: title, detail: detail, approve: button, preview: preview)
-            if button != "Open browser" { LivePanel.shared.reveal() }
         }
     }
 
@@ -436,7 +432,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             return
         }
         review = nil
-        LivePanel.shared.compact()
         let pending = decision
         decision = nil
         pending?.resume(returning: allow)
@@ -492,6 +487,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         muted = false
         changingMic = false
         status = message
-        if !message.isEmpty && message != "Live ended." { LivePanel.shared.reveal() }
+        if !message.isEmpty && message != "Live ended." { ScubadiveHome.shared.show(.live) }
     }
 }

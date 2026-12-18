@@ -10,7 +10,7 @@ Pair in person so you can check both screens. A QR code or private link starts t
 
 ## Connect the devices
 
-1. On your computer, open [browser pairing](https://scubadive.dev/pair) or select **WebRTC → Show pairing QR** in the Mac dive mask menu.
+1. On your computer, open [browser pairing](https://scubadive.dev/pair) or open **Phone** in the Mac app, select **WebRTC** and choose **Show pairing QR**. The dive mask menu has the same controls.
 2. Scan the invitation within two minutes. If you can’t scan, choose **Enter code** on the phone and enter the 20-character code under the QR. In Tailscale mode, use the private HTTPS link instead.
 3. Read the six digits on your phone and enter them on the computer within one minute. One wrong answer ends the attempt. Generate a fresh invitation to try again.
 4. Tap the phone mic, allow [microphone access](/docs/permissions) and wait for **Mic is live**. Tap again to mute.
@@ -23,6 +23,6 @@ Keep the QR, code, link and digits private. If another phone requests access, ca
 
 - Browsers remember one peer per site and browser profile. After a reload, choose **Resume laptop audio** if prompted.
 - The iPhone app stores its pairing in the device Keychain. Safari has a separate pairing.
-- In Mac alpha.4, **Remember this phone in Keychain** is on by default. Switch it off before pairing for temporary access.
+- In Mac alpha.5, **Remember this phone in Keychain** is on by default. Switch it off before pairing for temporary access.
 
 Choose **Unpair** on the phone or **Unpair phone** on the computer to revoke trust. If one device was offline, unpair there too. Read [Privacy](/docs/privacy) for storage details.

@@ -8,30 +8,30 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-127d79" alt="Apache 2.0"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.4/Scubadive-macOS-arm64.zip">Download Mac alpha.4</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="docs/pages">Docs</a> · <a href="ios/README.md">Build for iPhone</a></strong>
+  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.5/Scubadive-macOS-arm64.zip">Download Mac alpha.5</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="docs/pages">Docs</a> · <a href="ios/README.md">Build for iPhone</a></strong>
 </p>
 
 # 🤿 Scubadive
 
 Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see the result on your phone, and mute with a tap. Your phone’s browser is enough. Pair in person without an account.
 
-**Mac alpha.4** includes [Scubadive Live](docs/live.md), a transparent [Canvas](https://scubadive.dev/docs/canvas) and a setup guide. Speak directly to GPT-Live on your Mac or authorize one call on a paired iPhone. Live requires a paid OpenAI API project. Pairing and local drawing work without an API key. Windows and Linux Live clients are available from source.
+**Mac alpha.5 (build 15)** includes [Scubadive Live](docs/live.md), a transparent [Canvas](https://scubadive.dev/docs/canvas) and a setup guide. Speak directly to GPT-Live on your Mac or authorize one call on a paired iPhone. Live requires a paid OpenAI API project. Pairing and local drawing work without an API key. Windows and Linux Live clients are available from source.
 
 ## Getting started
 
 ### Start with the Mac menu
 
-1. **Prepare the Mac.** For phone audio, separately install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](mac/Driver/README.md). Open Scubadive on macOS 14 or later. Look for the dive mask in the menu bar.
-2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
+1. **Prepare the Mac.** For phone audio, separately install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](mac/Driver/README.md). Open Scubadive on macOS 14 or later. Home opens at launch. Choose **Phone** in the sidebar or use the dive mask in the menu bar.
+2. **Open Skydive.** Leave its English launcher visible and muted. In **Phone**, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
 3. **Pair your phone.** Open [scubadive.dev](https://scubadive.dev) on your phone and tap **Scan QR code**, or click the code under the Mac QR to copy it and enter it manually. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
 5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired. The phone menu also offers **Mute Skydive** and **Unmute Skydive**.
 
-**[Download the Mac alpha.4 preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.4/Scubadive-macOS-arm64.zip).** The [Apple silicon preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.4) is signed with Developer ID and notarized by Apple. Unzip it and move Scubadive to Applications.
+**[Download the Mac alpha.5 preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.5/Scubadive-macOS-arm64.zip).** The [Apple silicon preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.5) is signed with Developer ID and notarized by Apple. Unzip it and move Scubadive to Applications.
 
-Choose **Home → Getting started** in the dive mask menu to check permissions and driver availability. The download includes no audio driver. You can start Live with your normal Mac microphone or open Canvas without installing a driver.
+Click Scubadive in the Dock to return to Home. Choose **Getting started** in the sidebar to check permissions and driver availability. The download includes no audio driver. You can start Live with your normal Mac microphone or open Canvas without installing a driver.
 
-During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar. Choose **Show Live** in the dive mask menu to reopen the call panel.
+For Live, open **Settings** in the main window. Enter a key for one request or save it in Keychain. Review screen sharing, remembered locations and browsing before choosing **Start Live** from Home or Settings. The call starts directly in the controls. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
 To build the [Mac app](mac/Menu/README.md) from source, install Rust and full Xcode on an Apple silicon Mac. Run these commands from the repository root.
 

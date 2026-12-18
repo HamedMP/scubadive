@@ -1,189 +1,197 @@
 import AppKit
 import SwiftUI
 
-@MainActor final class ScubadiveHome: NSObject, NSWindowDelegate {
+@MainActor final class ScubadiveHome: NSObject, NSWindowDelegate, ObservableObject {
     static let shared = ScubadiveHome()
-    private var window: NSPanel?
+    enum Page: Hashable { case live, phone, settings, guide }
+    @Published var page: Page? = .live
+    let access = LiveAccess()
+    private var window: NSWindow?
 
-    func show() {
+    func show(_ destination: Page? = nil) {
+        if let destination { page = destination }
         if window == nil {
-            let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 900, height: 610),
-                                styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+            let main = NSWindow(contentRect: .init(x: 0, y: 0, width: 920, height: 640),
+                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                 backing: .buffered, defer: false)
-            panel.title = "Scubadive"
-            panel.titleVisibility = .hidden
-            panel.titlebarAppearsTransparent = true
-            panel.isReleasedWhenClosed = false
-            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-            panel.hidesOnDeactivate = false
-            panel.sharingType = .none
-            panel.delegate = self
-            let host = NSHostingView(rootView: HomeView(session: .shared, live: .shared))
+            main.title = "Scubadive"
+            main.titleVisibility = .hidden
+            main.titlebarAppearsTransparent = true
+            main.isReleasedWhenClosed = false
+            main.collectionBehavior = [.moveToActiveSpace, .fullScreenPrimary]
+            main.sharingType = .none
+            main.delegate = self
+            let host = NSHostingView(rootView: HomeView(home: self, session: .shared, live: .shared, access: access))
             host.sizingOptions = []
-            panel.contentView = host
-            panel.contentMinSize = NSSize(width: 740, height: 510)
-            panel.center()
-            window = panel
+            main.contentView = host
+            main.contentMinSize = NSSize(width: 780, height: 540)
+            main.center()
+            window = main
         }
+        NSApp.activate()
         if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
-        window?.orderFrontRegardless()
     }
 
     func close() { window?.close() }
 
     func windowWillClose(_ notification: Notification) {
+        access.key = ""
+        Session.shared.liveAuthorization?.cancel()
         window = nil
+    }
+
+    func suspend() {
+        close()
+        access.key = ""
+        Session.shared.liveAuthorization?.cancel()
+        LiveSession.shared.finish()
+    }
+
+    func startLive() {
+        let live = LiveSession.shared
+        guard live.phase == .idle else {
+            if live.phase != .closing { returnToBubble() }
+            return
+        }
+        guard let token = access.takeKey() else { show(.settings); return }
+        Session.shared.liveAuthorization?.cancel()
+        returnToBubble()
+        live.start(key: token)
+    }
+
+    func returnToBubble() {
+        close()
+        // Give the user’s previous app its keyboard focus back. Only the small
+        // text editor in the HUD can subsequently take focus on request.
+        if NSApp.isActive { NSApp.deactivate() }
     }
 }
 
 @MainActor private struct HomeView: View {
-    private enum Page: Hashable { case live, phone, settings }
-    @State private var page: Page? = .live
+    typealias Page = ScubadiveHome.Page
+    @ObservedObject var home: ScubadiveHome
     @ObservedObject var session: Session
     @ObservedObject var live: LiveSession
-    private let ocean = Color(red: 0.02, green: 0.49, blue: 0.56)
+    @ObservedObject var access: LiveAccess
+    private let ocean = Color(red: 0.015, green: 0.46, blue: 0.53)
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
             Divider()
             ZStack {
-                LinearGradient(colors: [.cyan.opacity(0.055), .mint.opacity(0.12)],
+                LinearGradient(colors: [.cyan.opacity(0.06), .mint.opacity(0.09)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                switch page ?? .live {
+                switch home.page ?? .live {
                 case .live: welcome
-                case .phone: HomePhone(session: session)
-                case .settings: settings
+                case .phone: HomePhone(session: session).padding(.top, 24)
+                case .settings: LiveSettings(live: live, access: access).padding(.top, 24)
+                case .guide:
+                    SetupGuide(session: session, live: live, onSettings: { home.page = .settings },
+                               onPhone: { home.page = .phone }, onDone: { home.page = .live })
                 }
             }
         }
-        .onChange(of: live.phase) { _, phase in
-            if phase == .connecting { ScubadiveHome.shared.close() }
-        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .ignoresSafeArea(.container, edges: .top)
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(nsImage: DiveMask.paired)
-                    .renderingMode(.template).resizable().frame(width: 33, height: 25)
-                    .foregroundStyle(LinearGradient(colors: [.mint, .blue], startPoint: .top, endPoint: .bottom))
-                    .accessibilityHidden(true)
-                Text("Scubadive").font(.system(size: 19, weight: .bold, design: .rounded))
-            }
-            .padding(.horizontal, 18).padding(.top, 20)
-
-            List(selection: $page) {
-                Label("Live", systemImage: "waveform").tag(Page.live)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 9))
+                Text("Scubadive").font(.system(size: 19, weight: .semibold, design: .rounded))
+            }.padding(.horizontal, 13).padding(.top, 45)
+            navigation(.live, "Live", "waveform")
+            navigation(.phone, "Phone", session.online ? "iphone.radiowaves.left.and.right" : "iphone")
+            Button {
+                home.close()
+                LiveWorkspace.shared.show()
+            } label: {
                 HStack {
-                    Label("Phone", systemImage: "iphone")
+                    Label("Canvas", systemImage: "pencil.and.scribble")
                     Spacer()
-                    if session.online {
-                        Circle().fill(.green).frame(width: 7, height: 7)
-                            .accessibilityLabel("Connected")
-                    }
-                }.tag(Page.phone)
-                Button {
-                    ScubadiveHome.shared.close()
-                    LiveWorkspace.shared.show()
-                } label: {
-                    HStack {
-                        Label("Canvas", systemImage: "pencil.and.scribble")
-                        Spacer()
-                        Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .listStyle(.sidebar).scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 36)
-            .tint(ocean)
+                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                }.padding(8).contentShape(Rectangle())
+            }.buttonStyle(.plain).padding(.horizontal, 10)
+            Spacer()
             Divider()
-            Button { page = .settings } label: {
-                Label("Settings", systemImage: "gearshape")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8).background(page == .settings ? ocean.opacity(0.15) : .clear,
-                                           in: RoundedRectangle(cornerRadius: 8))
-            }
-            .buttonStyle(.plain).padding(.horizontal, 10)
-            Button { guide() } label: {
-                Label("Getting started", systemImage: "questionmark.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .buttonStyle(.plain).padding(.horizontal, 18).padding(.bottom, 22)
+            navigation(.guide, "Getting started", "questionmark.circle")
+            navigation(.settings, "Settings", "gearshape").padding(.bottom, 16)
         }
         .font(.system(size: 14, weight: .medium))
-        .frame(width: 196)
+        .frame(width: 200)
         .background(.regularMaterial)
     }
 
-    private func guide() {
-        ScubadiveHome.shared.close()
-        GettingStarted.shared.show()
-    }
-
-    private func openLive() {
-        ScubadiveHome.shared.close()
-        LivePanel.shared.show()
+    private func navigation(_ page: Page, _ label: String, _ symbol: String) -> some View {
+        Button { home.page = page } label: {
+            Label(label, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8).background(home.page == page ? ocean.opacity(0.15) : .clear,
+                                       in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).padding(.horizontal, 10)
     }
 
     private var welcome: some View {
         ZStack {
+            let deep = Color(red: 0.015, green: 0.065, blue: 0.12)
+            deep
+            if let surface = SetupGuide.surface {
+                GeometryReader { area in
+                    Image(nsImage: surface).resizable().scaledToFill()
+                        .frame(width: area.size.width, height: area.size.height * 0.58, alignment: .top)
+                        .clipped()
+                        .overlay(LinearGradient(colors: [deep.opacity(0.32), deep.opacity(0.68), deep],
+                                                startPoint: .top, endPoint: .bottom))
+                }.accessibilityHidden(true)
+            }
             RadialGradient(colors: [.cyan.opacity(0.18), .mint.opacity(0.06), .clear],
                            center: .init(x: 0.5, y: 0.37), startRadius: 10, endRadius: 290)
-            VStack(spacing: 18) {
+            VStack(spacing: 17) {
                 HomeBubble()
                 Text(live.phase == .idle ? "What can I help with?" : "Scubadive Live")
-                    .font(.system(size: 34, weight: .semibold, design: .rounded))
-                    .multilineTextAlignment(.center)
+                    .font(.system(size: 33, weight: .semibold, design: .rounded))
                 if live.phase == .idle {
                     Text("Talk through an idea, sketch on Canvas or share your screen.")
-                        .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    Button(action: openLive) {
-                        Label("Open Live", systemImage: "waveform")
-                            .font(.headline).padding(.horizontal, 22).padding(.vertical, 6)
+                        .font(.title3).foregroundStyle(.white.opacity(0.82))
+                    if !live.status.isEmpty && live.status != "Live ended." {
+                        Text(live.status).foregroundStyle(.orange).lineLimit(4)
                     }
-                    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                    .controlSize(.large).tint(ocean)
-                    Text("Choose your permissions before starting. OpenAI bills your project for calls and delegated requests.")
-                        .font(.callout).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).frame(maxWidth: 350)
+                    Button {
+                        if access.ready { home.startLive() } else { home.page = .settings }
+                    } label: {
+                        Label(access.ready ? "Start Live" : "Set up Live", systemImage: "waveform")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color(red: 0.01, green: 0.10, blue: 0.15))
+                            .padding(.horizontal, 30).padding(.vertical, 13)
+                            .background(Color(red: 0.36, green: 0.94, blue: 0.84), in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    if access.ready {
+                        Text(live.allowDesktop ? "Microphone and primary screen · $0.07/min + delegated usage" :
+                             "Microphone only · $0.05/min + delegated usage")
+                            .font(.callout).foregroundStyle(live.allowDesktop ? Color.orange : .white.opacity(0.78))
+                        Button("Call settings and shortcuts") { home.page = .settings }
+                            .buttonStyle(.plain).foregroundStyle(.mint)
+                    } else {
+                        Text("Connect your OpenAI API key in Settings. Your project pays for calls and delegated requests.")
+                            .font(.callout).foregroundStyle(.white.opacity(0.78)).frame(maxWidth: 350)
+                    }
                 } else {
                     Text(verbatim: live.status).font(.title3)
                     HStack {
-                        Button("Show Live", action: openLive)
+                        Button("Back to bubble") { home.returnToBubble() }
                         Button("End Live", role: .destructive) { live.stop() }
                     }.controlSize(.large).disabled(live.phase == .closing)
                 }
-            }
-            .padding(28)
+            }.multilineTextAlignment(.center).padding(25)
         }
-    }
-
-    private var settings: some View {
-        Form {
-            Section("Live") {
-                LabeledContent("API key and call options") {
-                    Button("Open Live", action: openLive).disabled(live.phase != .idle)
-                }
-                LabeledContent("Permissions and setup") {
-                    Button("Getting started", action: guide)
-                }
-            }
-            Section("System Settings") {
-                LabeledContent("Microphone and speakers") {
-                    Button("Sound…") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension")!)
-                    }
-                }
-                LabeledContent("App permissions") {
-                    Button("Privacy & Security…") {
-                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy")!)
-                    }
-                }
-            }
-        }.formStyle(.grouped).scrollContentBackground(.hidden)
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
     }
 }
 
@@ -200,100 +208,5 @@ private struct HomeBubble: View {
         }
         .frame(width: 200, height: 154)
         .accessibilityHidden(true)
-    }
-}
-
-@MainActor private struct HomePhone: View {
-    @ObservedObject var session: Session
-    @State private var confirmRemoval = false
-
-    private var status: String {
-        if session.storageError { return "Check Keychain access" }
-        switch session.phase {
-        case .idle:
-            if session.disconnected { return "Disconnected" }
-            return session.trusted ? "Paired · Offline" : "Connect your phone"
-        case .checking: return "Checking access…"
-        case .waiting: return "Preparing connection…"
-        case .scan: return "Scan the QR code"
-        case .approve: return "Confirm your phone"
-        case .confirming: return "Confirming connection…"
-        case .paired: return session.online ? "Connected" : "Waiting for your phone"
-        case .stopping: return "Disconnecting…"
-        }
-    }
-
-    private var guidance: String {
-        if session.storageError { return "Unlock your Mac’s Keychain, then retry." }
-        switch session.phase {
-        case .idle:
-            return session.trusted
-                ? "Choose Reconnect here, then open Scubadive on your phone."
-                : "Open the dive mask in the menu bar, choose WebRTC and click Show pairing QR. Use your camera or the Scubadive iPhone app to scan it."
-        case .scan: return "Open the dive mask in the menu bar to see your private QR code."
-        case .approve: return "Enter the six digits shown on your phone in the dive mask menu."
-        case .paired:
-            if !session.online { return "Open Scubadive on the paired phone to reconnect." }
-            return session.paused ? "Phone audio is paused on this Mac." :
-                "Control the microphone on your phone. The dive mask menu has screen sharing and audio options."
-        default: return ""
-        }
-    }
-
-    var body: some View {
-        Form {
-            Section("Phone") {
-                Label(status, systemImage: session.online ? "iphone.radiowaves.left.and.right" : "iphone")
-                    .font(.title2.bold())
-                if !guidance.isEmpty { Text(guidance).foregroundStyle(.secondary) }
-                if !session.message.isEmpty { Text(verbatim: session.message) }
-                if session.phase == .paired && session.screen {
-                    Label("Sharing the entire primary screen", systemImage: "display").foregroundStyle(.orange)
-                }
-                connectionActions
-            }
-            if session.phase == .idle || session.phase == .paired {
-                Section("Audio") {
-                    Button(session.phase == .paired && session.paused ? "Resume phone audio" : "Restore Mac audio") {
-                        session.audioButton()
-                    }
-                    .disabled(session.changingAudio)
-                    if !session.audioNotice.isEmpty { Text(verbatim: session.audioNotice) }
-                }
-            }
-            Section {
-                Button("Getting started") {
-                    ScubadiveHome.shared.close()
-                    GettingStarted.shared.show()
-                }
-            }
-        }
-        .formStyle(.grouped).scrollContentBackground(.hidden)
-        .confirmationDialog("Unpair this phone?", isPresented: $confirmRemoval) {
-            Button("Unpair phone", role: .destructive) { session.unpair() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This ends the connection and removes the Mac’s approval. To connect again, scan a new QR code.")
-        }
-    }
-
-    @ViewBuilder private var connectionActions: some View {
-        if session.storageError && session.phase == .idle {
-            Button("Retry Keychain") { session.resumeDesktop() }
-        }
-        if session.trusted && !session.storageError && session.phase != .stopping {
-            if session.phase == .idle {
-                Button("Reconnect") { session.reconnect() }
-                    .buttonStyle(.borderedProminent).disabled(session.changingAudio)
-            } else if !session.disconnected {
-                Button("Disconnect") { session.disconnect() }
-            }
-        }
-        if session.trusted || session.storageError || session.phase == .paired {
-            Button("Unpair phone…", role: .destructive) { confirmRemoval = true }
-                .disabled(session.phase == .stopping)
-        } else if session.busy && session.phase != .stopping {
-            Button("Cancel pairing") { session.stop() }
-        }
     }
 }

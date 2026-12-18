@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import LocalAuthentication
 import WebKit
 
 // Never reuse the trusted-phone credential for API access. The API key is
@@ -12,6 +13,17 @@ enum LiveKeychain {
          kSecAttrService as String: "dev.scubadive.menu.live",
          kSecAttrAccount as String: "openai-api",
          kSecAttrSynchronizable as String: false]
+    }
+
+    // Populate Settings without fetching the key itself or opening a prompt.
+    static var exists: Bool {
+        var request = query
+        request[kSecReturnAttributes as String] = true
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        request[kSecUseAuthenticationContext as String] = context
+        var item: CFTypeRef?
+        return SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess
     }
 
     static func load() throws -> String {

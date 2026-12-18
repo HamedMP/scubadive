@@ -1,10 +1,10 @@
 # Authorize an iPhone Live call
 
-Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.4 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
+Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.5 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
 
 ## Connect the devices
 
-1. Install a separate [virtual microphone](/docs/audio) on the Mac for phone pairing. Then open the dive mask menu and select WebRTC website pairing.
+1. Install a separate [virtual microphone](/docs/audio) on the Mac for phone pairing. Then open **Phone** in Home and select WebRTC website pairing.
 2. Use the native iPhone app to [pair with the Mac](/docs/pairing). Keep the connection open and mute the phone-to-laptop microphone.
 3. On iPhone, open **Scubadive Live** and choose **Paired Mac**. Keep the app in front.
 
@@ -12,7 +12,7 @@ The desktop browser receiver, private HTTPS and Tailscale pairing cannot authori
 
 ## Approve one call
 
-1. On Mac, open **Scubadive Live**. Enter the project API key or choose the saved Keychain entry. Select **Allow one phone call** and keep the panel open.
+1. On Mac, open **Settings** in Scubadive. Enter the project API key or turn on **Use key saved in Keychain**. Choose **Allow one phone call** and leave Scubadive running.
 2. On iPhone, review **Where things are (optional)**. Leave it empty or enter a short clue such as “Reports are in Numbers under Recents.” The current text goes to the Mac and OpenAI when you start, even if you skip **Remember**.
 3. Tap **Start Live** within two minutes and allow microphone access. A valid setup request uses the authorization even if the call fails. Check usage and authorize again before retrying.
 
@@ -22,4 +22,4 @@ Choose **Cancel phone authorization** on Mac to withdraw an unused grant. The **
 
 Voice and optional rear-camera video travel directly between your iPhone and OpenAI. Phone Live has no desktop controls. [Viewing your paired Mac](/docs/screen) is a separate permission.
 
-Tap **Share camera** to show something and **Stop sharing camera** to end video. Muting pauses only your microphone. Tap **End call** on the phone to finish. Closing the Mac panel or disconnecting the pairing cannot end an established call. Leaving the iPhone app ends Live even if background voice is enabled for pairing.
+Tap **Share camera** to show something and **Stop sharing camera** to end video. Muting pauses only your microphone. Tap **End call** on the phone to finish. Closing the Mac window or disconnecting the pairing cannot end an established call. Leaving the iPhone app ends Live even if background voice is enabled for pairing.

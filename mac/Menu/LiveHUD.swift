@@ -81,6 +81,14 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                         self.approval = self.panel(BrowserPrompt { allow in
                             live.decide(id, allow: allow)
                         }, width: 292, height: 38)
+                    } else {
+                        let height = max(220, min(520, (NSScreen.screens.first?.visibleFrame.height ?? 720) - 200))
+                        self.approval = self.panel(LiveReview(request: review),
+                            width: review.preview == nil ? 412 : 580, height: review.preview == nil ? 174 : height)
+                    }
+                    if let notch = self.notch {
+                        self.notchState.expanded = true
+                        notch.ignoresMouseEvents = false
                     }
                 }
                 self.position()
@@ -240,7 +248,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             bottom = top - 48 - bar.frame.height
         }
         place(approval, bottom - 6)
-        place(captions, bottom - (approval == nil ? 0 : 44))
+        place(captions, bottom - (approval.map { $0.frame.height + 6 } ?? 0))
     }
 }
 
@@ -300,6 +308,7 @@ private struct LiveControls: View {
 
     var body: some View {
         BadgeControls(muted: live.muted, status: live.status, allowDesktop: live.allowDesktop,
+                      connecting: live.phase == .connecting,
                       onMute: { live.toggleMute() }, onStop: { live.stop() },
                       onType: { LiveHUD.shared.beginTyping() })
     }
@@ -453,6 +462,7 @@ private struct BadgeControls: View {
     let muted: Bool
     let status: String
     let allowDesktop: Bool
+    var connecting = false
     let onMute: () -> Void
     let onStop: () -> Void
     let onType: () -> Void
@@ -472,12 +482,12 @@ private struct BadgeControls: View {
                     .foregroundStyle(.orange).accessibilityLabel("Sharing primary screen")
             }
             Button(action: onType) {
-                Text(busy ? "Working" : muted ? "Type a message" : "Talk or type")
+                Text(connecting ? "Connecting…" : busy ? "Working" : muted ? "Type a message" : "Talk or type")
                     .font(.system(size: 15, weight: .medium)).lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: busy ? .center : .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(busy).accessibilityLabel(busy ? "Working" : "Type a message")
+            .buttonStyle(.plain).disabled(busy || connecting).accessibilityLabel(connecting ? "Connecting" : busy ? "Working" : "Type a message")
             StopDisc(action: onStop)
         }
         .foregroundStyle(.white)
@@ -647,7 +657,7 @@ private struct NotchView: View {
                         Image(systemName: "display").font(.caption2).foregroundStyle(.orange)
                             .accessibilityLabel("Sharing primary screen")
                     }
-                    Image(systemName: live.muted ? "mic.slash.fill" : "waveform")
+                    Image(systemName: live.phase == .connecting ? "ellipsis" : live.muted ? "mic.slash.fill" : "waveform")
                         .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !live.muted)
                         .foregroundStyle(live.muted ? Color.orange : .mint)
                         .accessibilityLabel(live.muted ? "Muted" : "Live")
@@ -674,9 +684,9 @@ private struct NotchView: View {
                             .task { focused = true }
                     } else {
                         Button { type(true) } label: {
-                            Text(working(live.status) ? "Working" : live.muted ? "Mic off · Type a message" : "Talk or type")
+                            Text(live.phase == .connecting ? "Connecting…" : working(live.status) ? "Working" : live.muted ? "Mic off · Type a message" : "Talk or type")
                                 .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).contentShape(Rectangle())
-                        }.disabled(working(live.status) || live.review != nil)
+                        }.disabled(live.phase != .talking || working(live.status) || live.review != nil)
                     }
                     StopDisc { live.stop() }
                 }
@@ -690,7 +700,7 @@ private struct NotchView: View {
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         let left = live.secondsRemaining
-                        Text(String(format: "%d:%02d left", left / 60, left % 60))
+                        Text(live.phase == .connecting ? "Starting Live" : String(format: "%d:%02d left", left / 60, left % 60))
                             .monospacedDigit().foregroundStyle(left <= 60 ? Color.orange : .white)
                     }
                 }
