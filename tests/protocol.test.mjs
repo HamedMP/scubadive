@@ -63,3 +63,11 @@ test("signal decoding handles both incremental and legacy negotiation",()=>{
     {...ice,echo:"old"},{...ice,candidate:null},{...ice,candidate:{candidate:"x",sdpMLineIndex:1}}])
     assert.throws(()=>readSignal(bad));
 });
+
+test("Live offers strip all authority and only pass bounded SDP and hint", () => {
+  const clean = {sdp:"v=0\r\n",hint:"receipts"};
+  const request = {...base, path:"/live", live:clean};
+  assert.deepEqual(readRequest({...request,live:{...clean,tools:["other"],key:"ignored"}}),request);
+  for (const live of [null, {}, {...clean, hint:"é".repeat(151)}, {...clean,sdp:"v=0"+"x".repeat(24576)}])
+    assert.throws(()=>readRequest({...request,live}));
+});

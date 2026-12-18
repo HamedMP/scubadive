@@ -1,0 +1,18 @@
+[project]
+name = "scubadive-live"
+version = "0.1.0"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "aiortc>=1.14,<2",
+  "av>=14,<17",
+  "sounddevice>=0.5,<1",
+  "mss>=10.2,<12",
+  "aiohttp>=3.10,<4",
+  "pillow>=11,<14",
+  "pynput>=1.8,<2",
+  "python-xlib>=0.33; sys_platform == 'linux'",
+  "PySide6-Essentials>=6.8,<7",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pyinstaller>=6.15,<7", "ruff>=0.11"]

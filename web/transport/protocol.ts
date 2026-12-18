@@ -6,7 +6,9 @@ export type Signal =
   | { type: "answer"; echo: string; sdp: string; trickle?: boolean }
   | { type: "ice"; echo: string; candidate: RTCIceCandidateInit };
 
+export type LiveOffer = {sdp: string; hint: string};
 export type Command =
+  | { path: "/live"; live: LiveOffer }
   | { path: "/pair"; code: string }
   | { path: "/start" | "/test-start" | "/skydive/mute" | "/mute" | "/disconnect"; turn: number }
   | { path: "/audio"; turn: number; seq: number; audio: string }
@@ -16,7 +18,7 @@ export type Session = { key: string; screen: boolean; canShare?: boolean; skydiv
 export type Reply =
   | { screen: boolean }
   | { unpaired: true }
-  | { id: number; status: number; session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
+  | { id: number; status: number; live?: { sdp: string }; session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
 
 const secret = /^[0-9a-f]{64}$/;
 const nonce = /^[0-9a-f]{32}$/;
@@ -68,6 +70,13 @@ export function readRequest(value: unknown): RequestMessage {
   requestID(id);
   valid(typeof key === "string" && secret.test(key));
   switch (path) {
+    case "/live": {
+      object(value.live);
+      const {sdp, hint} = value.live;
+      valid(typeof sdp === "string" && sdp.startsWith("v=0") && sdp.length <= 24576);
+      valid(typeof hint === "string" && new TextEncoder().encode(hint).length <= 300);
+      return {id, key, path, live: {sdp, hint}};
+    }
     case "/pair":
       valid(typeof code === "string" && /^\d{6}$/.test(code));
       return { id, key, path, code };

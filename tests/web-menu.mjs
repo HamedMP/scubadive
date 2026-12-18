@@ -36,7 +36,7 @@ cd ${SCUBA_DIR}
 touch ${dir}/web
 ./mac/build.sh </dev/null >&2
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
-  mac/AudioDevices.swift mac/Menu/{Relay,Session,TrustedPhone}.swift tests/MenuSmoke.swift -o target/release/MenuSmokeWeb </dev/null >&2
+  mac/AudioDevices.swift mac/Menu/{Relay,Session,TrustedPhone,PhoneLive}.swift tests/MenuSmoke.swift -o target/release/MenuSmokeWeb </dev/null >&2
 exec target/release/MenuSmokeWeb --self-test ${dir}`);
 async function waitFile(name, timeout = 15000) {
   const end = Date.now() + timeout;

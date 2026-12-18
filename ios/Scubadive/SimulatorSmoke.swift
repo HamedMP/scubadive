@@ -1,9 +1,73 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 
+// Exercise the exact request and response codecs with no network, hardware,
+// Keychain or saved preferences. The test marker is never a real credential.
+@MainActor private func liveSmoke() throws {
+    let token = String(repeating: "0123456789abcdef", count: 4)
+    let hint = "Reports in Numbers → \"Recents\""
+    let data = try LiveCall.offerBody("offer-sdp", hint: hint)
+    let request = try LiveCall.hostedRequest(data, invite: token)
+    typealias Object = [String: Any]
+    guard request.url?.absoluteString == "https://scubadive.dev/api/live",
+          request.httpMethod == "POST", request.timeoutInterval == 28,
+          request.value(forHTTPHeaderField: "Authorization") == "Bearer " + token,
+          request.value(forHTTPHeaderField: "Content-Type") == "application/json",
+          request.httpBody == data,
+          let body = try JSONSerialization.jsonObject(with: data) as? [String: String],
+          body == ["sdp": "offer-sdp", "hint": hint]
+    else { throw URLError(.badURL) }
+    for invalid in ["", String(token.dropLast()), token + "a", token.uppercased(), " " + token, "sk-" + token] {
+        guard (try? LiveCall.hostedRequest(data, invite: invalid)) == nil else { throw URLError(.badURL) }
+    }
+
+    let limit = String(repeating: "é", count: 150)
+    _ = try LiveCall.offerBody("offer", hint: limit)
+    let answer = Data(#"{"sdp":"answer-sdp"}"#.utf8)
+    guard (try? LiveCall.offerBody("offer", hint: limit + "a")) == nil,
+          (try? LiveCall.offerBody(String(repeating: "a", count: 24576), hint: "")) == nil,
+          try LiveCall.answer(answer, status: 200, hosted: false) == "answer-sdp",
+          try LiveCall.answer(answer, status: 200, hosted: true) == "answer-sdp",
+          (try? LiveCall.answer(answer, status: 401, hosted: true)) == nil,
+          (try? LiveCall.answer(answer, status: 404, hosted: false)) == nil,
+          (try? LiveCall.answer(Data("{}".utf8), status: 200, hosted: false)) == nil
+    else { throw URLError(.badServerResponse) }
+
+    let sdp = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n" +
+        "m=video 9 UDP/TLS/RTP/SAVPF 96\r\na=rtpmap:96 H264/90000\r\na=recvonly\r\n" +
+        "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=inactive\r\n"
+    guard LiveCall.acceptsCamera(sdp),
+          !LiveCall.acceptsCamera(sdp.replacingOccurrences(of: "video 9", with: "video 0")),
+          !LiveCall.acceptsCamera(sdp.replacingOccurrences(of: "H264", with: "VP8")),
+          !LiveCall.acceptsCamera(sdp.replacingOccurrences(of: "90000\r\na=recvonly", with: "90000\r\na=inactive")),
+          !LiveCall.acceptsCamera(sdp.replacingOccurrences(of: "90000\r\na=recvonly", with: "90000"))
+    else { throw URLError(.badServerResponse) }
+
+    let call = LiveCall()
+    for kind in ["response.failed", "response.incomplete", "response.cancelled"] {
+        let failure = try JSONSerialization.data(withJSONObject: [
+            "type": "response.event", "event": ["type": kind, "message": token]
+        ] as Object)
+        call.receive(failure)
+        guard !call.notice.isEmpty, !call.notice.contains(token) else { throw URLError(.badServerResponse) }
+        call.receive(Data(#"{"type":"response.event","event":{"type":"response.completed"}}"#.utf8))
+        guard call.notice.isEmpty else { throw URLError(.badServerResponse) }
+    }
+}
+
 // Only invoked on a test simulator with a temporary invitation from the
 // Mac discard sink or instrumented browser. No microphone or display capture.
 @MainActor func simulatorSmoke(_ session: Session) async {
+    if CommandLine.arguments.contains("--scuba-live-test") {
+        let output = URL.documentsDirectory.appendingPathComponent("scuba-live-result")
+        do {
+            try liveSmoke()
+            try "PASS".write(to: output, atomically: true, encoding: .utf8)
+        } catch {
+            try? "FAIL".write(to: output, atomically: true, encoding: .utf8)
+        }
+        return
+    }
     let displayTest = CommandLine.arguments.contains("--scuba-display-test")
     let browserAudio = CommandLine.arguments.contains("--scuba-browser-audio")
     guard displayTest || browserAudio || CommandLine.arguments.contains("--scuba-smoke") else { return }
@@ -82,6 +146,13 @@ import Foundation
             guard response == 204 else { throw URLError(.badServerResponse) }
         }
         try await check("/ping", turn: 1)
+        if !browserAudio {
+            stage = "Live blocked without Mac approval"
+            let dummy = try LiveCall.offerBody("v=0\r\n" + String(repeating: "a", count: 8000), hint: "")
+            let (denied, _) = try await link.request("/live", headers: [:], body: dummy)
+            guard denied == 403 else { throw URLError(.badServerResponse) }
+            try await check("/ping", turn: 1)
+        }
         // A sample of -1 is nearly silent but all slashes in base64.
         // Mark browser turn two with +1 to distinguish it from turn one.
         for turn in 1...2 {

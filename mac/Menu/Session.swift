@@ -116,6 +116,7 @@ import CoreImage.CIFilterBuiltins
     private var process: Process?
     private var input: FileHandle?
     private var relay: Relay?
+    var liveAuthorization: PhoneLive? { online && phase == .paired && !dryRun ? relay?.live : nil }
     private var activity: NSObjectProtocol?
     private var quitting = false
 
@@ -257,6 +258,7 @@ import CoreImage.CIFilterBuiltins
     }
 
     private func markOffline() {
+        relay?.live.cancel()
         deleteRecording()
         offlineTimer?.cancel()
         offlineTimer = nil

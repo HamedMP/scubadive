@@ -22,11 +22,15 @@ The registry package checksums are recorded in `Cargo.lock`. Refresh the notices
 
 `scripts/bundle.mjs` generates `web/qr.js` from the npm package and preserves the MIT notice in the browser bundle. The full notice is in `scripts/qr-license.txt` in the repository and `qr-license.txt` in the Mac archive. The browser uses its built-in WebRTC implementation. The JavaScript build, browser test and deployment tools are tracked separately in `pnpm-lock.yaml`.
 
-## iPhone app
+## Native Apple WebRTC
 
-The Xcode project references [stasel/WebRTC 159.0.0](https://github.com/stasel/WebRTC/releases/tag/159.0.0) through Swift Package Manager. Its [package manifest](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift) pins the prebuilt framework archive by checksum. The package’s [build scripts](https://github.com/stasel/WebRTC/blob/159.0.0/LICENSE.md) use the BSD 3-Clause license. The native framework is downloaded at build time and is absent from the source tree and Mac archive.
+The Xcode project references [stasel/WebRTC 159.0.0](https://github.com/stasel/WebRTC/releases/tag/159.0.0) through Swift Package Manager. Its [package manifest](https://github.com/stasel/WebRTC/blob/159.0.0/Package.swift) pins the prebuilt framework archive by checksum. The package’s [build scripts](https://github.com/stasel/WebRTC/blob/159.0.0/LICENSE.md) use the BSD 3-Clause license. The native framework is downloaded at build time and is absent from the source tree. The Mac app includes the Apple silicon slice for Live video. The Mac archive includes the framework and package licenses in `notices/`.
 
-For iPhone binary distribution, include the [WebRTC project license and additional IP rights grant](https://webrtc.org/support/license) and the notices for the third-party components in the specific framework build.
+For public binary distribution, include the [WebRTC project license and additional IP rights grant](https://webrtc.org/support/license) and the notices for the third-party components in the specific framework build.
+
+## Windows and Linux test builds
+
+`desktop/uv.lock` pins the desktop dependencies, including PySide6 (Qt), aiortc, PyAV (FFmpeg), sounddevice (PortAudio), Pillow, MSS and pynput. These packages and the native libraries they bundle have separate licenses. Before public distribution, review the actual platform bundle, include corresponding notices and source offers where required, and preserve the ability to replace dynamically linked libraries.
 
 ## Browser QR scanner
 

@@ -5,9 +5,11 @@ import Foundation
 /// the next signaling secret. A reconnect never replays requests or audio.
 @MainActor
 final class WebLink: NSObject, Transport {
-    private static let factory: RTCPeerConnectionFactory = {
+    // Both modes share WebRTC's process-wide initialization, never a peer.
+    static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
-        return RTCPeerConnectionFactory()
+        return RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
+                                        decoderFactory: RTCDefaultVideoDecoderFactory())
     }()
 
     private final class Pending {
@@ -31,6 +33,7 @@ final class WebLink: NSObject, Transport {
         let id: UInt32?
         let status: Int?
         let session: Session?
+        let live: LiveCall.Answer?
         let screen: Bool?
         let skydive: Bool?
         let input: Bool?
@@ -129,7 +132,7 @@ final class WebLink: NSObject, Transport {
 
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
-        guard !closed, ["/pair", "/ping", "/start", "/test-start", "/skydive/mute", "/mute", "/audio", "/frame", "/end", "/disconnect",
+        guard !closed, ["/pair", "/ping", "/live", "/start", "/test-start", "/skydive/mute", "/mute", "/audio", "/frame", "/end", "/disconnect",
                         "/skydive/open", "/skydive/stop", "/skydive/input-mac", "/skydive/input-phone"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
@@ -143,15 +146,20 @@ final class WebLink: NSObject, Transport {
         if let code = headers["X-Code"] { message["code"] = code }
         if let turn = headers["X-Turn"] { message["turn"] = UInt64(turn) }
         if let seq = headers["X-Seq"] { message["seq"] = UInt64(seq) }
-        if let body { message["audio"] = body.base64EncodedString() }
+        if path == "/live" {
+            guard let body, body.count <= LiveCall.bodyLimit else { throw URLError(.dataLengthExceedsMaximum) }
+            let offer = try JSONDecoder().decode(LiveCall.Offer.self, from: body)
+            message["live"] = ["sdp": offer.sdp, "hint": offer.hint]
+        } else if let body { message["audio"] = body.base64EncodedString() }
         // Quiet negative PCM samples produce long runs of '/' in base64.
         // Escaping those can double the payload and exceed the host limit.
         let data = try JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes)
-        guard data.count <= 6000 else { throw URLError(.dataLengthExceedsMaximum) }
+        guard data.count <= (path == "/live" ? 25 * 1024 : 6000) else { throw URLError(.dataLengthExceedsMaximum) }
         let seconds: UInt64
         switch path {
         case "/pair": seconds = 65
         case "/ping": seconds = 4
+        case "/live": seconds = 28
         case "/audio", "/mute", "/end", "/disconnect": seconds = 2
         default: seconds = 10
         }
@@ -181,7 +189,8 @@ final class WebLink: NSObject, Transport {
     }
 
     private func receive(_ data: Data) {
-        guard data.count <= 1024, let reply = try? JSONDecoder().decode(Reply.self, from: data) else { return }
+        guard data.count <= 25 * 1024, let reply = try? JSONDecoder().decode(Reply.self, from: data),
+              data.count <= 1024 || reply.id.flatMap({ pending[$0]?.path }) == "/live" else { return }
         if reply.id == nil, paired, reply.unpaired == true { onUnpair?(); return }
         if reply.id == nil, paired, let screen = reply.screen {
             onScreen?(screen)
@@ -189,7 +198,15 @@ final class WebLink: NSObject, Transport {
         }
         guard let id = reply.id, let job = pending[id], let status = reply.status,
               (200...599).contains(status) else { return }
-        if job.path == "/pair" && status == 200 {
+        if job.path == "/live" && status == 200 {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            guard let answer = reply.live, let data = try? encoder.encode(answer), data.count <= LiveCall.bodyLimit else {
+                finish(id, .failure(URLError(.badServerResponse)))
+                return
+            }
+            finish(id, .success((status, data)))
+        } else if job.path == "/pair" && status == 200 {
             guard let session = reply.session, Signal.validKey(session.key),
                   let encoded = try? JSONEncoder().encode(session) else {
                 finish(id, .failure(URLError(.badServerResponse)))

@@ -49,6 +49,25 @@ import UIKit
 
     var connected: Bool { phase == .muted || phase == .starting || phase == .live }
 
+    var canOpenLive: Bool {
+        skydiveAction == nil && (phase == .idle || phase == .disconnected || phase == .muted)
+    }
+
+    var canRequestLive: Bool { phase == .muted && link is WebLink && skydiveAction == nil }
+
+    func requestLive(_ body: Data) async throws -> (Int, Data) {
+        guard body.count <= LiveCall.bodyLimit, canRequestLive, foreground, let link = link as? WebLink else {
+            throw URLError(.notConnectedToInternet)
+        }
+        let id = generation
+        if let muteRequest, !(await muteRequest.value) { throw URLError(.cannotConnectToHost) }
+        try Task.checkCancellation()
+        guard id == generation, canRequestLive, foreground else { throw URLError(.cancelled) }
+        let result = try await link.request("/live", headers: [:], body: body)
+        guard id == generation, canRequestLive, foreground else { throw URLError(.cancelled) }
+        return result
+    }
+
     init() {
         #if DEBUG && targetEnvironment(simulator)
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--scuba-") }) { return }
@@ -194,6 +213,8 @@ import UIKit
     }
 
     func setForeground(_ active: Bool) {
+        // Returning from an iOS permission sheet never suspended the pairing.
+        guard foreground != active else { return }
         foreground = active
         if !active {
             cancelCommand()

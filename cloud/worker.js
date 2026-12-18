@@ -1,10 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
+import { consume, live } from "./live.js";
 
-// Only encrypted WebRTC negotiation goes through this worker. Hosts and
-// phones never POST audio, capture requests or session keys to this origin.
+export class LiveInvite extends DurableObject {
+  async consume(expiry) {
+    return consume(this.ctx.storage, expiry);
+  }
+}
+
+// Pairing signaling and optional hosted session creation are separate endpoints.
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/live") return live(request, env);
     const match = /^\/signal\/([a-f0-9]{64})$/.exec(url.pathname);
     if (!match || (url.search && url.search !== "?host") || request.method !== "GET") return new Response(null, {status:404});
     const origin = request.headers.get("Origin");

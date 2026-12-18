@@ -27,7 +27,8 @@ for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     codesign --force --options runtime --timestamp --sign "$identity" \
         --identifier "$bundle.$tool" "$app/Contents/MacOS/$tool"
 done
-codesign --force --options runtime --timestamp --sign "$identity" "$app"
+codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/Frameworks/WebRTC.framework"
+codesign --force --options runtime --timestamp --entitlements mac/Menu/Live.entitlements --sign "$identity" "$app"
 ditto -c -k --norsrc "$stage" "$work/$archive"
 ditto -x -k "$work/$archive" "$work/verify"
 app="$work/verify/Scubadive.app"

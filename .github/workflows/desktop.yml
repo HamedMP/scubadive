@@ -1,0 +1,69 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  pull_request:
+    paths: ['desktop/**', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      UV_PYTHON: '3.12'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Linux audio and display libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libportaudio2 libegl1 libgl1 \
+            libx11-xcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+            libxcb-render-util0 libxcb-xinerama0 libxkbcommon-x11-0
+      - name: Install uv in an isolated environment
+        shell: bash
+        run: |
+          python -m venv .bootstrap
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            bin=Scripts
+          else
+            bin=bin
+          fi
+          .bootstrap/$bin/python -m pip install uv==0.13.9
+          .bootstrap/$bin/python -c 'from pathlib import Path; import sys; print(Path(sys.executable).parent)' >> "$GITHUB_PATH"
+      - name: Install frozen dependencies
+        run: uv sync --frozen
+      - name: Run offline tests
+        run: uv run --frozen python -m pytest -q
+      - name: Verify native desktop actions in a private X server
+        if: runner.os == 'Linux'
+        run: uv run --frozen python x11_smoke.py
+      - name: Build native bundle
+        run: uv run --frozen python build.py
+      - name: Smoke test packaged app without devices or network
+        run: |
+          uv run --frozen python -c "import os, subprocess; subprocess.run(['dist/Scubadive/Scubadive' + ('.exe' if os.name == 'nt' else ''), '--self-test'], check=True, timeout=60)"
+      - name: Keep unsigned test build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Scubadive-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            desktop/dist/*.zip
+            desktop/dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7

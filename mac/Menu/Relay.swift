@@ -4,6 +4,7 @@ import WebKit
 /// service supplies code. Its outbound signaling socket is a subresource.
 @MainActor final class Relay: NSObject, WKNavigationDelegate {
     private let web: WKWebView
+    let live: PhoneLive
     private let url: URL
     private let failed: () -> Void
 
@@ -16,6 +17,8 @@ import WebKit
         self.url = url
         self.failed = failed
         let config = WKWebViewConfiguration()
+        live = PhoneLive(port: port)
+        config.userContentController.addScriptMessageHandler(live, contentWorld: .page, name: "phoneLive")
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.preferences.inactiveSchedulingPolicy = .none
@@ -32,6 +35,7 @@ import WebKit
     }
 
     func close(unpair: Bool) {
+        live.cancel()
         web.navigationDelegate = nil
         guard unpair else {
             web.stopLoading()

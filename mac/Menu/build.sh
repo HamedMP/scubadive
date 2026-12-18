@@ -20,12 +20,21 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/Scubadive.icns"
 plutil -lint mac/Menu/Info.plist
 cp mac/Menu/Info.plist "$app/Contents/Info.plist"
-swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
+framework=$(./mac/Menu/framework.sh)
+rtc="$app/Contents/Frameworks/WebRTC.framework"
+mkdir -p "$rtc/Versions/A"
+ditto "$framework/WebRTC.framework/Resources" "$rtc/Versions/A/Resources"
+lipo "$framework/WebRTC.framework/WebRTC" -thin arm64 -output "$rtc/Versions/A/WebRTC"
+ln -sfn A "$rtc/Versions/Current"
+ln -sfn Versions/Current/Resources "$rtc/Resources"
+ln -sfn Versions/Current/WebRTC "$rtc/WebRTC"
+codesign --force --sign - "$rtc"
+swiftc -F "$framework" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
     mac/AudioDevices.swift mac/Menu/*.swift -o "$bin/ScubadiveMenu"
 for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     cp "target/release/$tool" "$bin/$tool"
     codesign --force --sign - "$bin/$tool"
 done
-codesign --force --sign - "$app"
+codesign --force --sign - --entitlements mac/Menu/Live.entitlements "$app"
 codesign --verify --deep --strict "$app"
 echo "Local app ready at $app"

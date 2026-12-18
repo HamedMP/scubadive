@@ -1,6 +1,19 @@
 # Scubadive for iPhone
 
-Use an iPhone running iOS 17 or later as the microphone for a paired laptop. A laptop that shares its screen also supports read-only viewing with pinch and pan.
+Use an iPhone running iOS 17 or later for a standalone Live conversation or as the microphone for a paired laptop. A laptop that shares its screen also supports read-only viewing with pinch and pan.
+
+## Scubadive Live
+
+Choose **Scubadive Live** on the welcome or disconnected screen. If you’re connected, mute your phone’s laptop feed first, then choose **Skydive** or **Options** → **Scubadive Live**. This hides the viewer and keeps your laptop paired and connected. The iPhone needs no OpenAI API key.
+
+- **Paired Mac** is the default when connected through website pairing. Use the current Scubadive Mac menu app. In its Live panel, approve one phone call. The Mac receives your connection details and optional hint, then requests a call billed to its OpenAI project. Browser receivers, older hosts and direct Tailscale or private HTTPS connections can’t authorize calls.
+- **Hosted preview** works without a Mac. Enter a short-lived, single-use Scubadive invite from the preview host. Use exactly 64 lowercase hexadecimal characters. Keep it private. The app clears the field when you start and sends the invite, connection details and optional hint to `https://scubadive.dev/api/live`. The host pays for the session. If the preview is unavailable or the invite has expired, contact the host.
+
+Tap **Start Live** to make one setup request. The app never retries automatically or switches hosts. Use a host you trust, since it sets up the media connection. Voice and optional rear-camera video travel directly to OpenAI over a separate WebRTC connection. Live cannot control the laptop. The call uses GPT-Live 1.2 with Responses delegation. Check [OpenAI pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Muting disables outgoing voice while billing continues. Choose **Share camera** to start video and stop sharing separately from muting.
+
+The optional **Where things are** field accepts up to 300 UTF-8 bytes about files, apps or objects. The app shares it with the selected host and OpenAI at call setup. Tap **Remember** to keep a protected local copy on this iPhone, or **Clear** to remove it. The app does not use GPS, save transcripts or store camera images.
+
+**End call** mutes the outgoing track and turns off the camera immediately. The app waits up to 15 seconds for OpenAI to confirm finalization. Calls stop after ten minutes, on interruption or when the app goes into the background. An abrupt shutdown can leave final usage unconfirmed. Verify live voice and camera on a physical iPhone only with approval to use the account.
 
 ## Build
 

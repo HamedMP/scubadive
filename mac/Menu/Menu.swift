@@ -2,7 +2,7 @@ import SwiftUI
 
 // Use the same mask outline as the favicon, drawn at menu bar scale.
 // Template images follow macOS tint changes and selection highlighting.
-private enum DiveMask {
+enum DiveMask {
     static let idle = make(paired: false)
     static let paired = make(paired: true)
 
@@ -82,11 +82,12 @@ private enum DiveMask {
         Session.shared.resumeDesktop()
     }
 
-    @objc private func suspendDesktop(_ note: Notification) { Session.shared.suspendDesktop() }
+    @objc private func suspendDesktop(_ note: Notification) { LivePanel.shared.dismiss(); LiveWorkspace.shared.clear(); Session.shared.suspendDesktop() }
     @objc private func resumeDesktop(_ note: Notification) { Session.shared.resumeDesktop() }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Session.shared.quit()
+        LivePanel.shared.dismiss()
+        return Session.shared.quit()
     }
 }
 
@@ -95,14 +96,16 @@ struct MenuApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
     @StateObject private var session = Session.shared
 
+    @StateObject private var live = LiveSession.shared
+
     var body: some Scene {
-        let paired = session.online
+        let paired = session.online || live.phase != .idle
         MenuBarExtra {
-            ControlPanel(session: session)
+            ControlPanel(session: session, live: live)
         } label: {
             Image(nsImage: paired ? DiveMask.paired : DiveMask.idle)
                 .renderingMode(.template)
-                .accessibilityLabel(paired ? "Scubadive, phone paired" :
+                .accessibilityLabel(live.phase != .idle ? "Scubadive Live" : paired ? "Scubadive, phone paired" :
                     session.disconnected ? "Scubadive, disconnected" : "Scubadive, waiting for phone")
         }
         .menuBarExtraStyle(.window)
@@ -111,6 +114,7 @@ struct MenuApp: App {
 
 @MainActor private struct ControlPanel: View {
     @ObservedObject var session: Session
+    @ObservedObject var live: LiveSession
     @FocusState private var entering: Bool
 
     var body: some View {
@@ -122,7 +126,36 @@ struct MenuApp: App {
                     .accessibilityHidden(true)
                 Text("Scubadive").font(.title3.bold())
                 Spacer()
-                if session.dryRun { Text("Self-test").foregroundStyle(.secondary) }
+                if session.dryRun {
+                    Text("Self-test").foregroundStyle(.secondary)
+                } else {
+                    Button { ScubadiveHome.shared.show() } label: {
+                        Label("Home", systemImage: "house").labelStyle(.titleOnly)
+                    }
+                    .buttonStyle(.link)
+                    Button { GettingStarted.shared.show() } label: {
+                        Label("Getting started", systemImage: "questionmark.circle")
+                    }
+                    .buttonStyle(.link)
+                }
+            }
+            if !session.dryRun {
+                HStack {
+                    Button { LivePanel.shared.show() } label: {
+                        Label(live.phase == .idle ? "Scubadive Live" : "Show Live", systemImage: "waveform")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    Button { LiveWorkspace.shared.show() } label: {
+                        Label("Canvas", systemImage: "pencil.and.scribble")
+                    }
+                    if live.phase != .idle {
+                        Button("End Live", role: .destructive) { live.stop() }
+                    }
+                }
+                if live.phase == .talking && live.allowBrowsing {
+                    Button("Show workspace browser") { LiveWorkspace.shared.showBrowser() }
+                }
+                if live.phase == .idle { Text("Talk directly to GPT-Live or pair a phone below.").font(.caption) }
             }
             Divider()
             content

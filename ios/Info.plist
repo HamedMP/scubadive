@@ -11,8 +11,8 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
-    <key>NSCameraUsageDescription</key><string>Scan the pairing code on your laptop. Camera images stay on your iPhone.</string>
-    <key>NSMicrophoneUsageDescription</key><string>Send your voice to the paired laptop when you unmute.</string>
+    <key>NSCameraUsageDescription</key><string>Scan a pairing code locally or share your rear camera with OpenAI when you choose Share camera in Live.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Send your voice to your paired laptop when you unmute, or directly to OpenAI when you start a Live call.</string>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to the laptop you pair with on your local network.</string>
     <key>UIApplicationSceneManifest</key><dict>
         <key>UIApplicationSupportsMultipleScenes</key><false/>

@@ -18,6 +18,9 @@ mkdir "$stage"
 ditto --norsrc target/release/Scubadive.app "$stage/Scubadive.app"
 cp LICENSE THIRD_PARTY.md scripts/qr-license.txt "$stage/"
 ditto --norsrc notices "$stage/notices"
+framework=$(./mac/Menu/framework.sh)
+cp "$framework/../LICENSE" "$stage/notices/WebRTC.txt"
+cp target/DerivedData/SourcePackages/checkouts/webrtc/LICENSE.md "$stage/notices/WebRTC-package.md"
 rust_docs="$(rustc --print sysroot)/share/doc/rust"
 if [[ -f "$rust_docs/COPYRIGHT-library.html" && -d "$rust_docs/licenses" ]]; then
     mkdir -p "$stage/notices/rust-stdlib"
@@ -43,10 +46,18 @@ done
 # Reject stale artifacts, drivers, packages or other unexpected app files.
 (
     cd "$app"
-    test -z "$(find . -type l -print)"
+    test "$(find . -type l | wc -l)" -eq 3
+    test "$(readlink Contents/Frameworks/WebRTC.framework/Versions/Current)" = A
+    test "$(readlink Contents/Frameworks/WebRTC.framework/WebRTC)" = Versions/Current/WebRTC
+    test "$(readlink Contents/Frameworks/WebRTC.framework/Resources)" = Versions/Current/Resources
+    codesign --verify --strict Contents/Frameworks/WebRTC.framework
     find . -type f | LC_ALL=C sort
 ) > "$work/files"
 diff -u - "$work/files" <<'LIST'
+./Contents/Frameworks/WebRTC.framework/Versions/A/Resources/Info.plist
+./Contents/Frameworks/WebRTC.framework/Versions/A/Resources/PrivacyInfo.xcprivacy
+./Contents/Frameworks/WebRTC.framework/Versions/A/WebRTC
+./Contents/Frameworks/WebRTC.framework/Versions/A/_CodeSignature/CodeResources
 ./Contents/Info.plist
 ./Contents/MacOS/ScubadiveBridge
 ./Contents/MacOS/ScubadiveMenu

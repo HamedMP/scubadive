@@ -26,3 +26,12 @@ DerivedData/
 *.xcarchive
 *.ipa
 *.dSYM
+
+# Windows and Linux native Live clients
+desktop/.venv/
+desktop/.pytest_cache/
+desktop/.ruff_cache/
+desktop/__pycache__/
+desktop/dist/
+desktop/build/
+desktop/*.spec

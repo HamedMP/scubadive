@@ -8,14 +8,18 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-127d79" alt="Apache 2.0"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip">Download Mac preview</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="ios/README.md">Build for iPhone</a></strong>
+  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip">Download Mac preview</a> · <a href="https://scubadive.dev/pair">Try in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="docs/pages">Docs</a> · <a href="ios/README.md">Build for iPhone</a></strong>
 </p>
 
 # 🤿 Scubadive
 
 Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see the result on your phone, and mute with a tap. Your phone’s browser is enough. Pair in person without an account.
 
-## Start with the Mac menu
+**[Scubadive Live](docs/live.md) is experimental and available from source.** Talk directly to GPT-Live on Mac, Windows or Linux, or authorize an iPhone call from a paired Mac. Live uses a paid OpenAI API project. The public Mac alpha.2 download supports phone pairing only.
+
+## Getting started
+
+### Start with the Mac menu
 
 1. **Prepare the Mac.** For the alpha.2 preview install [BlackHole 2ch](https://existential.audio/blackhole/). Source builds also support [Scubadive Mic](mac/Driver/README.md). Open Scubadive on macOS 14 or later. Look for the dive mask in the menu bar.
 2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
@@ -23,7 +27,9 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
 5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired. Current source builds also offer **Mute Skydive** and **Unmute Skydive**.
 
-**[Download the experimental Mac preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip).** The [Apple silicon preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) is signed with Developer ID and notarized by Apple. Unzip it and move Scubadive to Applications. To build locally with Rust and Xcode command line tools, run these commands from the repository root.
+**[Download the Mac alpha.2 preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip).** The [Apple silicon preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) is signed with Developer ID and notarized by Apple. Unzip it and move Scubadive to Applications.
+
+To build the [current Mac app](mac/Menu/README.md) with Live, install Rust and full Xcode on an Apple silicon Mac. Run these commands from the repository root.
 
 ```sh
 ./mac/Menu/build.sh

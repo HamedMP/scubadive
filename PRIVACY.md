@@ -8,7 +8,7 @@ In Skydive mode, your paired phone can also request that the Mac open, quit or m
 
 Choosing Test my voice sends about five seconds of phone audio to the paired Mac menu for local playback. The Mac keeps the latest clip in memory only. It clears the clip after five minutes, on disconnect, when you delete it or when you start another test. Test audio bypasses Skydive and the virtual mic. Keep the phone in the foreground for this test.
 
-The phone browser stops capturing when hidden. The iPhone app can keep an already live mic running through a lock or app switch if you enable **Keep speaking in background**. Reconnecting leaves the mic muted. The iPhone and web QR scanners use the camera locally. Video is never uploaded.
+The phone browser stops capturing when hidden. The iPhone app can keep an already live mic running through a lock or app switch if you enable **Keep speaking in background**. Reconnecting leaves the mic muted. The iPhone and web QR scanners process camera frames locally. Live camera sharing is a separate choice.
 
 When sharing is enabled, the laptop sends requested screen images. The Mac host shares the entire primary screen. The desktop browser shares the surface you choose. The iPhone app may show a newly shared screen automatically. To withdraw access, choose **Stop sharing** on the laptop. Zoom and pan stay on the phone. Scubadive does not keep a media archive. A recipient can still record what it receives.
 
@@ -29,3 +29,17 @@ Unused invitations expire after two minutes. Approved pairings have no fixed ina
 | Command-line host, alpha.2 menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
 
 Use **Unpair** to remove a remembered pairing. If the other device is offline, unpair there separately. Clearing site data removes the browser’s local copy. Storage restrictions or private browsing can prevent a pairing from surviving a reload. See [Security](SECURITY.md) for lost devices.
+
+## Scubadive Live in native source builds
+
+Live is separate from the phone-to-laptop feed. The public pairing website does not need your OpenAI API key. [Live setup](docs/live.md) explains the choices and costs.
+
+**Credentials.** On desktops, an unsaved API key is used in memory to authenticate with OpenAI. Saving is optional. Mac uses a non-synchronizing, device-only Keychain item separate from phone trust. Windows uses a local Credential Manager entry for the current user. Linux uses the desktop Secret Service keyring. The Qt clients keep API keys out of application settings. Forgetting a key removes the local entry. It does not revoke the key or remove phone pairings or saved hints.
+
+**Phone authorization.** The iPhone app uses no OpenAI API key. With **Paired Mac**, your Mac receives the WebRTC offer and optional location hint and authenticates a single setup request with OpenAI. Only connection details return to the phone. The optional [hosted invite broker](cloud/README.md) is not deployed. If enabled, its operator would receive the single-use invite, connection metadata and optional hint. A spent invite digest would remain recorded to prevent reuse.
+
+**Live media.** The calling device sends microphone audio directly to OpenAI. Sharing adds primary-screen video and requested screenshots on desktops or rear-camera video on iPhone. OpenAI also receives delegated tool requests and results, including matching hints and any shared reader excerpts. Clients request `store: false`. That setting does not establish zero retention by the service. Scubadive does not keep a transcript or media archive. Muting does not stop video or end the session.
+
+**Local reviews and workspaces.** Approval previews use the captured JPEG in memory. Ending the call clears the active review. Opening your normal browser requires approval and uses its existing profile and settings. The optional Mac reader instead makes separate public HTTPS requests from your Mac. Sites can observe your network address and requested URL. The reader uses ephemeral storage without saved browser cookies, omits forms and page scripts, and closes at call end. Once enabled, it lets Live read page titles and limited text without a prompt for each excerpt. A Mac canvas may remain visible after a call until you clear it.
+
+**Location hints.** Desktop hints require opt-in and confirmation before saving. Up to eight short hints stay in local preferences, outside credential storage. Keyword lookup shares at most two matches per request and four distinct hints per call. Review or forget them in Live setup. On iPhone, the current hint goes to the selected host and OpenAI at call start. Remembering it saves one protected file excluded from backup. **Clear** removes the saved hint. Avoid personal details and secrets.

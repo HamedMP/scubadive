@@ -37,6 +37,7 @@ struct DiveView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var scanning = false
     @State private var manual = false
+    @State private var liveSheet = false
     @State private var entry = ""
     @State private var cameraError = false
     @State private var confirmStop = false
@@ -128,6 +129,7 @@ struct DiveView: View {
         #if DEBUG && targetEnvironment(simulator)
         .task { await simulatorSmoke(session) }
         #endif
+        .sheet(isPresented: $liveSheet) { LiveView(session: session) }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 Scanner(found: { code in
@@ -228,6 +230,13 @@ struct DiveView: View {
                 }
                 Toggle("Keep speaking in background", isOn: $session.backgroundVoice)
                 Divider()
+                Button {
+                    session.hideScreen()
+                    liveSheet = true
+                } label: {
+                    Label(session.canOpenLive ? "Scubadive Live" : "Mute first to use Live", systemImage: "waveform")
+                }
+                .disabled(!session.canOpenLive)
                 Button(role: .destructive) { session.end() } label: {
                     Label("Unpair", systemImage: "xmark.circle")
                 }
@@ -263,6 +272,16 @@ struct DiveView: View {
         .accessibilityHint(disconnect ? "Stay paired without automatically reconnecting." : "")
     }
 
+    private var liveButton: some View {
+        Button { liveSheet = true } label: {
+            Label("Scubadive Live", systemImage: "waveform")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(deep.opacity(0.85), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.35)))
+        }
+    }
+
     private var disconnected: some View {
         VStack(spacing: 16) {
             Image(systemName: "mic.slash.fill").font(.largeTitle).accessibilityHidden(true)
@@ -274,6 +293,7 @@ struct DiveView: View {
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
                     .foregroundStyle(deep).background(mint, in: Capsule())
             }
+            liveButton
         }
     }
 
@@ -303,6 +323,7 @@ struct DiveView: View {
             Button("Enter code instead") { manual = true }
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 44)
+            liveButton
             HStack(spacing: 22) {
                 Link("Privacy", destination: URL(string: "https://scubadive.dev/privacy")!)
                 Link("Help", destination: URL(string: "https://scubadive.dev/support")!)

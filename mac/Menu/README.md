@@ -1,6 +1,12 @@
 # Scubadive menu bar app
 
-Build on macOS 14 or newer with Rust and Xcode command line tools. From the repository root run
+The [public Mac alpha.2 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) supports phone pairing. Current source builds also include [experimental Scubadive Live](../../docs/live.md). Open **Scubadive Live** from the dive mask menu to start a paid OpenAI API call on your Mac or authorize one call on a paired iPhone. The guide also covers Windows and Linux.
+
+Choose **Home** in the dive mask menu for Live, phone controls, Canvas and settings. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on **Canvas** without starting a call.
+
+## Build and test
+
+Use an Apple silicon Mac with macOS 14 or newer, Rust and full Xcode. Select Xcode in **Xcode → Settings → Locations → Command Line Tools**. The first build uses `xcodebuild` to resolve the pinned WebRTC framework from the iPhone project. From the repository root run
 
 ```sh
 ./mac/Menu/build.sh

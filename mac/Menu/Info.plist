@@ -12,6 +12,8 @@
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Speak with the Scubadive Live assistant using your selected input.</string>
   <key>NSLocalNetworkUsageDescription</key>
   <string>Connect Scubadive to the paired phone over the local network.</string>
   <key>NSAppTransportSecurity</key>

@@ -1,6 +1,8 @@
 # iPhone submission checklist
 
-These are drafts for the owner. [English listing](en-US.md) contains the product page fields. [Review notes](review-notes.txt) can be pasted into App Review Information after testing the steps on the release build.
+**These are draft materials for phone pairing only.** The [English listing](en-US.md), [review notes](review-notes.txt) and screenshots do not cover [experimental Scubadive Live](../../docs/live.md). The public Mac alpha.2 download cannot authorize iPhone Live calls.
+
+Before submitting, check the exact release build. If it includes Live, update the listing, screenshots, review instructions and privacy disclosures. Provide a working review path for each enabled feature. The paired Mac flow requires a current Mac source build with full Xcode and a paid OpenAI API project. The hosted invite broker is undeployed. Keep project keys out of review materials.
 
 ## Where to publish
 
@@ -22,7 +24,8 @@ These are drafts for the owner. [English listing](en-US.md) contains the product
 **Privacy.** Check actual production behavior with the operator and SDK providers. Use [Apple’s privacy definitions](https://developer.apple.com/app-store/app-privacy-details/) and the [project data flow](../../PRIVACY.md).
 
 - Do Cloudflare signaling, STUN, rate limiting, support systems or SDKs retain readable IP addresses, room identifiers, diagnostics or other app data beyond servicing a request? Check provider settings and retention, including services outside the Worker. Disabled application logging alone does not settle this.
-- Are voice or screen contents ever accessible to the developer or a partner beyond live delivery? The intended recipients are the paired devices. The app keeps the pairing in device-only Keychain storage and scans QR codes locally.
+- For phone pairing, are voice or screen contents ever accessible to the developer or a partner beyond delivery to the paired devices? The app keeps the pairing in device-only Keychain storage and scans QR codes locally.
+- If Live ships, account for voice and optional camera video sent to OpenAI, the location clue sent through the authorizing host to OpenAI, and any hints saved on the iPhone. Check consent, retention, deletion and who pays for calls. Test that leaving the app ends Live even when background pairing audio is enabled.
 - If any data meets Apple’s collection definition, identify the relevant types, purposes, linkage and tracking for each. Only select **Data Not Collected** after checking all participants. Review advertising and cross-company tracking separately.
 - Check [required-reason APIs](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitype) and [SDK requirements](https://developer.apple.com/support/third-party-SDK-requirements/) in the actual archive, including WebRTC. If the app uses system uptime solely for local elapsed audio timing, review reason `35F9.1` and ensure the manifest reflects actual use.
 

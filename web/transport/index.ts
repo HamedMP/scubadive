@@ -1,5 +1,5 @@
 import { createLink } from "./rtc.ts";
-import { readRequest, readReply, readSession, type RequestMessage, type Command, type Reply } from "./protocol.ts";
+import { readRequest, readReply, readSession, type RequestMessage, type Command, type Reply, type LiveOffer } from "./protocol.ts";
 
 interface Pending {
   path: Command["path"];
@@ -174,7 +174,8 @@ function sendFrame(channel: RTCDataChannel, id: number, image: Uint8Array) {
   }
 }
 
-export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconnect?: () => void, paired = false) {
+export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconnect?: () => void, paired = false,
+  authorizeLive?: (offer: LiveOffer) => Promise<string>) {
   const status = document.getElementById("status")!;
   let current: RTCDataChannel | undefined;
   let ended = false, lastTurn = 0;
@@ -207,7 +208,7 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
       status.textContent = paired ? "Phone connected" : "Enter the six digits on your phone.";
       const busy = new Set<number>();
       channel.onmessage = async ({ data }) => {
-        if (ended || current !== channel || typeof data !== "string" || data.length > 6000) return;
+        if (ended || current !== channel || typeof data !== "string" || data.length > 25600) return;
         const now = performance.now();
         if (now >= reset) { count = 0; reset = now + 1000; }
         if (++count > 40) return;
@@ -224,6 +225,17 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
         if (path === "/start" || path === "/test-start" || path === "/skydive/mute" || path === "/disconnect") lastTurn = Math.max(lastTurn, msg.turn);
         busy.add(id);
         try {
+          if (msg.path === "/live") {
+            // Only the native menu relay can authorize an offer. Never deliver
+            // this command to a browser receiver or an arbitrary local URL.
+            if (!authorizeLive) { send(channel, {id, status: 403}); return; }
+            const sdp = await authorizeLive(msg.live);
+            if (current === channel && !ended && open(channel)) {
+              send(channel, typeof sdp === "string" && sdp.startsWith("v=0") && sdp.length < 24576
+                ? {id, status: 200, live: {sdp}} : {id, status: 403});
+            }
+            return;
+          }
           const result = await deliver(path, options);
           if (current !== channel || ended) return;
           let session;
