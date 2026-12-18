@@ -16,6 +16,14 @@ Open the dive mask icon and select **Start self-test**. The app launches the tes
 
 Quit the test instance before launching normal mode with `open target/release/Scubadive.app`. The app uses local ad hoc signing. Rebuilds can require new permission grants. Nothing is installed at login.
 
+For a read-only check of the installed app’s permissions, launch the app through macOS. Running the helper directly in a shell can report that shell’s permissions instead. With the English launcher visible and muted, run
+
+```sh
+report=$(mktemp)
+open -n -g -W --stdout "$report" "$HOME/Applications/Scubadive.app" --args --check-setup
+cat "$report"
+```
+
 ## Normal sessions
 
 Open the English Skydive launcher, leave it muted and install [Scubadive Mic](../Driver/README.md) or BlackHole 2ch. Leave **Control Skydive’s microphone** enabled and click **Show pairing QR** to check Accessibility and the virtual microphone. The launcher check runs when you unmute. Select **Share primary screen** after pairing, or enable **Share entire primary screen** before connecting. Grant Screen Recording access if prompted. **Stop sharing** revokes the screen grant and leaves voice paired. The toggle resets at the end of each session. Apps using the system microphone may receive phone audio while it is active.

@@ -56,6 +56,17 @@ private enum DiveMask {
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Launch with open -n -W --args --check-setup so permissions are
+        // evaluated under the app identity, independently of a terminal.
+        if CommandLine.arguments.contains("--check-setup") {
+            guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else { exit(1) }
+            let check = Process()
+            check.executableURL = directory.appendingPathComponent("ScubadiveBridge")
+            check.arguments = ["--check"]
+            do { try check.run() } catch { exit(1) }
+            check.waitUntilExit()
+            exit(check.terminationStatus)
+        }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
             center.addObserver(self, selector: #selector(suspendDesktop), name: name, object: nil)
@@ -126,6 +137,12 @@ struct MenuApp: App {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !session.dryRun && (session.phase == .paired || session.phase == .idle) {
+                if session.accessNeeded {
+                    Text(ControlPermission.guidance).font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Privacy Settings…") { session.openControlSettings() }
+                        .buttonStyle(.borderedProminent)
+                }
                 InputMenu(session: session)
                 HStack(spacing: 10) {
                     Button(session.paused && session.phase == .paired ? "Resume phone audio" : "Restore Mac audio") {
@@ -301,6 +318,7 @@ struct MenuApp: App {
         .task(id: session.changingAudio) {
             // Refresh only while the menu is visible, including changes in Sound settings.
             repeat {
+                session.checkControlAccess()
                 choices = AudioDevices.inputs
                 current = AudioDevices.currentInput
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }

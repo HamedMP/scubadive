@@ -1,6 +1,16 @@
 import CoreAudio
 import Foundation
 
+// The AX API is unchanged, but the settings pane was renamed on Golden Gate.
+enum ControlPermission {
+    static func pane(_ version: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> String {
+        version.majorVersion == 27 && version.minorVersion < 3
+            ? "Device Control and Data Access" : "Accessibility"
+    }
+
+    static var guidance: String { "Enable Scubadive in Privacy & Security → " + pane() + "." }
+}
+
 /// Device IDs are process-local and can be reused after a disconnect. Only
 /// pass stable UIDs between the menu, host and bridge.
 enum AudioDevices {
@@ -192,7 +202,10 @@ enum AudioDevices {
         let driver = Device(id: 3, uid: scubadive, transport: kAudioDeviceTransportTypeVirtual)
         let legacy = Device(id: 4, uid: blackHole, transport: kAudioDeviceTransportTypeVirtual)
         let all = [legacy, builtIn, driver, headset]
-        return preferred(in: all) == scubadive
+        return ControlPermission.pane(.init(majorVersion: 27, minorVersion: 2, patchVersion: 1)) == "Device Control and Data Access"
+            && ControlPermission.pane(.init(majorVersion: 27, minorVersion: 3, patchVersion: 0)) == "Accessibility"
+            && ControlPermission.pane(.init(majorVersion: 26, minorVersion: 2, patchVersion: 0)) == "Accessibility"
+            && preferred(in: all) == scubadive
             && preferred(in: [builtIn, legacy]) == blackHole
             && preferred(in: [headset]) == nil
             && destination(headset.uid, among: all)?.uid == headset.uid

@@ -230,7 +230,7 @@ import UIKit
                     switch status {
                     case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
                     case 423: mute("Resume audio in the Mac menu or laptop browser, then tap the mic again.")
-                    case 403: mute("Allow Scubadive in Mac Privacy & Security → Accessibility.")
+                    case 403: mute("On your Mac, open the dive mask menu → Open Privacy Settings. Enable Scubadive under Device Control and Data Access or Accessibility.")
                     case 422: mute("Couldn’t switch to the virtual mic. Check the Mac input in Scubadive.")
                     case 424: mute("Can’t find the mic button. Open Skydive from this phone and try again.")
                     case 502: mute("Skydive didn’t start listening. Check its connection and account access.")

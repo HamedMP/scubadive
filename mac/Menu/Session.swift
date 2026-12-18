@@ -266,10 +266,23 @@ import CoreImage.CIFilterBuiltins
         catch { inputChanged(false) }
     }
 
+    @Published private(set) var accessNeeded = false
+
+    func checkControlAccess() {
+        let missing = !AXIsProcessTrusted()
+        if accessNeeded != missing { accessNeeded = missing }
+    }
+
+    func openControlSettings() {
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
     private func inputChanged(_ ok: Bool) {
         changingAudio = false
+        checkControlAccess()
         audioNotice = ok ? "Mac input changed. Your phone mic is off." :
-            "Couldn’t switch inputs. Check that the device is connected and Skydive is muted."
+            accessNeeded ? "" : "Couldn’t switch inputs. Check the device and make sure Skydive is muted."
         if ok { message = "" }
     }
 
@@ -296,7 +309,8 @@ import CoreImage.CIFilterBuiltins
             }.value
             if inputUID != nil { inputChanged(ok); return }
             changingAudio = false
-            audioNotice = ok ? "Normal Mac audio is ready." : "Check Skydive is muted, then restore audio in Sound settings."
+            checkControlAccess()
+            audioNotice = ok ? "Normal Mac audio is ready." : accessNeeded ? "" : "Check Skydive is muted, then restore audio in Sound settings."
         }
     }
 
@@ -333,7 +347,8 @@ import CoreImage.CIFilterBuiltins
                         let bridge = try await run("ScubadiveBridge", ["--pairing-access"])
                         guard phase == .checking else { return }
                         guard bridge.success else {
-                            message = bridge.report.isEmpty ? "Couldn’t check your Skydive setup." : bridge.report
+                            checkControlAccess()
+                            message = accessNeeded ? "" : bridge.report.isEmpty ? "Couldn’t check your Skydive setup." : bridge.report
                             return
                         }
                     }
@@ -501,7 +516,8 @@ import CoreImage.CIFilterBuiltins
         } else if line == "SCUBA input-changed" || line == "SCUBA input-denied" {
             inputChanged(line == "SCUBA input-changed")
         } else if line == "SCUBA access-denied" {
-            message = "Allow Scubadive in Privacy & Security → Accessibility."
+            accessNeeded = true
+            message = ""
         } else if line == "SCUBA input-unavailable" {
             message = "Couldn’t select " + microphone + ". Check the driver and reconnect."
         } else if line == "SCUBA connection-failed" {

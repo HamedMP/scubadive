@@ -74,9 +74,34 @@ private func microphoneIsSafe(expected: NSRunningApplication? = nil) -> Bool {
     return control(app)?.0 == .idle
 }
 
-private func stableMute() -> Bool {
+private func showLauncher() -> Bool {
+    let launch = Process()
+    launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    launch.arguments = ["-b", skydiveID]
+    launch.standardInput = FileHandle.nullDevice
+    launch.standardOutput = FileHandle.nullDevice
+    do { try launch.run() } catch { return false }
+    launch.waitUntilExit()
+    return launch.terminationStatus == 0
+}
+
+// Only an explicit switch or reset may bring an existing launcher forward.
+// A hidden launcher never counts as proof that the microphone is muted.
+private func safeForInputSwitch() -> Bool {
+    let apps = NSRunningApplication.runningApplications(withBundleIdentifier: skydiveID)
+    if apps.count == 1, let app = apps.first {
+        guard AXIsProcessTrusted() else { return false }
+        if control(app) == nil && !app.isTerminated {
+            guard showLauncher() else { return false }
+            return stableMute(attempts: 23)
+        }
+    }
+    return stableMute()
+}
+
+private func stableMute(attempts: Int = 10) -> Bool {
     var count = 0
-    for _ in 0..<10 {
+    for _ in 0..<attempts {
         count = microphoneIsSafe() ? count + 1 : 0
         if count == 4 { return true }
         Thread.sleep(forTimeInterval: 0.1)
@@ -86,7 +111,7 @@ private func stableMute() -> Bool {
 
 private func resetAudio() -> Bool {
     AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
-    return AudioDevices.restore(AudioDevices.snapshot(), canExposeMicrophone: stableMute)
+    return AudioDevices.restore(AudioDevices.snapshot(), canExposeMicrophone: safeForInputSwitch)
 }
 
 // Device and AX work is serialized. The main run loop can still notify the
@@ -204,14 +229,7 @@ private final class Bridge: @unchecked Sendable {
         guard active, !guardOnly, route == nil else { return false }
         let identifier = skydiveID
         if open {
-            let launch = Process()
-            launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            launch.arguments = ["-b", identifier]
-            launch.standardInput = FileHandle.nullDevice
-            launch.standardOutput = FileHandle.nullDevice
-            do { try launch.run() } catch { return false }
-            launch.waitUntilExit()
-            return launch.terminationStatus == 0
+            return showLauncher()
         }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: identifier)
         if apps.isEmpty { return true }
@@ -242,13 +260,13 @@ private final class Bridge: @unchecked Sendable {
             case let local where local.hasPrefix("local-input "):
                 let data = Data(base64Encoded: String(local.dropFirst("local-input ".count)))
                 if route == nil, let data, let uid = String(data: data, encoding: .utf8),
-                   AudioDevices.changeInput(to: uid, ifSafe: { stableMute() && active }) {
+                   AudioDevices.changeInput(to: uid, ifSafe: { active && safeForInputSwitch() && active }) {
                     response = "requested"
                 } else { response = "declined" }
             case "input-mac", "input-phone":
                 let uid = command == "input-mac" ? AudioDevices.builtInUID : AudioDevices.configuredUID
                 if !guardOnly, route == nil, let uid,
-                   AudioDevices.changeInput(to: uid, ifSafe: { stableMute() && active }) {
+                   AudioDevices.changeInput(to: uid, ifSafe: { active && safeForInputSwitch() && active }) {
                     response = "requested"
                 } else { response = "declined" }
             case "open-skydive", "quit-skydive":
@@ -279,7 +297,7 @@ private func checkSetup(requireLauncher: Bool = true) -> Bool {
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").first
     let idle = accessible && app != nil && stableMute()
     print("Virtual mic    \(driver ? "ready" : "missing")")
-    print("Accessibility  \(accessible ? "ready" : "allow access in System Settings > Privacy & Security > Accessibility")")
+    print("App control    \(accessible ? "ready" : ControlPermission.guidance)")
     print("Skydive        \(app == nil ? "open Skydive" : idle ? "ready" : "open the English launcher and leave it muted")")
     print("Screen view    \(CGPreflightScreenCaptureAccess() ? "available" : "requires Screen Recording permission (optional)")")
     return driver && accessible && (!requireLauncher || idle)
@@ -301,7 +319,7 @@ private enum Main {
         }
         if arguments.count == 2, arguments[0] == "--set-input" {
             AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
-            exit(AudioDevices.changeInput(to: arguments[1], ifSafe: stableMute) ? 0 : 1)
+            exit(AudioDevices.changeInput(to: arguments[1], ifSafe: safeForInputSwitch) ? 0 : 1)
         }
         if arguments == ["--restore-audio"] {
             guard resetAudio() else {
