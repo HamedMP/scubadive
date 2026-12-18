@@ -34,7 +34,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libportaudio2 libegl1 libgl1 \
             libx11-xcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
-            libxcb-render-util0 libxcb-xinerama0 libxkbcommon-x11-0
+            libxcb-render-util0 libxcb-xinerama0 libxkbcommon-x11-0 \
+            libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxcb-shape0 libxcb-xkb1 libfontconfig1
       - name: Install uv in an isolated environment
         shell: bash
         run: |
@@ -52,7 +53,9 @@ jobs:
         run: uv run --frozen python -m pytest -q
       - name: Verify native desktop actions in a private X server
         if: runner.os == 'Linux'
-        run: uv run --frozen python x11_smoke.py
+        run: |
+          ldd .venv/lib/python*/site-packages/PySide6/Qt/plugins/platforms/libqxcb.so
+          uv run --frozen python x11_smoke.py
       - name: Build native bundle
         run: uv run --frozen python build.py
       - name: Smoke test packaged app without devices or network
