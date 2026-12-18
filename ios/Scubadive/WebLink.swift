@@ -34,6 +34,7 @@ final class WebLink: NSObject, Transport {
         let screen: Bool?
         let skydive: Bool?
         let input: Bool?
+        let voiceTools: Bool?
         let unpaired: Bool?
     }
 
@@ -41,6 +42,7 @@ final class WebLink: NSObject, Transport {
     var onScreen: ((Bool) -> Void)?
     private(set) var skydiveAvailable = false
     private(set) var inputAvailable = false
+    private(set) var voiceTools = false
     private let onLost: () -> Void
     private var secret: String
     private var paired = false
@@ -71,6 +73,7 @@ final class WebLink: NSObject, Transport {
         live = false
         skydiveAvailable = false
         inputAvailable = false
+        voiceTools = false
         signal?.close()
         signal = nil
         let previous = peer
@@ -126,7 +129,7 @@ final class WebLink: NSObject, Transport {
 
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
-        guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end", "/disconnect",
+        guard !closed, ["/pair", "/ping", "/start", "/test-start", "/skydive/mute", "/mute", "/audio", "/frame", "/end", "/disconnect",
                         "/skydive/open", "/skydive/stop", "/skydive/input-mac", "/skydive/input-phone"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
@@ -200,6 +203,7 @@ final class WebLink: NSObject, Transport {
             if job.path == "/ping", status == 204 {
                 skydiveAvailable = reply.skydive == true
                 inputAvailable = reply.input == true
+                voiceTools = reply.voiceTools == true
             }
             finish(id, .success((status, Data())))
         }

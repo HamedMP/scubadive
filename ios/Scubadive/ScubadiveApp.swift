@@ -195,7 +195,23 @@ struct DiveView: View {
     @ViewBuilder private var sessionActions: some View {
         if session.connected {
             Menu {
+                if session.voiceTools && session.phase == .muted {
+                    Button { session.toggle(test: true) } label: {
+                        Label("Test my voice · 5s", systemImage: "waveform")
+                    }
+                    Divider()
+                }
                 if session.skydiveAvailable {
+                    if session.voiceTools {
+                        Button { session.runSkydive(.muteSkydive) } label: {
+                            Label("Mute Skydive", systemImage: "mic.slash")
+                        }
+                        if session.phase == .muted {
+                            Button { session.toggle() } label: {
+                                Label("Unmute Skydive", systemImage: "mic")
+                            }
+                        }
+                    }
                     Button { session.runSkydive(.open) } label: {
                         Label("Open Skydive", systemImage: "arrow.up.forward.app")
                     }
@@ -418,18 +434,18 @@ struct DiveView: View {
             if session.viewing {
                 VStack(spacing: 4) {
                     meter.frame(maxWidth: 165)
-                    Text(live ? "Mic is live" : pending ? "Starting mic…" : "Mic muted")
+                    Text(live ? (session.testing ? "Recording test" : "Mic is live") : pending ? "Starting mic…" : "Mic muted")
                         .font(.headline)
                 }
             }
         }
         if !session.viewing {
             meter
-            Text(live ? "Mic is live" : pending ? "Starting mic…" : session.connected ? "Mic muted" : "Reconnecting…")
+            Text(live ? (session.testing ? "Recording test" : "Mic is live") : pending ? "Starting mic…" : session.connected ? "Mic muted" : "Reconnecting…")
                 .font(.title.bold())
             if session.screenAvailable { screenButtons }
         }
-        if session.connected && session.backgroundVoice {
+        if session.connected && session.backgroundVoice && !session.testing {
             Text("While live, your mic stays on when you lock your iPhone or switch apps.")
                 .font(.footnote)
         }

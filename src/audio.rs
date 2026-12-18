@@ -19,6 +19,7 @@ pub enum AppAction {
     Quit,
     BuiltInInput,
     PhoneInput,
+    MuteSkydive,
 }
 
 pub trait Sink: Send {

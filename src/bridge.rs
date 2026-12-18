@@ -13,7 +13,7 @@ struct Bridge {
     device: Box<dyn Sink>,
 }
 
-pub fn open(target: &str) -> Result<Box<dyn Sink>> {
+pub fn open(target: &str, menu: bool) -> Result<Box<dyn Sink>> {
     if !matches!(target, "mac" | "skydive") {
         return audio::open(target);
     }
@@ -35,6 +35,8 @@ pub fn open(target: &str) -> Result<Box<dyn Sink>> {
     let device = audio::open("mac")?;
     if target == "mac" {
         cmd.arg("--guard-only");
+    } else if menu {
+        cmd.arg("--phone-control");
     }
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -72,6 +74,7 @@ impl Sink for Bridge {
     fn control(&mut self, action: audio::AppAction) -> Result<bool> {
         let command = match action {
             audio::AppAction::Open => "open-skydive",
+            audio::AppAction::MuteSkydive => "mute-skydive",
             audio::AppAction::Quit => "quit-skydive",
             audio::AppAction::BuiltInInput => "input-mac",
             audio::AppAction::PhoneInput => "input-phone",

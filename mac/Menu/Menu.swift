@@ -199,7 +199,7 @@ struct MenuApp: App {
                 } else {
                     Toggle("Control Skydive’s microphone", isOn: $session.skydive)
                     if session.skydive {
-                        Text("Your phone can open and quit Skydive and switch the Mac input. Start with Skydive muted.")
+                        Text("Your phone can open and quit Skydive and switch the Mac input. Turning on the phone mic can take over an active voice session.")
                     } else {
                         Text("Select Scubadive Mic (or BlackHole 2ch) in the app where you want to hear your phone. The Mac’s default input stays unchanged.")
                     }
@@ -266,6 +266,19 @@ struct MenuApp: App {
             if !session.dryRun {
                 Text(session.paused ? "Phone audio paused" : session.skydive ? "Skydive via " + session.microphone : "Voice to " + session.microphone)
                 Divider()
+                if session.recordingDuration > 0 {
+                    HStack {
+                        Button { session.playRecording() } label: {
+                            Label("Play recording", systemImage: "play.fill")
+                        }
+                        Text(String(format: "%.1f s", session.recordingDuration)).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Delete") { session.deleteRecording() }
+                    }
+                    Text("Voice test · Deleted after 5 minutes or on disconnect.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                }
                 Label(session.screen ? "Sharing the entire primary screen" : "Screen sharing is off",
                       systemImage: "display")
                     .foregroundStyle(session.screen ? Color.orange : Color.secondary)

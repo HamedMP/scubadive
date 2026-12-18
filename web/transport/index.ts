@@ -37,7 +37,7 @@ function response(data: unknown) {
     window.dispatchEvent(new CustomEvent("scubadive-screen", { detail: reply.screen }));
     return;
   }
-  const { id, status, session, skydive, input } = reply;
+  const { id, status, session, skydive, input, voiceTools } = reply;
   const job = pending.get(id);
   if (!job) return;
   if (job.path === "/pair" && status === 200) {
@@ -47,6 +47,7 @@ function response(data: unknown) {
   } else {
     const headers: Record<string, string> = job.path === "/ping" && status === 204 && skydive === true
       ? { "x-scubadive-skydive": "on" } : {};
+    if (job.path === "/ping" && status === 204 && voiceTools) headers["x-scubadive-voice-tools"] = "on";
     if (job.path === "/ping" && status === 204 && input) headers["x-scubadive-input"] = "on";
     job.finish(new Response(null, { status, headers }));
   }
@@ -220,7 +221,7 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
         if (path === "/pair" ? paired : !paired) return;
         if (busy.has(id) || (busy.size >= 8 && path !== "/mute" && path !== "/disconnect" && path !== "/end")) return;
         if (paired) watch();
-        if (path === "/start" || path === "/disconnect") lastTurn = Math.max(lastTurn, msg.turn);
+        if (path === "/start" || path === "/test-start" || path === "/skydive/mute" || path === "/disconnect") lastTurn = Math.max(lastTurn, msg.turn);
         busy.add(id);
         try {
           const result = await deliver(path, options);
@@ -245,7 +246,9 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
             const skydive = path === "/ping" && result.status === 204
               ? result.headers.get("x-scubadive-skydive") === "on" : undefined;
             const input = skydive && result.headers.get("x-scubadive-input") === "on";
-            send(channel, { id, status: result.status, session, skydive, input });
+            const voiceTools = path === "/ping" && result.status === 204
+              && result.headers.get("x-scubadive-voice-tools") === "on";
+            send(channel, { id, status: result.status, session, skydive, input, voiceTools });
           }
           if (path === "/end" && result.ok) {
             ended = true;

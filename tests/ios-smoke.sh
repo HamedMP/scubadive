@@ -10,7 +10,7 @@ swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0"
 xcrun simctl install "$device" target/DerivedData/Build/Products/Debug-iphonesimulator/Scubadive.app
 dir="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$dir"
-for item in answer invite result restart restored; do
+for item in answer invite result restart restored clip; do
     if [[ -f "$dir/scuba-test-$item" ]]; then mv "$dir/scuba-test-$item" "$dir/scuba-test-$item.prev"; fi
 done
 target/release/MenuSmoke --self-test "$dir" &

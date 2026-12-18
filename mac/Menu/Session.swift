@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreImage.CIFilterBuiltins
 
 @MainActor final class Session: ObservableObject {
@@ -10,6 +11,76 @@ import CoreImage.CIFilterBuiltins
     @Published var code = ""
     @Published private(set) var invitation = ""
     @Published private(set) var copied = false
+    @Published private(set) var recordingDuration: TimeInterval = 0
+    private var recording: AVAudioPlayer?
+    private var expiry: Task<Void, Never>?
+
+    func deleteRecording() {
+        expiry?.cancel()
+        recording?.stop()
+        recording = nil
+        recordingDuration = 0
+    }
+
+    func playRecording() {
+        guard let recording else { return }
+        guard AudioDevices.canPlayRecording else {
+            audioNotice = "Select speakers or headphones as your Mac output to hear the recording."
+            return
+        }
+        recording.currentTime = 0
+        audioNotice = recording.play() ? "" : "Couldn’t play the recording. Check your Mac output."
+    }
+
+    // Only the helper's private stdout carries clips. Never write a recording to disk.
+    private nonisolated static func readClip(_ handle: FileHandle) throws -> Data? {
+        func read(_ count: Int) throws -> Data? {
+            var data = Data()
+            while data.count < count {
+                guard let part = try handle.read(upToCount: count - data.count), !part.isEmpty else { return nil }
+                data.append(part)
+            }
+            return data
+        }
+        guard let header = try read(4) else { return nil }
+        let size = header.reduce(0) { ($0 << 8) | Int($1) }
+        guard (3840...63*3840).contains(size), size % 3840 == 0 else { return nil }
+        return try read(size)
+    }
+
+    private func receiveClip(_ pcm: Data, from child: Process) {
+        guard process === child, phase == .paired else { return }
+        deleteRecording()
+        // Mono 24 kHz signed 16-bit little-endian PCM, exactly as received.
+        var wav = Data("RIFF".utf8)
+        func append<T: FixedWidthInteger>(_ x: T) {
+            var value = x.littleEndian
+            withUnsafeBytes(of: &value) { wav.append(contentsOf: $0) }
+        }
+        append(UInt32(36 + pcm.count))
+        wav.append(contentsOf: "WAVEfmt ".utf8)
+        append(UInt32(16))
+        append(UInt16(1))
+        append(UInt16(1))
+        append(UInt32(24000))
+        append(UInt32(48000))
+        append(UInt16(2))
+        append(UInt16(16))
+        wav.append(contentsOf: "data".utf8)
+        append(UInt32(pcm.count))
+        wav.append(pcm)
+        guard let player = try? AVAudioPlayer(data: wav) else {
+            audioNotice = "Couldn’t read this recording. Try another voice test."
+            return
+        }
+        recording = player
+        recordingDuration = player.duration
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+            self?.deleteRecording()
+        }
+    }
+
     private var clipboardChange: Int?
 
     var manualCode: String {
@@ -186,6 +257,7 @@ import CoreImage.CIFilterBuiltins
     }
 
     private func markOffline() {
+        deleteRecording()
         offlineTimer?.cancel()
         offlineTimer = nil
         online = false
@@ -402,13 +474,15 @@ import CoreImage.CIFilterBuiltins
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
         env["SCUBADIVE_AUDIO_UID"] = virtualUID
         snapshot.apply(to: &env)
+        let clips = Pipe()
+        if host { env["SCUBADIVE_TEST_PIPE"] = "1" }
         child.environment = env
         let output = Pipe()
         if host {
             let pipe = Pipe()
             input = pipe.fileHandleForWriting
             child.standardInput = pipe
-            child.standardOutput = FileHandle.nullDevice
+            child.standardOutput = clips
             child.standardError = output
         } else {
             child.standardInput = FileHandle.nullDevice
@@ -417,6 +491,14 @@ import CoreImage.CIFilterBuiltins
         }
         try child.run()
         process = child
+        if host {
+            let handle = clips.fileHandleForReading
+            Task.detached { [weak self] in
+                while let pcm = try? Self.readClip(handle) {
+                    await self?.receiveClip(pcm, from: child)
+                }
+            }
+        }
         if host, let phone {
             do { try input?.write(contentsOf: Data((phone.key + "\n").utf8)) }
             catch { stop() }
@@ -512,7 +594,7 @@ import CoreImage.CIFilterBuiltins
             changingScreen = false
             screenError = "Couldn’t start sharing. Check Screen Recording in System Settings, then try again."
         } else if line == "SCUBA launcher-busy" && phase == .paired {
-            message = "Skydive is already listening or connecting. Mute it here on your Mac, then tap the phone mic again."
+            message = "Skydive is already listening or connecting. Choose Mute Skydive on your phone, then tap the mic again."
         } else if line == "SCUBA input-changed" || line == "SCUBA input-denied" {
             inputChanged(line == "SCUBA input-changed")
         } else if line == "SCUBA access-denied" {
@@ -524,7 +606,10 @@ import CoreImage.CIFilterBuiltins
             message = "Skydive didn’t start listening. Check its connection and account access, then try again."
         } else if line == "SCUBA launcher-unavailable" && phase == .paired {
             message = "Couldn’t find Skydive’s mic button. Show the English launcher and try again."
+        } else if line == "SCUBA voice-test" && phase == .paired {
+            deleteRecording()
         } else if line == "SCUBA voice-ready" && phase == .paired {
+            recording?.stop()
             message = ""
             audioNotice = ""
         } else if line == "SCUBA ended" {
@@ -571,6 +656,7 @@ import CoreImage.CIFilterBuiltins
 
     func stop(unpair: Bool = false) {
         guard busy && phase != .stopping else { return }
+        deleteRecording()
         phase = .stopping
         clearInvitation()
         qr = nil

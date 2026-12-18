@@ -157,6 +157,9 @@
     <dialog id="skydiveDialog" aria-labelledby="skydiveTitle" aria-describedby="skydiveMessage">
       <h2 id="skydiveTitle">Skydive</h2>
       <p id="skydiveMessage" role="status" aria-live="polite"></p>
+      <button id="testVoice" hidden>Test my voice · 5s</button>
+      <button id="muteSkydive" hidden>Mute Skydive</button>
+      <button id="unmuteSkydive" hidden>Unmute Skydive</button>
       <button id="openSkydive">Open Skydive</button>
       <div id="inputChoices" hidden>
         <h3>Mac input</h3>
@@ -171,7 +174,7 @@
   </main>
   <footer>
     <button id="skydive" aria-haspopup="dialog" aria-controls="skydiveDialog" hidden>
-      Skydive
+      <span id="actionLabel">Skydive</span>
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/>
       </svg>

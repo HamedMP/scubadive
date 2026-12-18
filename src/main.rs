@@ -165,6 +165,14 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
                     ("x-scubadive-screen", state),
                     ("x-scubadive-skydive", control),
                     ("x-scubadive-input", control),
+                    (
+                        "x-scubadive-voice-tools",
+                        if session.supports_tests() {
+                            "on"
+                        } else {
+                            "off"
+                        },
+                    ),
                 ],
             )
                 .into_response();
@@ -180,6 +188,9 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
                 "/skydive/input-phone" => audio::AppAction::PhoneInput,
                 _ => unreachable!(),
             })
+        }
+        "/skydive/mute" if turn > 0 && data.is_empty() && host.app_control => {
+            session.mute_skydive(turn)
         }
         "/disconnect" if turn > 0 && data.is_empty() => {
             if !session.disconnect(turn) {
@@ -201,6 +212,13 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
             }
             session.revoke();
             Code::NO_CONTENT
+        }
+        "/test-start" if turn > 0 && data.is_empty() && host.menu => {
+            let status = session.start_test(turn);
+            if status == Code::NO_CONTENT {
+                eprintln!("SCUBA voice-test");
+            }
+            status
         }
         "/start" if turn > 0 => {
             let status = session.start(turn);
@@ -335,6 +353,7 @@ fn routes(state: Host) -> Router {
         );
     }
     app.route("/health",get(||async{Code::NO_CONTENT}))
+    .route("/skydive/mute",post(api))
     .route("/skydive/open",post(api))
     .route("/skydive/stop",post(api))
     .route("/skydive/input-mac",post(api))
@@ -458,7 +477,31 @@ async fn main() -> Result<()> {
     } else {
         format!("http://{}", listener.local_addr()?)
     };
-    let mut session = Session::new(bridge::open(target)?);
+    let mut session = Session::new(bridge::open(target, menu)?);
+    if menu
+        && matches!(target, "skydive" | "mac" | "test")
+        && std::env::var("SCUBADIVE_TEST_PIPE").as_deref() == Ok("1")
+        && !std::io::stdout().is_terminal()
+    {
+        // Only the local menu receives test clips. Never put PCM on the
+        // diagnostics stream or let a slow reader stall voice or revocation.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut out = std::io::stdout().lock();
+            for clip in rx {
+                if out
+                    .write_all(&(clip.len() as u32).to_be_bytes())
+                    .and_then(|_| out.write_all(&clip))
+                    .and_then(|_| out.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        session.enable_tests(tx);
+    }
     if restore {
         let mut saved = String::new();
         std::io::stdin().read_line(&mut saved)?;

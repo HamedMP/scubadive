@@ -122,7 +122,22 @@ import Foundation
                 guard late == 409 else { throw URLError(.badServerResponse) }
             }
         }
-        try await check("/end", turn: 2)
+        if !browserAudio {
+            guard link.voiceTools else { throw URLError(.unsupportedURL) }
+            try await check("/test-start", turn: 3)
+            for seq in 1...5 {
+                try await check("/audio", turn: 3, seq: seq, pcm: Data(repeating: 0xff, count: 3840))
+            }
+            try await check("/mute", turn: 3)
+            stage = "voice test playback data"
+            let clip = dir.appendingPathComponent("scuba-test-clip")
+            for _ in 0..<50 {
+                if FileManager.default.fileExists(atPath: clip.path) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard FileManager.default.fileExists(atPath: clip.path) else { throw URLError(.timedOut) }
+        }
+        try await check("/end", turn: 3)
         try "PASS".write(to:result,atomically:true,encoding:.utf8)
     } catch {
         let failure = "FAIL \(stage) \((error as NSError).domain) \((error as NSError).code)"

@@ -5,6 +5,7 @@ import UIKit
 @MainActor final class Session: ObservableObject {
     enum Phase { case idle, pairing, muted, starting, live, reconnecting, disconnected }
     enum SkydiveAction: String {
+        case muteSkydive = "/skydive/mute"
         case open = "/skydive/open"
         case stop = "/skydive/stop"
         case macInput = "/skydive/input-mac"
@@ -23,6 +24,7 @@ import UIKit
     @Published var backgroundVoice = false
     @Published private(set) var skydiveAvailable = false
     @Published private(set) var inputAvailable = false
+    @Published private(set) var voiceTools = false
     @Published private(set) var skydiveAction: SkydiveAction?
 
     private struct Reply: Decodable { let key: String; let screen: Bool?; let skydive: Bool? }
@@ -37,6 +39,8 @@ import UIKit
     private var seq = 0
     private var inFlight = 0
     private var lastPacket = Date()
+    @Published private(set) var testing = false
+    private var testTimer: Task<Void, Never>?
     private var watchdog: Task<Void, Never>?
     private var heartbeat: Task<Void, Never>?
     private var viewer: Task<Void, Never>?
@@ -138,6 +142,7 @@ import UIKit
                 skydiveAvailable = reply.skydive == true
                 updateScreen(reply.screen == true)
                 checkConnection()
+                await ping()
             } catch {
                 if generation == id { forget("Couldn’t pair. Check the connection and scan a fresh code.") }
             }
@@ -164,6 +169,7 @@ import UIKit
         if response?.0 == 204 {
             skydiveAvailable = link.skydiveAvailable
             inputAvailable = link.inputAvailable
+            voiceTools = link.voiceTools
             if !skydiveAvailable { cancelCommand() }
             if phase == .reconnecting {
                 phase = .muted
@@ -180,6 +186,7 @@ import UIKit
         cancelCommand()
         skydiveAvailable = false
         inputAvailable = false
+        voiceTools = false
         hideScreen()
         mute()
         phase = .reconnecting
@@ -191,18 +198,20 @@ import UIKit
         if !active {
             cancelCommand()
             hideScreen()
-            if phase == .starting || !backgroundVoice { mute() }
+            if testing || phase == .starting || !backgroundVoice { mute() }
             return
         }
         if phase == .muted, skydiveAction == nil { phase = .reconnecting }
         Task { await ping() }
     }
 
-    func toggle() {
+    func toggle(test: Bool = false) {
+        guard !test || (voiceTools && phase == .muted) else { return }
         if phase == .live || phase == .starting { mute(); return }
         guard foreground, phase == .muted, skydiveAction == nil, let link else { return }
         turn += 1
         let current = turn
+        testing = test
         phase = .starting
         message = ""
         Task { [self] in
@@ -224,11 +233,11 @@ import UIKit
             }
             guard current == turn, phase == .starting, foreground else { return }
             do {
-                let (status, _) = try await link.request("/start", headers: headers(current), body: nil)
+                let (status, _) = try await link.request(test ? "/test-start" : "/start", headers: headers(current), body: nil)
                 guard current == turn, phase == .starting else { return }
                 guard status == 204 else {
                     switch status {
-                    case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
+                    case 412: mute("Skydive is already listening or connecting. Choose Mute Skydive, then tap the mic again.")
                     case 423: mute("Resume audio in the Mac menu or laptop browser, then tap the mic again.")
                     case 403: mute("On your Mac, open the dive mask menu → Open Privacy Settings. Enable Scubadive under Device Control and Data Access or Accessibility.")
                     case 422: mute("Couldn’t switch to the virtual mic. Check the Mac input in Scubadive.")
@@ -243,6 +252,14 @@ import UIKit
                 seq = 0
                 inFlight = 0
                 phase = .live
+                if test {
+                    message = "Speak for 5 seconds. Play the recording on your Mac."
+                    testTimer = Task { [weak self] in
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        guard let self, self.turn == current, self.testing else { return }
+                        self.mute("Choose Play recording in the Mac menu.")
+                    }
+                }
                 lastPacket = Date()
                 watchdog = Task { [weak self] in
                     while !Task.isCancelled {
@@ -285,6 +302,8 @@ import UIKit
     func mute(_ notice: String = "") {
         guard phase == .starting || phase == .live, let link else { return }
         phase = .muted
+        testTimer?.cancel()
+        testing = false
         watchdog?.cancel()
         mic.stop()
         levels = Array(repeating: 0, count: levels.count)
@@ -315,13 +334,18 @@ import UIKit
     func runSkydive(_ action: SkydiveAction) {
         guard foreground, connected, skydiveAvailable, skydiveAction == nil, let link else { return }
         guard !action.selectsInput || inputAvailable else { return }
+        guard action != .muteSkydive || voiceTools else { return }
         skydiveAction = action
         mute()
-        message = action.selectsInput ? "Switching Mac input…" : action == .open ? "Opening Skydive…" : "Stopping Skydive…"
+        message = action == .muteSkydive ? "Muting Skydive…" : action.selectsInput ? "Switching Mac input…" : action == .open ? "Opening Skydive…" : "Stopping Skydive…"
         // Fence the active turn before operating the app. Never retry a
         // command after transport loss or restore the microphone automatically.
         let pendingMute = muteRequest
-        let auth = headers()
+        if action == .muteSkydive {
+            turn += 1
+            muteRequest = nil
+        }
+        let auth = headers(action == .muteSkydive ? turn : nil)
         command = Task {
             defer {
                 if !Task.isCancelled {
@@ -331,7 +355,7 @@ import UIKit
             }
             let muted = await pendingMute?.value
             guard !Task.isCancelled, foreground, phase == .muted, skydiveAvailable else { return }
-            guard muted != false else {
+            guard action == .muteSkydive || muted != false else {
                 message = "Phone muted. Check your Mac before trying again."
                 return
             }
@@ -339,6 +363,7 @@ import UIKit
             guard !Task.isCancelled else { return }
             if response?.0 == 204 {
                 switch action {
+                case .muteSkydive: message = "Skydive muted."
                 case .open: message = "Open requested. Tap to unmute."
                 case .stop: message = "Skydive quit requested. Your mic is off."
                 case .macInput: message = "Built-in microphone selected. Your phone mic is off."
@@ -433,6 +458,7 @@ import UIKit
         cancelCommand()
         skydiveAvailable = false
         inputAvailable = false
+        voiceTools = false
         generation = UUID()
         pingID = nil
         heartbeat?.cancel()
@@ -440,6 +466,8 @@ import UIKit
         hideScreen()
         // Stop capture synchronously even in background voice mode. The
         // authenticated disconnect itself fences the last turn at the host.
+        testTimer?.cancel()
+        testing = false
         watchdog?.cancel()
         mic.stop()
         levels = Array(repeating: 0, count: levels.count)

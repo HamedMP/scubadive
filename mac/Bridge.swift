@@ -118,6 +118,7 @@ private func resetAudio() -> Bool {
 // parent immediately when a lock interrupts a pending startup.
 private final class Bridge: @unchecked Sendable {
     private let guardOnly: Bool
+    private let phoneControl: Bool
     private let worker = DispatchQueue(label: "scubadive.bridge")
     private enum Failure: String { case busy, unavailable, access, input, connection }
     private var failure = Failure.unavailable
@@ -125,7 +126,10 @@ private final class Bridge: @unchecked Sendable {
     private let gate = NSLock()
     private var closing = false // protected by gate
 
-    init(guardOnly: Bool) { self.guardOnly = guardOnly }
+    init(guardOnly: Bool, phoneControl: Bool) {
+        self.guardOnly = guardOnly
+        self.phoneControl = phoneControl
+    }
 
     private var active: Bool {
         gate.lock()
@@ -168,10 +172,22 @@ private final class Bridge: @unchecked Sendable {
             }
         }
         guard let app, let initial else { return false }
-        guard initial.0 == .idle else { failure = .busy; return false }
+        // Only a paired menu session with Skydive control may take over.
+        // Keep a live virtual route intact. For a different input, confirm
+        // mute before switching devices and starting a fresh voice turn.
+        if initial.0 != .idle && !phoneControl { failure = .busy; return false }
         failure = .input
         guard let virtual = AudioDevices.configuredUID, let previous = AudioDevices.currentInput,
               active else { return false }
+        if initial.0 != .idle {
+            if initial.0 == .live && previous == virtual {
+                let snapshot = AudioDevices.snapshot()
+                guard active, control(app)?.0 == .live, AudioDevices.currentInput == virtual else { return false }
+                route = Route(virtual: virtual, previous: snapshot, app: app, requestedVoice: true)
+                return true
+            }
+            guard confirmMute(app, canPress: true, until: began + 3.5) else { failure = .busy; return false }
+        }
         route = Route(virtual: virtual, previous: AudioDevices.snapshot(), app: app)
         guard active, AudioDevices.activate(virtual, replacing: previous) else { return false }
         let now = ProcessInfo.processInfo.systemUptime
@@ -193,34 +209,56 @@ private final class Bridge: @unchecked Sendable {
         return false
     }
 
-    private func stop() -> Bool {
-        guard let route else { return true }
-        let deadline = ProcessInfo.processInfo.systemUptime + 2.5
-        var pressed: State?
+    // Press each recognized action at most once. Repeating a blind toggle
+    // (including Command-D) could unmute or affect the foreground app.
+    private func confirmMute(_ app: NSRunningApplication, canPress: Bool, until deadline: TimeInterval) -> Bool {
+        var pressedMute = false, pressedCancel = false, revealed = false
         var idleCount = 0
         while ProcessInfo.processInfo.systemUptime < deadline {
-            let launcher = control(route.app)
-            if launcher?.0 == .idle || (route.app.isTerminated && microphoneIsSafe(expected: route.app)) {
-                idleCount += 1
-                if idleCount >= 4 {
-                    let restored = AudioDevices.restore(route.previous, automaticInput: route.virtual) {
-                        microphoneIsSafe(expected: route.app)
+            if app.isTerminated { return microphoneIsSafe(expected: app) }
+            if let (state, button) = control(app) {
+                if state == .idle {
+                    idleCount += 1
+                    if idleCount >= 4 { return true }
+                } else {
+                    idleCount = 0
+                    let pressed = state == .live ? pressedMute : pressedCancel
+                    if canPress && !pressed {
+                        if state == .live { pressedMute = true } else { pressedCancel = true }
+                        _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
                     }
-                    guard restored else { break }
-                    self.route = nil
-                    return true
                 }
             } else {
                 idleCount = 0
-                if route.requestedVoice, let (state, button) = launcher, pressed != state {
-                    pressed = state
-                    _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
+                if active && !revealed && !app.isTerminated {
+                    revealed = true
+                    _ = showLauncher()
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
         }
-        log("Could not verify mute and audio restoration. Check Skydive and your Mac audio devices.")
         return false
+    }
+
+    private func muteSkydive() -> Bool {
+        guard phoneControl, active, route == nil, AXIsProcessTrusted() else { return false }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: skydiveID)
+        if apps.isEmpty { return true }
+        guard apps.count == 1, let app = apps.first else { return false }
+        return confirmMute(app, canPress: true, until: ProcessInfo.processInfo.systemUptime + 3.5)
+    }
+
+    private func stop() -> Bool {
+        guard let route else { return true }
+        guard confirmMute(route.app, canPress: route.requestedVoice, until: ProcessInfo.processInfo.systemUptime + 2.5),
+              AudioDevices.restore(route.previous, automaticInput: route.virtual, canExposeMicrophone: {
+                  microphoneIsSafe(expected: route.app)
+              }) else {
+            log("Could not verify mute and audio restoration.")
+            return false
+        }
+        self.route = nil
+        return true
     }
 
     // Only fixed commands on this one app are reachable from the
@@ -269,6 +307,7 @@ private final class Bridge: @unchecked Sendable {
                    AudioDevices.changeInput(to: uid, ifSafe: { active && safeForInputSwitch() && active }) {
                     response = "requested"
                 } else { response = "declined" }
+            case "mute-skydive": response = muteSkydive() ? "requested" : "declined"
             case "open-skydive", "quit-skydive":
                 response = requestApp(open: command == "open-skydive") ? "requested" : "declined"
             case "stop": response = stop() ? "muted" : "error"
@@ -335,8 +374,8 @@ private enum Main {
             _ = AXIsProcessTrustedWithOptions(options)
             exit(checkSetup(requireLauncher: arguments == ["--request-access"]) ? 0 : 1)
         }
-        guard arguments.isEmpty || arguments == ["--guard-only"] else { exit(2) }
-        let bridge = Bridge(guardOnly: !arguments.isEmpty)
+        guard arguments.isEmpty || arguments == ["--guard-only"] || arguments == ["--phone-control"] else { exit(2) }
+        let bridge = Bridge(guardOnly: arguments == ["--guard-only"], phoneControl: arguments == ["--phone-control"])
         signal(SIGPIPE, SIG_IGN)
         let interrupts = [SIGTERM, SIGINT, SIGHUP].map { number -> DispatchSourceSignal in
             signal(number, SIG_IGN)

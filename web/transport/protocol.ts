@@ -8,7 +8,7 @@ export type Signal =
 
 export type Command =
   | { path: "/pair"; code: string }
-  | { path: "/start" | "/mute" | "/disconnect"; turn: number }
+  | { path: "/start" | "/test-start" | "/skydive/mute" | "/mute" | "/disconnect"; turn: number }
   | { path: "/audio"; turn: number; seq: number; audio: string }
   | { path: "/ping" | "/frame" | "/end" | "/skydive/open" | "/skydive/stop" | "/skydive/input-mac" | "/skydive/input-phone" };
 export type RequestMessage = Command & { id: number; key: string };
@@ -16,7 +16,7 @@ export type Session = { key: string; screen: boolean; canShare?: boolean; skydiv
 export type Reply =
   | { screen: boolean }
   | { unpaired: true }
-  | { id: number; status: number; session?: Session; skydive?: boolean; input?: boolean };
+  | { id: number; status: number; session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
 
 const secret = /^[0-9a-f]{64}$/;
 const nonce = /^[0-9a-f]{32}$/;
@@ -71,7 +71,7 @@ export function readRequest(value: unknown): RequestMessage {
     case "/pair":
       valid(typeof code === "string" && /^\d{6}$/.test(code));
       return { id, key, path, code };
-    case "/mute": case "/start": case "/disconnect":
+    case "/mute": case "/start": case "/test-start": case "/skydive/mute": case "/disconnect":
       positive(turn);
       return { id, key, path, turn };
     case "/audio":
@@ -96,7 +96,7 @@ export function readSession(value: unknown): Session {
 
 export function readReply(value: unknown): Reply {
   object(value);
-  const { id, status, screen, skydive, input } = value;
+  const { id, status, screen, skydive, input, voiceTools } = value;
   if (id === undefined) {
     if (value.unpaired === true) return { unpaired: true };
     valid(typeof screen === "boolean");
@@ -107,5 +107,7 @@ export function readReply(value: unknown): Reply {
   valid(skydive === undefined || typeof skydive === "boolean");
   const session = value.session === undefined ? undefined : readSession(value.session);
   valid(input === undefined || typeof input === "boolean");
-  return { id, status, session, skydive, ...(input === undefined ? {} : {input}) };
+  valid(voiceTools === undefined || typeof voiceTools === "boolean");
+  return { id, status, session, skydive, ...(input === undefined ? {} : {input}),
+    ...(voiceTools === undefined ? {} : {voiceTools}) };
 }

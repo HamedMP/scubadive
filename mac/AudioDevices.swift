@@ -72,6 +72,11 @@ enum AudioDevices {
         return uid(id)
     }
 
+    static var canPlayRecording: Bool {
+        guard let output = current(.output) else { return false }
+        return !virtual.contains(output)
+    }
+
     static var currentInput: String? { current(.input) }
 
     private struct Device {

@@ -9,6 +9,8 @@ export function setKey(sessionKey, firstTurn = 1) {
   key = sessionKey;
 }
 
+export function commandTurn() { return nextTurn++; }
+
 export function disconnectTurn() {
   return Math.max(Date.now(), nextTurn);
 }
@@ -115,7 +117,7 @@ export function createMic({ onLevel, onError }) {
     }
   }
 
-  async function start() {
+  async function start(test = false) {
     if (active) throw new Error("Microphone is already active.");
     if (!key) throw new Error("Pair your laptop first.");
     if (!navigator.mediaDevices?.getUserMedia || !globalThis.AudioContext) {
@@ -159,14 +161,14 @@ export function createMic({ onLevel, onError }) {
       // Wait until the laptop is ready before connecting the microphone.
       // Never queue speech while the receiving app starts.
       armTimeout(turn, 8000, unavailable);
-      const response = await request("/start", {
+      const response = await request(test ? "/test-start" : "/start", {
         method: "POST",
         redirect: "error",
         headers: turn.headers,
         signal: turn.controller.signal,
       });
       if (turn !== active) throw canceled();
-      if (response.status === 412) throw new Error("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.");
+      if (response.status === 412) throw new Error("Skydive is already listening or connecting. Choose Mute Skydive, then tap the mic again.");
       if (response.status === 403) throw new Error("On your Mac, open the dive mask menu → Open Privacy Settings. Enable Scubadive under Device Control and Data Access or Accessibility.");
       if (response.status === 422) throw new Error("Couldn’t switch to the virtual mic. Check the Mac input in Scubadive.");
       if (response.status === 424) throw new Error("Can’t find the mic button. Open Skydive from this phone and try again.");

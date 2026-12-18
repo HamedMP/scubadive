@@ -54,6 +54,13 @@ import CoreImage
                 restoring = false
                 try? "ok".write(to: folder.appendingPathComponent("scuba-test-restored"), atomically: true, encoding: .utf8)
             }
+            if session.recordingDuration > 0 {
+                let duration = session.recordingDuration
+                guard web ? (4.0...5.05).contains(duration) : abs(duration - 0.4) < 0.01 else { exit(1) }
+                session.deleteRecording()
+                guard session.recordingDuration == 0 else { exit(1) }
+                try? "ok".write(to: folder.appendingPathComponent("scuba-test-clip"), atomically: true, encoding: .utf8)
+            }
             if web {
                 if FileManager.default.fileExists(atPath: folder.appendingPathComponent("stop").path) { break }
                 if session.phase == .paired && !confirmed {

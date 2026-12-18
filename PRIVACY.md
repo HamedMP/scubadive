@@ -4,7 +4,9 @@
 
 The phone sends microphone audio after you unmute. The desktop website plays it through the browser’s audio output. A native host can route it to a virtual microphone, a receiving app or a process reading the audio stream. In automatic Skydive mode, the Mac helper uses Accessibility to operate microphone controls and temporarily changes the default input. Other apps using that input may hear you. Receiving apps have their own data practices.
 
-In Skydive mode, your paired phone can also request that the Mac open or quit Skydive. Your paired phone can also select the built-in or virtual microphone as the Mac’s system input. These actions mute phone audio. Device names stay on the Mac.
+In Skydive mode, your paired phone can also request that the Mac open, quit or mute Skydive. Starting the phone microphone can take over an active Skydive voice session. Your paired phone can also select the built-in or virtual microphone as the Mac’s system input. These actions mute phone audio. Device names stay on the Mac.
+
+Choosing Test my voice sends about five seconds of phone audio to the paired Mac menu for local playback. The Mac keeps the latest clip in memory only. It clears the clip after five minutes, on disconnect, when you delete it or when you start another test. Test audio bypasses Skydive and the virtual mic. Keep the phone in the foreground for this test.
 
 The phone browser stops capturing when hidden. The iPhone app can keep an already live mic running through a lock or app switch if you enable **Keep speaking in background**. Reconnecting leaves the mic muted. The iPhone and web QR scanners use the camera locally. Video is never uploaded.
 

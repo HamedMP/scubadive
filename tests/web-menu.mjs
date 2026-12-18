@@ -135,6 +135,13 @@ try {
   }
   await turn(1);
   await turn(2);
+  stage = "voice test";
+  await phone.tap("#skydive");
+  await phone.tap("#testVoice");
+  await phone.waitForSelector('body[data-state="live"]');
+  await muted();
+  await waitFile("scuba-test-clip");
+  console.log("Mac decoded and deleted the five-second synthetic voice test.");
   stage = "reconnect after reload";
   await phone.reload();
   await muted();

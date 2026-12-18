@@ -96,8 +96,9 @@ try {
   const calls = [];
   const local = new URL(relay).origin;
   // No real Mac is involved. Simulate only its capabilities and app responses.
-  await laptop.route(local+"/ping", route=>route.fulfill({status:204, headers:{"x-scubadive-skydive":"on","x-scubadive-input":"on"}}));
+  await laptop.route(local+"/ping", route=>route.fulfill({status:204, headers:{"x-scubadive-skydive":"on","x-scubadive-input":"on","x-scubadive-voice-tools":"on"}}));
   await laptop.route(local+"/skydive/*", route => {
+    if (route.request().url().endsWith("/skydive/mute")) assert.ok(+route.request().headers()["x-turn"] > 0);
     calls.push(new URL(route.request().url()).pathname);
     return route.fulfill({status:204});
   });
@@ -137,6 +138,13 @@ try {
   await phone.waitForSelector("#viewer",{state:"hidden"});
   await phone.waitForSelector("#skydive");
   await phone.click("#toggle");
+  await phone.waitForSelector('body[data-state="live"]');
+  await phone.click("#skydive");
+  await phone.click("#muteSkydive");
+  await phone.waitForFunction(()=>document.querySelector("#skydiveMessage").textContent === "Skydive muted.");
+  await connected();
+  assert.deepEqual(calls.splice(0), ["/skydive/mute"]);
+  await phone.click("#unmuteSkydive");
   await phone.waitForSelector('body[data-state="live"]');
   await phone.click("#skydive");
   await phone.click("#macInput");

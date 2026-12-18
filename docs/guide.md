@@ -28,6 +28,16 @@ To switch manually, choose **Mac input** in the dive mask menu. On a paired phon
 
 When **Control Skydive’s microphone** is enabled, your paired phone also has a **Skydive** menu. **Open Skydive** launches the app or brings it forward. **Stop Skydive** asks for confirmation before requesting a normal quit. Either action mutes the phone. macOS can still require local attention. The filled dive mask with bubbles indicates pairing, even while muted.
 
+In current source builds, **Mute Skydive** works even if the phone already shows **Mic muted**. **Unmute Skydive** starts a phone mic session just like the main mic button. If Skydive is already listening on a different input, Scubadive first confirms mute, then changes inputs and starts voice again. It targets the English launcher directly. If it cannot identify the mic control, choose **Open Skydive** and retry.
+
+## Test your voice
+
+With the current Mac menu running, mute the phone mic and choose **Skydive → Test my voice · 5s** in the iPhone app or phone browser. If Skydive control is off, look in **Options**. Keep the phone open and count out loud for five seconds. Tap the mic to finish early.
+
+On the Mac, select headphones or speakers and turn up the output volume. Click the dive mask and choose **Play recording**. Listen for missing numbers, clicks or distortion. Try the same phrase on Wi-Fi and cellular to compare. The clip contains the audio the Mac received, with silence for missing sequence numbers. It bypasses the virtual mic and Skydive, so it checks capture and transmission only. If the clip is clear but Skydive misses words, check the selected input and try a real command separately.
+
+Only the latest test stays in Mac memory. Choose **Delete** to clear it immediately. Starting another test, disconnecting or waiting five minutes also clears it. Ordinary mic sessions do not create recordings.
+
 ## Browser pairing
 
 Open [browser pairing](https://scubadive.dev/pair) on a laptop. Use headphones to avoid echo. Scan the QR or enter the displayed 20-character code in **Enter code** on the phone. Either device can switch pairing modes. Enter the phone’s six digits on the laptop.

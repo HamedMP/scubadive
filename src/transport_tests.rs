@@ -16,11 +16,22 @@ impl audio::Sink for Recorder {
 }
 
 async fn request(app: &Router, path: &str, key: &str, origin: &str, body: &[u8]) -> (u16, String) {
+    request_turn(app, path, key, origin, body, 1).await
+}
+
+async fn request_turn(
+    app: &Router,
+    path: &str,
+    key: &str,
+    origin: &str,
+    body: &[u8],
+    turn: u64,
+) -> (u16, String) {
     let (mut client, server) = tokio::io::duplex(32768);
     let task = tokio::spawn(serve(server, app.clone()));
     let method = if path == "/" { "GET" } else { "POST" };
     let head = format!(
-        "{method} {path} HTTP/1.1\r\nHost: laptop\r\nOrigin: {origin}\r\nAuthorization: Bearer {key}\r\nX-Code: 007001\r\nX-Turn: 1\r\nX-Seq: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "{method} {path} HTTP/1.1\r\nHost: laptop\r\nOrigin: {origin}\r\nAuthorization: Bearer {key}\r\nX-Code: 007001\r\nX-Turn: {turn}\r\nX-Seq: 1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     client.write_all(head.as_bytes()).await.unwrap();
@@ -182,6 +193,7 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
         fn control(&mut self, action: audio::AppAction) -> Result<bool> {
             self.0.lock().unwrap().push(match action {
                 audio::AppAction::Open => "open",
+                audio::AppAction::MuteSkydive => "mute-skydive",
                 audio::AppAction::Quit => "quit",
                 audio::AppAction::BuiltInInput => "built-in",
                 audio::AppAction::PhoneInput => "phone",
@@ -228,13 +240,37 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
         404
     );
     assert!(ping.contains("x-scubadive-input: on"));
+    assert_eq!(
+        request(&app, "/skydive/mute", &invite, origin, &[]).await.0,
+        401
+    );
+    assert_eq!(
+        request(&app, "/skydive/mute", &key, origin, b"other")
+            .await
+            .0,
+        400
+    );
     for path in ["/skydive/input-mac", "/skydive/input-phone"] {
         assert_eq!(request(&app, path, &invite, origin, &[]).await.0, 401);
         assert_eq!(request(&app, path, &key, origin, b"other").await.0, 403);
     }
+    assert_eq!(
+        request(&app, "/skydive/open", &key, origin, &[]).await.0,
+        204
+    );
+    assert_eq!(request(&app, "/start", &key, origin, &[]).await.0, 204);
+    assert_eq!(
+        request_turn(&app, "/skydive/mute", &key, origin, &[], 2)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(
+        request(&app, "/skydive/mute", &key, origin, &[]).await.0,
+        409
+    );
+    assert_eq!(request(&app, "/start", &key, origin, &[]).await.0, 409);
     for path in [
-        "/skydive/open",
-        "/start",
         "/skydive/input-mac",
         "/skydive/input-phone",
         "/skydive/stop",
@@ -248,7 +284,7 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
     );
     assert_eq!(
         *log.lock().unwrap(),
-        ["open", "mute", "built-in", "phone", "quit"]
+        ["open", "mute", "mute-skydive", "built-in", "phone", "quit"]
     );
 }
 

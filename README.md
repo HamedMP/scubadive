@@ -21,7 +21,7 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 2. **Open Skydive.** Leave its English launcher visible and muted. In the dive mask menu, enable **Control Skydive’s microphone**, choose **WebRTC** and select **Show pairing QR**. Allow Accessibility for microphone control.
 3. **Pair your phone.** Open [scubadive.dev](https://scubadive.dev) on your phone and tap **Scan QR code**, or click the code under the Mac QR to copy it and enter it manually. Enter the six digits from your phone on the Mac. Tap the mic and wait for **Mic is live**.
 4. **See the screen if you want to.** Select **Share primary screen** in the Mac menu, grant Screen Recording access, then tap **View screen** on your phone. Pinch to zoom. **Stop sharing** keeps voice connected.
-5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired.
+5. **Manage Skydive.** In the phone’s **Skydive** menu, open the app or ask it to quit. Either action mutes the phone. Quitting Skydive keeps Scubadive paired. Current source builds also offer **Mute Skydive** and **Unmute Skydive**.
 
 **[Download the experimental Mac preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.2/Scubadive-macOS-arm64.zip).** The [Apple silicon preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.2) is signed with Developer ID and notarized by Apple. Unzip it and move Scubadive to Applications. To build locally with Rust and Xcode command line tools, run these commands from the repository root.
 
@@ -29,6 +29,8 @@ Turn your phone into a wireless microphone for your Mac. Talk to Skydive, see th
 ./mac/Menu/build.sh
 open target/release/Scubadive.app
 ```
+
+**Hear what reached your Mac.** With the current Mac menu and a muted phone, choose **Skydive → Test my voice · 5s** (or **Options** if Skydive control is off). Speak, then click the dive mask on your Mac and choose **Play recording**. [What this tests](docs/guide.md#test-your-voice).
 
 ## Which QR should I scan?
 

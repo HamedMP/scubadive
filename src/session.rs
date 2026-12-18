@@ -4,6 +4,12 @@ use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 
 pub const FRAME: usize = 3840;
+const TEST_FRAMES: usize = 63; // Five seconds at 80 ms per frame.
+struct VoiceTest {
+    started: Instant,
+    pcm: Vec<u8>,
+}
+
 const GAP: Duration = Duration::from_millis(1500);
 
 pub struct Session {
@@ -16,6 +22,8 @@ pub struct Session {
     sink: Box<dyn Sink>,
     pub ended: bool,
     paused: bool,
+    test_output: Option<std::sync::mpsc::SyncSender<Vec<u8>>>,
+    recording: Option<VoiceTest>,
 }
 
 pub fn token() -> String {
@@ -41,6 +49,8 @@ impl Session {
             sink,
             ended: false,
             paused: false,
+            test_output: None,
+            recording: None,
         }
     }
     /// Only the parent menu can supply an approved key on a new private pipe.
@@ -98,7 +108,12 @@ impl Session {
         if self.sink.closed() || (self.key.is_none() && Instant::now() >= self.deadline) {
             self.ended = true;
         }
-        if self.last_audio.is_some_and(|t| t.elapsed() >= GAP) {
+        if self.last_audio.is_some_and(|t| t.elapsed() >= GAP)
+            || self
+                .recording
+                .as_ref()
+                .is_some_and(|test| test.started.elapsed() > Duration::from_secs(7))
+        {
             self.mute(self.turn);
         }
     }
@@ -107,6 +122,15 @@ impl Session {
             return;
         }
         self.turn = turn;
+        if let Some(recording) = self.recording.take() {
+            self.last_audio = None;
+            if !recording.pcm.is_empty()
+                && let Some(output) = &self.test_output
+            {
+                let _ = output.try_send(recording.pcm);
+            }
+            return;
+        }
         if self.last_audio.take().is_some()
             && let Err(e) = self.sink.mute()
         {
@@ -120,6 +144,36 @@ impl Session {
         if paused {
             self.mute(self.turn);
         }
+    }
+    pub fn enable_tests(&mut self, output: std::sync::mpsc::SyncSender<Vec<u8>>) {
+        self.test_output = Some(output);
+    }
+    pub fn supports_tests(&self) -> bool {
+        self.test_output.is_some()
+    }
+
+    // Test turns are isolated from the real device and never start Skydive.
+    pub fn start_test(&mut self, turn: u64) -> StatusCode {
+        if !self.supports_tests() {
+            return StatusCode::FORBIDDEN;
+        }
+        if turn <= self.turn {
+            return StatusCode::CONFLICT;
+        }
+        self.mute(turn);
+        if self.ended {
+            return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        if self.paused {
+            return StatusCode::LOCKED;
+        }
+        self.seq = 0;
+        self.last_audio = Some(Instant::now());
+        self.recording = Some(VoiceTest {
+            started: Instant::now(),
+            pcm: Vec::new(),
+        });
+        StatusCode::NO_CONTENT
     }
     pub fn start(&mut self, turn: u64) -> StatusCode {
         if turn <= self.turn {
@@ -164,7 +218,14 @@ impl Session {
             // A newer upload overtook this one. Do not play old sound.
             return StatusCode::ACCEPTED;
         }
-        if let Err(e) = self.sink.write(pcm) {
+        if let Some(recording) = &mut self.recording {
+            // Keep gaps audible instead of joining syllables across late packets.
+            if seq > TEST_FRAMES as u64 {
+                return StatusCode::ACCEPTED;
+            }
+            recording.pcm.resize((seq as usize - 1) * FRAME, 0);
+            recording.pcm.extend_from_slice(pcm);
+        } else if let Err(e) = self.sink.write(pcm) {
             eprintln!("Audio output failed: {e:#}");
             self.ended = true;
             return StatusCode::SERVICE_UNAVAILABLE;
@@ -183,6 +244,13 @@ impl Session {
             self.ended = true;
             false
         })
+    }
+    pub fn mute_skydive(&mut self, turn: u64) -> StatusCode {
+        if turn <= self.turn {
+            return StatusCode::CONFLICT;
+        }
+        self.mute(turn);
+        self.control(crate::audio::AppAction::MuteSkydive)
     }
     pub fn control(&mut self, action: crate::audio::AppAction) -> StatusCode {
         // A phone can send commands before its mute request arrives.
@@ -213,14 +281,21 @@ impl Session {
         if turn < self.turn {
             return false;
         }
+        self.discard_test();
         self.mute(turn);
         true
+    }
+    fn discard_test(&mut self) {
+        if self.recording.take().is_some() {
+            self.last_audio = None;
+        }
     }
     pub fn revoke(&mut self) {
         self.key = None;
         self.end();
     }
     pub fn end(&mut self) {
+        self.discard_test();
         self.mute(self.turn);
         self.ended = true;
     }
@@ -229,6 +304,66 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn test_recording_is_bounded_and_never_plays_to_the_sink() {
+        struct NoPlayback;
+        impl Sink for NoPlayback {
+            fn start(&mut self) -> anyhow::Result<crate::audio::Start> {
+                panic!("started real voice");
+            }
+            fn write(&mut self, _: &[u8]) -> anyhow::Result<()> {
+                panic!("played test voice");
+            }
+            fn mute(&mut self) -> anyhow::Result<()> {
+                panic!("touched real device");
+            }
+        }
+        let mut s = Session::new(Box::new(NoPlayback));
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        assert_eq!(s.start_test(1), 403);
+        s.enable_tests(tx);
+        assert_eq!(s.start_test(1), 204);
+        assert_eq!(s.write(1, 1, &[3; FRAME]), 204);
+        assert_eq!(s.write(1, 3, &[7; FRAME]), 204);
+        assert_eq!(s.write(1, 2, &[9; FRAME]), 202);
+        assert_eq!(s.write(1, u64::MAX, &[9; FRAME]), 202);
+        s.mute(1);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            [[3; FRAME], [0; FRAME], [7; FRAME]].concat()
+        );
+        assert_eq!(s.write(1, 4, &[8; FRAME]), 409);
+        assert_eq!(s.start_test(1), 409);
+        s.set_paused(true);
+        assert_eq!(s.start_test(2), 423);
+        assert!(rx.try_recv().is_err());
+    }
+    #[test]
+    fn only_completed_tests_are_available_for_playback() {
+        let mut s = Session::new(crate::audio::open("test").unwrap());
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        s.enable_tests(tx);
+        assert_eq!(s.start(1), 204);
+        assert_eq!(s.write(1, 1, &[1; FRAME]), 204);
+        s.mute(1);
+        assert!(rx.try_recv().is_err());
+
+        assert_eq!(s.start_test(2), 204);
+        assert_eq!(s.write(2, 1, &[2; FRAME]), 204);
+        assert!(s.disconnect(3));
+        assert!(rx.try_recv().is_err());
+
+        assert_eq!(s.start_test(4), 204);
+        assert_eq!(s.write(4, TEST_FRAMES as u64, &[4; FRAME]), 204);
+        assert_eq!(s.write(4, TEST_FRAMES as u64 + 1, &[5; FRAME]), 202);
+        s.mute(4);
+        assert_eq!(rx.try_recv().unwrap().len(), TEST_FRAMES * FRAME);
+
+        assert_eq!(s.start_test(5), 204);
+        assert_eq!(s.write(5, 1, &[5; FRAME]), 204);
+        s.revoke();
+        assert!(rx.try_recv().is_err());
+    }
     #[test]
     fn local_pause_mutes_and_fences_old_audio_without_revoking_trust() {
         let mut s = Session::new(crate::audio::open("test").unwrap());

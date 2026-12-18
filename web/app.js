@@ -2,7 +2,7 @@ import "./water.js";
 import { welcome } from "./welcome.js";
 import { claimPair, savePair, savedPair, forgetPair, isDisconnected, setDisconnected } from "./pairing.js";
 import { request, restorePhone, closePhone } from "./transport.js";
-import { createMic, setKey, disconnectTurn } from "./mic.js";
+import { createMic, setKey, commandTurn, disconnectTurn } from "./mic.js";
 
 const el = id => document.getElementById(id);
 const toggle = el("toggle");
@@ -67,7 +67,9 @@ function show(next, title, hint) {
   }
 }
 
+let testTimer;
 function mute(message) {
+  clearTimeout(testTimer);
   mic.stop();
   if (key) {
     show("muted", "Mic muted", message || "Tap the mic to speak through your laptop.");
@@ -75,21 +77,28 @@ function mute(message) {
   }
 }
 
-toggle.addEventListener("click", async () => {
+toggle.addEventListener("click", () => toggleMic());
+async function toggleMic(test = false) {
   if (!key || document.hidden || action) return;
   if (state !== "muted") return mute();
   const current = ++attempt;
   show("starting", "Starting mic…", "Allow microphone access if prompted.");
   try {
-    await mic.start();
-    if (current === attempt && state === "starting") show("live", "Mic is live", "Sending audio to your laptop. Tap the mic to mute.");
+    await mic.start(test);
+    if (current !== attempt || state !== "starting") return;
+    if (test) {
+      show("live", "Recording test", "Speak for 5 seconds. Play the recording on your Mac.");
+      testTimer = setTimeout(() => {
+        if (current === attempt && state === "live") mute("Choose Play recording in the Mac menu.");
+      }, 5000);
+    } else show("live", "Mic is live", "Sending audio to your laptop. Tap the mic to mute.");
   } catch (error) {
     if (current !== attempt || state !== "starting") return;
     mute(error.name === "NotAllowedError"
       ? "Allow microphone access in browser settings, then tap the mic."
       : error.message || "Couldn’t open the microphone. Tap to retry.");
   }
-});
+}
 
 async function post(path, credential, code, turn) {
   const controller = new AbortController();
@@ -111,10 +120,16 @@ async function post(path, credential, code, turn) {
 }
 
 let inputAvailable = false;
+let voiceTools = false;
+let appControl = false;
 function showActions(message = "", confirming = false) {
-  el("skydiveTitle").textContent = confirming ? "Stop Skydive?" : "Skydive";
+  el("skydiveTitle").textContent = confirming ? "Stop Skydive?" : appControl ? "Skydive" : "Options";
   actionMessage.textContent = message;
-  el("openSkydive").hidden = el("stopSkydive").hidden = confirming;
+  el("openSkydive").hidden = el("stopSkydive").hidden = confirming || !appControl;
+  el("muteSkydive").hidden = confirming || !voiceTools || !appControl;
+  el("unmuteSkydive").hidden = el("muteSkydive").hidden || state !== "muted";
+  el("testVoice").hidden = confirming || !voiceTools || state !== "muted";
+  el("muteSkydive").disabled = el("unmuteSkydive").disabled = el("testVoice").disabled = !!action;
   el("openSkydive").disabled = el("stopSkydive").disabled = !!action;
   el("inputChoices").hidden = confirming || !inputAvailable;
   el("macInput").disabled = el("phoneInput").disabled = !!action;
@@ -131,6 +146,17 @@ el("stopSkydive").onclick = () => {
   showActions("This can interrupt work on your Mac. Your phone mic will turn off.", true);
   el("closeSkydive").focus();
 };
+el("testVoice").onclick = () => {
+  if (state !== "muted" || !voiceTools || action) return;
+  actions.close();
+  void toggleMic(true);
+};
+el("muteSkydive").onclick = () => runAction("mute");
+el("unmuteSkydive").onclick = () => {
+  if (state !== "muted" || !appControl || action) return;
+  actions.close();
+  void toggleMic();
+};
 el("macInput").onclick = () => runAction("input-mac");
 el("phoneInput").onclick = () => runAction("input-phone");
 el("openSkydive").onclick = () => runAction("open");
@@ -139,10 +165,11 @@ el("confirmStop").onclick = () => {
 };
 async function runAction(command) {
   if (!actions.open || skydive.hidden || skydive.disabled || action || document.hidden || !key) return;
+  if (!appControl || (command === "mute" && !voiceTools)) return;
   const opening = command === "open";
   const switching = command.startsWith("input-");
   if (switching && !inputAvailable) return;
-  const current = action = { message: switching ? "Switching Mac input…" : opening ? "Opening Skydive…" : "Stopping Skydive…" };
+  const current = action = { message: command === "mute" ? "Muting Skydive…" : switching ? "Switching Mac input…" : opening ? "Opening Skydive…" : "Stopping Skydive…" };
   // Cancel even an in-progress permission request. Only the mic button can
   // start a new turn, regardless of how the Mac responds to this command.
   attempt++;
@@ -150,7 +177,7 @@ async function runAction(command) {
   showActions(current.message);
   let status;
   try {
-    status = (await post("/skydive/" + command, key)).status;
+    status = (await post("/skydive/" + command, key, undefined, command === "mute" ? commandTurn() : undefined)).status;
   } catch {
     // Keep the pairing. A timeout does not tell us what happened on the Mac.
   }
@@ -158,6 +185,10 @@ async function runAction(command) {
   action = undefined;
   toggle.disabled = !key || state === "reconnecting";
   if (actions.open) {
+    if (command === "mute") {
+      showActions(status === 204 ? "Skydive muted." : "Phone muted. Couldn’t confirm Skydive is muted.");
+      return;
+    }
     if (switching) {
       const device = command === "input-mac" ? "Built-in microphone" : "Phone input";
       showActions(status === 204 ? device + " selected. Your phone mic is off."
@@ -173,7 +204,8 @@ async function runAction(command) {
 
 function disconnect(title, hint, ending = false) {
   action = undefined;
-  inputAvailable = false;
+  clearTimeout(testTimer);
+  appControl = voiceTools = inputAvailable = false;
   skydive.hidden = true;
   stopView();
   el("screenHint").hidden = true;
@@ -261,10 +293,13 @@ async function ping() {
       return unpaired();
     }
     if (response.status !== 204) throw new Error();
-    skydive.hidden = response.headers.get("x-scubadive-skydive") !== "on";
-    inputAvailable = !skydive.hidden && response.headers.get("x-scubadive-input") === "on";
+    appControl = response.headers.get("x-scubadive-skydive") === "on";
+    voiceTools = response.headers.get("x-scubadive-voice-tools") === "on";
+    inputAvailable = appControl && response.headers.get("x-scubadive-input") === "on";
+    skydive.hidden = !appControl && !voiceTools;
+    el("actionLabel").textContent = appControl ? "Skydive" : "Options";
     if (skydive.hidden) actions.close();
-    else if (actions.open && el("confirmStop").hidden) el("inputChoices").hidden = !inputAvailable;
+    else if (actions.open && el("confirmStop").hidden) showActions(actionMessage.textContent);
     // Direct HTTPS has no WebRTC control channel for menu changes.
     const sharing = response.headers.get("x-scubadive-screen");
     if (sharing === "on" || sharing === "off") {
@@ -355,7 +390,8 @@ function connected(session, restoring, stayOffline = false) {
   });
   if (stayOffline) return showDisconnected(session, true);
   key = session.key;
-  skydive.hidden = session.skydive !== true;
+  appControl = session.skydive === true;
+  skydive.hidden = !appControl;
   setKey(key, Date.now());
   el("viewer").hidden = restoring || !session.screen;
   el("screenHint").hidden = !session.canShare;
@@ -369,6 +405,7 @@ function connected(session, restoring, stayOffline = false) {
     el("link").textContent = "Connected";
     mute(stored ? undefined : "Storage unavailable. Keep this tab open to stay paired.");
   }
+  if (!restoring) void ping();
   heartbeat = setInterval(ping, 4000);
 }
 
