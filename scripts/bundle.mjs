@@ -46,3 +46,6 @@ await writeFile(outdir+"/index.html",html);
 for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg"]){
   await copyFile("web/"+file,outdir+"/"+file);
 }
+
+import {buildDocs} from "./docs.mjs";
+await buildDocs(outdir);

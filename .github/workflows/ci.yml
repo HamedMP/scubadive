@@ -71,6 +71,7 @@ jobs:
           cargo build --locked
           pnpm exec playwright-core install --only-shell chromium
           pnpm test:browser:local
+          pnpm test:docs
       - name: Check formatting and lint the host
         if: runner.os == 'Linux'
         run: |
@@ -80,6 +81,10 @@ jobs:
       - name: Check Scubadive Mic without installation
         if: runner.os == 'macOS'
         run: ./mac/Driver/build.sh
+      - name: Check Live tool calls, memory and synthetic audio
+        if: runner.os == 'macOS'
+        run: |
+          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/AudioDevices.swift mac/Menu/{LiveAudio,LiveDesktop,LiveProtocol,PhoneLive,LiveCanvas,LiveBrowser}.swift tests/LiveSmoke.swift -o target/live-smoke && target/live-smoke
       - name: Build, package and verify the Mac app
         if: runner.os == 'macOS'
         run: ./scripts/package-mac.sh

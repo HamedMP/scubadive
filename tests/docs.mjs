@@ -1,0 +1,48 @@
+import {chromium} from "playwright-core";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+const root = "target/worker-assets";
+const pages = JSON.parse(await readFile(root+"/docs/search.json","utf8"));
+const url = process.env.DOCS_ORIGIN || "https://scubadive.dev";
+const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
+try {
+  for(const width of [1380,390,320]) {
+    const page=await browser.newPage({viewport:{width,height:840},colorScheme:width===390?"dark":"light",
+      permissions:["clipboard-read","clipboard-write"]});
+    page.setDefaultTimeout(4000);
+    const errors=[];
+    page.on("pageerror",error=>errors.push(error.message));
+    page.on("response",response=>{if(response.status()>=400) errors.push(response.url())});
+    if(!process.env.DOCS_ORIGIN) await page.route("**/*",route=>{
+      const path=new URL(route.request().url()).pathname;
+      if(!/^\/docs(?:\/[a-z.-]+)?$|^\/(?:favicon.svg|underwater-v1.jpg)$/.test(path))return route.abort();
+      return route.fulfill({path:root+path+(path.includes(".")?"":".html")});
+    });
+    for(const entry of pages) {
+      const response=await page.goto(url+entry.path);
+      assert.equal(response.status(),200);
+      assert.equal(await page.locator("article h1").textContent(),entry.title);
+      assert.equal(await page.locator("nav [aria-current]").getAttribute("href"),entry.path);
+      await page.evaluate(()=>document.fonts.ready);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width,entry.path);
+      if(process.env.DOCS_PREVIEW && entry.path==="/docs") await page.screenshot({path:"target/guide-"+width+".png"});
+    }
+    await page.keyboard.press("Control+k");
+    const box=page.getByRole("searchbox");
+    await box.fill("nonexistentXYZ");
+    await page.getByText("No matches.",{exact:false}).waitFor();
+    await box.fill("canvas");
+    await page.locator("#results a").first().waitFor();
+    await box.press("Enter");
+    await page.waitForURL(url+"/docs/canvas");
+    await page.locator("#copy").click();
+    await page.getByText("Copied",{exact:true}).waitFor();
+    assert.match(await page.evaluate(()=>navigator.clipboard.readText()),/^# Write or draw/);
+    if(width<780) await page.locator("#menu").click();
+    await page.locator('#sidebar a[href="/docs/pairing"]').click();
+    await page.waitForURL(url+"/docs/pairing");
+    assert.deepEqual(errors,[]);
+    await page.close();
+    console.log("PASS",pages.length,"guides, search, clipboard and navigation at",width);
+  }
+} finally { await browser.close(); }

@@ -10,5 +10,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["web/transport/**/*.ts"]
+  "include": ["web/transport/**/*.ts", "web/docs/**/*.ts"]
 }

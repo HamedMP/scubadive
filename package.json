@@ -14,7 +14,8 @@
     "test:ios-web": "node tests/ios-display.mjs",
     "test:ios-menu": "./tests/ios-smoke.sh",
     "test:matrix": "node tests/matrix.mjs",
-    "test:browser:local": "node tests/browser.mjs --preview --local"
+    "test:browser:local": "node tests/browser.mjs --preview --local",
+    "test:docs": "node tests/docs.mjs"
   },
   "dependencies": {
     "jsqr": "1.4.0",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "esbuild": "0.27.4",
+    "markdown-it": "15.1.0",
     "playwright-core": "1.64.1",
     "typescript": "5.9.3",
     "wrangler": "4.162.0"

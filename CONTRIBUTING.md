@@ -46,3 +46,9 @@ Browser processes run on the test workstation. The menu and iPhone simulator run
 Keep changes focused. Explain the behavior change, tests run and any unverified platforms. Check failure paths relevant to the change, such as a rejected pairing, delayed audio after mute, reconnecting with the mic off and screen sharing revocation.
 
 Preserve local approval, explicit microphone activation, laptop control of screen sharing and read-only viewer gestures. Keep generated builds, signing files and local settings out of the change. Review the staged diff before submitting.
+
+## Website documentation
+
+Add a Markdown file under `docs/pages/` and register its slug and sidebar label in `scripts/docs.mjs`. Start with a single H1 and a short introductory paragraph. Use H2 headings for the page outline and relative links like `[Pair your phone](/docs/pairing)`. Distinguish the downloadable release from features available only in the working tree. Never include a live pairing code, private screenshot or key.
+
+Run `pnpm build` to validate the navigation and local guide links. The build also writes standalone HTML, Markdown, a local search index, a sitemap and `llms.txt` to `target/worker-assets`. Preview with `pnpm exec wrangler dev --local` and open `/docs`. Run `pnpm test:docs` after installing Chromium as above. Set `DOCS_ORIGIN=http://127.0.0.1:8787` to exercise a running local Worker instead of the built files.
