@@ -14,7 +14,7 @@ struct ScubadiveApp: App {
 private let mint = Color(red: 0.34, green: 1, blue: 0.86)
 private let deep = Color(red: 0, green: 0.18, blue: 0.25)
 
-private struct DiveMask: Shape {
+struct DiveMask: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: 3, y: 19))

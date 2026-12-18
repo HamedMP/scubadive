@@ -10,10 +10,14 @@ import SwiftUI
 
     func show() {
         if window == nil {
-            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 540, height: 610),
-                                styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 580, height: 740),
+                                styleMask: [.titled, .closable, .resizable, .nonactivatingPanel, .fullSizeContentView],
                                 backing: .buffered, defer: false)
             panel.title = "Getting started with Scubadive"
+            panel.titlebarAppearsTransparent = true
+            panel.titleVisibility = .hidden
+            panel.appearance = NSAppearance(named: .darkAqua)
+            panel.backgroundColor = NSColor(red: 0.015, green: 0.065, blue: 0.12, alpha: 1)
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
             panel.delegate = self
@@ -54,42 +58,98 @@ import SwiftUI
         skydive = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.sky.dive") != nil
     }
 
+    private let ocean = Color(red: 0.015, green: 0.065, blue: 0.12)
+    private let aqua = Color(red: 0.41, green: 0.96, blue: 0.88)
+    private let detail = Color(red: 0.76, green: 0.85, blue: 0.91)
+    @State private var entered = Date()
+
+    // Cut off the baked-in social preview text before scaling, even when
+    // someone resizes the window to a very tall or narrow aspect ratio.
+    private static let surface: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "underwater-v1", withExtension: "jpg"),
+              let image = NSImage(contentsOf: url),
+              let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let crop = pixels.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(pixels.width),
+                                                    height: CGFloat(pixels.height * 42 / 100))) else { return nil }
+        return NSImage(cgImage: crop, size: NSSize(width: CGFloat(crop.width), height: CGFloat(crop.height)))
+    }()
+
+    private var welcome: some View {
+        VStack(spacing: 7) {
+            TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { tick in
+                let age = max(0, tick.date.timeIntervalSince(entered))
+                WaterBadge(phase: reduceMotion ? 0.35 : (age / 5).truncatingRemainder(dividingBy: 1),
+                           pop: reduceMotion ? 1 : min(1, age / 0.65), speaking: false)
+                    .scaleEffect(1.34)
+                    .shadow(color: ocean.opacity(0.55), radius: 16, y: 5)
+                    .offset(y: reduceMotion ? 0 : sin(age * 1.6) * 2)
+            }
+            .frame(width: 128, height: 98)
+            .accessibilityHidden(true)
+            Text("Welcome to Scubadive")
+                .font(.system(size: 31, weight: .semibold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Text("Start with your voice. Add a screen or phone anytime.")
+                .font(.system(size: 14)).foregroundStyle(detail)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 22).padding(.top, 44).padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            ZStack {
+                LinearGradient(colors: [.cyan.opacity(0.42), ocean], startPoint: .top, endPoint: .bottom)
+                if let surface = Self.surface {
+                    GeometryReader { area in
+                        Image(nsImage: surface).resizable().scaledToFill()
+                            .frame(width: area.size.width, height: area.size.height, alignment: .top)
+                            .clipped()
+                    }
+                }
+                LinearGradient(stops: [
+                    .init(color: ocean.opacity(0.15), location: 0),
+                    .init(color: ocean.opacity(0.34), location: 0.34),
+                    .init(color: ocean.opacity(0.93), location: 0.72),
+                    .init(color: ocean, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .frame(height: 228).clipped().accessibilityHidden(true)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().frame(width: 68, height: 68).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Welcome to Scubadive").font(.title.bold())
-                    Text("Start with your voice. Add a screen or phone anytime.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(22)
-            .background(LinearGradient(colors: [.cyan.opacity(0.18), .mint.opacity(0.05)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing))
-            Divider()
             ScrollView {
-                VStack(spacing: 12) {
-                    section(.voice, "waveform", "Talk on this Mac",
-                            live.phase == .talking ? "Live now" : "Start here") { voice }
-                    section(.desktop, "display", "Show your screen",
-                            screen && control ? "Access granted" : "Optional") { desktop }
-                    section(.phone, "iphone", "Connect your phone",
-                            session.online ? "Connected" : session.trusted ? "Paired" : "Optional") { phone }
+                VStack(spacing: 0) {
+                    welcome
+                    VStack(spacing: 10) {
+                        section(.voice, "waveform", "Talk on this Mac",
+                                live.phase == .talking ? "Live now" : "Start here") { voice }
+                        section(.desktop, "display", "Show your screen",
+                                screen && control ? "Access granted" : "Optional") { desktop }
+                        section(.phone, "iphone", "Connect your phone",
+                                session.online ? "Connected" : session.trusted ? "Paired" : "Optional") { phone }
+                    }
+                    .frame(maxWidth: 620)
+                    .padding(.horizontal, 26).padding(.bottom, 16)
                 }
-                .padding(20)
             }
-            Divider()
+            .scrollBounceBehavior(.basedOnSize)
+            .ignoresSafeArea(.container, edges: .top)
             HStack {
                 Button { refresh() } label: { Label("Check again", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.plain).foregroundStyle(detail)
                 Spacer()
-                Button("Done") { GettingStarted.shared.close() }.keyboardShortcut(.cancelAction)
+                Button("Done") { GettingStarted.shared.close() }
+                    .keyboardShortcut(.cancelAction).buttonStyle(.plain)
+                    .padding(.horizontal, 17).padding(.vertical, 7)
+                    .background(.white.opacity(0.09), in: Capsule())
             }
-            .padding(.horizontal, 22).padding(.vertical, 14)
+            .frame(maxWidth: 620)
+            .padding(.horizontal, 28).padding(.vertical, 14)
         }
+        .font(.system(size: 14)).foregroundStyle(.white).tint(aqua)
+        .background(ocean.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refresh() }
     }
@@ -104,12 +164,14 @@ import SwiftUI
                 }
             } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: symbol).font(.title3).foregroundStyle(.teal).frame(width: 24)
-                    Text(title).font(.headline)
+                    Image(systemName: symbol).font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(aqua).frame(width: 32, height: 32)
+                        .background(aqua.opacity(0.1), in: Circle())
+                    Text(title).font(.system(size: 15, weight: .semibold))
                     Spacer()
-                    Text(tag).font(.callout).foregroundStyle(.secondary)
+                    Text(tag).font(.system(size: 12, weight: .medium)).foregroundStyle(tag == "Optional" ? detail : aqua)
                     Image(systemName: "chevron.right").font(.caption.bold())
-                        .foregroundStyle(.secondary).rotationEffect(.degrees(open ? 90 : 0))
+                        .foregroundStyle(detail).rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .contentShape(Rectangle())
             }
@@ -120,9 +182,11 @@ import SwiftUI
                 content().fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.1)))
+        .padding(.horizontal, 17).padding(.vertical, open ? 16 : 12)
+        .background(open ? Color(red: 0.035, green: 0.15, blue: 0.215) : Color.white.opacity(0.055),
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(open ? aqua.opacity(0.38) : .white.opacity(0.12)))
     }
 
     private var voice: some View {
@@ -134,14 +198,17 @@ import SwiftUI
                 settings("Microphone settings", pane: "Microphone")
             }
             Text("Choose Start Live to send your voice to OpenAI. Your project pays for the session and delegated work. Muting keeps it running. The square button ends the call.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(detail)
             Button {
                 GettingStarted.shared.close()
                 LivePanel.shared.show()
             } label: {
-                Label("Open Scubadive Live", systemImage: "waveform").frame(maxWidth: .infinity)
+                Label("Open Scubadive Live", systemImage: "waveform")
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(ocean)
+                    .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    .background(aqua, in: Capsule())
             }
-            .controlSize(.large).buttonStyle(.borderedProminent).disabled(live.phase != .idle)
+            .buttonStyle(.plain).disabled(live.phase != .idle)
         }
     }
 
@@ -155,7 +222,7 @@ import SwiftUI
                 Button("Open control settings…") { session.openControlSettings() }
             }
             Text("Review each batch of clicks or keystrokes before it runs. If macOS asks you to reopen Scubadive, quit from the dive mask menu first.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(detail)
         }
     }
 
@@ -168,7 +235,7 @@ import SwiftUI
                 Link("iPhone build guide ↗", destination: URL(string: "https://github.com/HamedMP/scubadive/tree/main/ios")!)
             }
             Text("Allow Camera to scan, or enter the code instead. Allow Microphone when you want to speak. Allow Local Network if prompted for a direct connection.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(detail)
             Divider()
             Text("For a quick test, open browser pairing on this Mac and scan the QR with your phone camera. Audio plays through the Mac’s speakers or headphones.")
             Link("Open browser pairing ↗", destination: URL(string: "https://scubadive.dev/pair")!)
@@ -186,21 +253,23 @@ import SwiftUI
             Text(skydive
                  ? "For Skydive, enable Control Skydive’s microphone before pairing. This allows phone control of Skydive and the Mac input."
                  : "Skydive is optional. Leave Control Skydive’s microphone off for other apps.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(detail)
             Divider()
             Text("For iPhone Live, pair the app over WebRTC. Keep the phone mic muted, choose Allow one phone call in Live on your Mac, then start Live on your iPhone. The API key stays on your Mac.")
-            Text("Disconnect keeps your pairing. Unpair removes access.").foregroundStyle(.secondary)
+            Text("Disconnect keeps your pairing. Unpair removes access.").foregroundStyle(detail)
         }
     }
 
     private func check(_ title: String, _ allowed: Bool, _ pending: String) -> some View {
         HStack {
             Image(systemName: allowed ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(allowed ? Color.green : Color.secondary)
+                .foregroundStyle(allowed ? aqua : detail)
             Text(title).fontWeight(.medium)
             Spacer()
-            Text(allowed ? "Ready" : pending).font(.callout).foregroundStyle(.secondary)
+            Text(allowed ? "Ready" : pending).font(.callout).foregroundStyle(allowed ? aqua : detail)
         }
+        .padding(.vertical, 9).padding(.horizontal, 11)
+        .background(ocean.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func settings(_ title: String, pane: String) -> some View {

@@ -10,6 +10,15 @@ import Foundation
     }
 
     static func main() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
+        let notch = NotchLayout(screen: screen, inset: 38,
+            left: CGRect(x: 0, y: 1131, width: 790, height: 38),
+            right: CGRect(x: 1010, y: 1131, width: 790, height: 38))
+        try check(notch?.frame(expanded: false) == CGRect(x: 742, y: 1131, width: 316, height: 38), "Notch fit")
+        try check(notch?.contains(CGPoint(x: 900, y: 1169), expanded: false) == true, "Camera hover")
+        try check(notch?.contains(CGPoint(x: 720, y: 1060), expanded: true) == true, "Expanded controls")
+        try check(notch?.contains(CGPoint(x: 720, y: 1060), expanded: false) == false, "Collapsed controls")
+        try check(NotchLayout(screen: screen, inset: 0, left: nil, right: nil) == nil, "External monitor")
         let sizes = try ["", "a=max-message-size:0", "v=0\r\na=max-message-size:32768\r\n"].map(LiveProtocol.messageLimit)
         precondition(sizes == [65536, 262144, 32768])
         precondition((try? LiveProtocol.messageLimit("a=max-message-size:400")) == nil)

@@ -64,6 +64,7 @@ diff -u - "$work/files" <<'LIST'
 ./Contents/MacOS/ScubadiveScreen
 ./Contents/MacOS/scubadive
 ./Contents/Resources/Scubadive.icns
+./Contents/Resources/underwater-v1.jpg
 ./Contents/_CodeSignature/CodeResources
 LIST
 for file in LICENSE THIRD_PARTY.md qr-license.txt; do

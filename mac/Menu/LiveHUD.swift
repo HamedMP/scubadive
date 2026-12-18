@@ -3,6 +3,10 @@ import Combine
 import SwiftUI
 
 private final class BadgePanel: NSPanel {
+    var atScreenEdge = false
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        atScreenEdge ? frameRect : super.constrainFrameRect(frameRect, to: screen)
+    }
     var typing = false
     override var canBecomeKey: Bool { typing }
     override var canBecomeMain: Bool { false }
@@ -14,6 +18,11 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
 
 @MainActor final class LiveHUD: NSObject, NSWindowDelegate {
     static let shared = LiveHUD()
+    private var notch: BadgePanel?
+    private let notchState = NotchState()
+    private var layout: NotchLayout?
+    private var hoverTimer: Timer?
+    private var changedAt: TimeInterval?
     private var bubble: BadgePanel?
     private var controls: BadgePanel?
     private var editor: BadgePanel?
@@ -66,6 +75,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                 self.approval = nil
                 if let review {
                     self.endTyping()
+                    self.setNotchTyping(false)
                     if review.approve == "Open browser" {
                         let id = review.id
                         self.approval = self.panel(BrowserPrompt { allow in
@@ -79,8 +89,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         }
         position()
         captions?.orderFrontRegardless()
-        if editor == nil { controls?.orderFrontRegardless() }
-        bubble?.orderFrontRegardless()
+        if layout == nil { showFloatingControls() }
     }
 
     fileprivate func beginTyping() {
@@ -100,7 +109,9 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        if let panel = notification.object as? BadgePanel, panel === editor { endTyping() }
+        guard let panel = notification.object as? BadgePanel else { return }
+        if panel === editor { endTyping() }
+        if panel === notch { setNotchTyping(false) }
     }
 
     private func endTyping() {
@@ -108,7 +119,11 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         editor = nil
         remove(input)
         position()
-        controls?.orderFrontRegardless()
+        if layout == nil { showFloatingControls() }
+    }
+
+    private func showFloatingControls() {
+        if editor == nil { controls?.orderFrontRegardless() }
         bubble?.orderFrontRegardless()
     }
 
@@ -120,6 +135,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     }
 
     func hide() {
+        clearNotch()
         reviewObserver = nil
         statusObserver = nil
         for panel in [editor, controls, captions, bubble, approval] { remove(panel) }
@@ -130,16 +146,99 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         approval = nil
     }
 
+    private func clearNotch() {
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        changedAt = nil
+        remove(notch)
+        notch = nil
+        layout = nil
+        notchState.expanded = false
+        notchState.typing = false
+    }
+
+    private func setNotchTyping(_ active: Bool) {
+        guard let notch, notchState.typing != active else { return }
+        notchState.typing = active
+        notch.typing = active
+        if active {
+            notch.makeKeyAndOrderFront(nil)
+        } else if notch.isKeyWindow {
+            notch.orderOut(nil)
+            notch.orderFrontRegardless()
+        }
+    }
+
+    // Poll only during Live. Tracking the pointer position also works over
+    // the camera cutout, where there is no visible view to receive a hover.
+    @objc private func trackPointer() {
+        guard let layout, let notch else { return }
+        let expanded = notchState.expanded
+        let inside = layout.contains(NSEvent.mouseLocation, expanded: expanded)
+        let wanted = inside || notchState.typing || approval != nil || NSWorkspace.shared.isVoiceOverEnabled
+        if wanted == expanded { changedAt = nil; return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if changedAt == nil { changedAt = now }
+        guard now - (changedAt ?? now) >= (wanted ? 0.08 : 0.32) else { return }
+        changedAt = nil
+        notch.ignoresMouseEvents = !wanted
+        notchState.expanded = wanted
+        if wanted && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let effect = CATransition()
+            effect.type = .fade
+            effect.duration = 0.16
+            notch.contentView?.layer?.add(effect, forKey: "expand")
+        }
+        position()
+    }
+
+    private func updateNotch(on screen: NSScreen) {
+        let next = NotchLayout(screen: screen.frame, inset: screen.safeAreaInsets.top,
+                               left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea)
+        guard next != layout else { return }
+        clearNotch()
+        guard let next else { showFloatingControls(); return }
+        layout = next
+        if let input = editor { editor = nil; remove(input) }
+        controls?.orderOut(nil)
+        bubble?.orderOut(nil)
+        let view = NotchView(layout: next, state: notchState, live: LiveSession.shared) { [weak self] in
+            self?.setNotchTyping($0)
+        }
+        let frame = next.frame(expanded: false)
+        let island = panel(view, width: frame.width, height: frame.height)
+        island.atScreenEdge = true
+        island.delegate = self
+        island.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        island.ignoresMouseEvents = true
+        island.contentView?.wantsLayer = true
+        island.setFrame(frame, display: true)
+        island.orderFrontRegardless()
+        notch = island
+        let timer = Timer(timeInterval: 0.08, target: self, selector: #selector(trackPointer), userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        hoverTimer = timer
+    }
+
     @objc private func position() {
-        guard let screen = NSScreen.screens.first, let bar = editor ?? controls else { return }
+        guard controls != nil, let screen = NSScreen.screens.first else { return }
+        updateNotch(on: screen)
+        guard let bar = editor ?? controls else { return }
         let top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
         func place(_ panel: BadgePanel?, _ y: CGFloat) {
             guard let panel else { return }
-            panel.setFrameTopLeftPoint(NSPoint(x: round(screen.frame.midX - panel.frame.width / 2), y: y))
+            panel.setFrameTopLeftPoint(NSPoint(x: round((layout?.center ?? screen.frame.midX) - panel.frame.width / 2), y: y))
         }
-        place(bubble, top)
-        place(bar, top - 48)
-        let bottom = top - 48 - bar.frame.height
+        let bottom: CGFloat
+        if let layout, let notch {
+            let frame = layout.frame(expanded: notchState.expanded)
+            notch.setFrame(frame, display: true)
+            bottom = frame.minY
+        } else {
+            place(bubble, top)
+            place(bar, top - 48)
+            bottom = top - 48 - bar.frame.height
+        }
         place(approval, bottom - 6)
         place(captions, bottom - (approval == nil ? 0 : 44))
     }
@@ -519,5 +618,89 @@ private struct AquaMask: View {
         return WaterDrop(size: size)
             .opacity(min(1, sin(.pi * age) * 2))
             .offset(x: x, y: CGFloat(-2 - age * 45))
+    }
+}
+
+@MainActor private final class NotchState: ObservableObject {
+    @Published var expanded = false
+    @Published var typing = false
+}
+
+private struct NotchView: View {
+    let layout: NotchLayout
+    @ObservedObject var state: NotchState
+    @ObservedObject var live: LiveSession
+    let type: (Bool) -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                WaterBadge(phase: 0.35, pop: 1, speaking: false)
+                    .scaleEffect(min(0.44, (layout.height - 6) / 63))
+                    .frame(width: 48, height: layout.height)
+                Color.clear.frame(width: layout.gap, height: layout.height)
+                HStack(spacing: 3) {
+                    if live.allowDesktop {
+                        Image(systemName: "display").font(.caption2).foregroundStyle(.orange)
+                            .accessibilityLabel("Sharing primary screen")
+                    }
+                    Image(systemName: live.muted ? "mic.slash.fill" : "waveform")
+                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !live.muted)
+                        .foregroundStyle(live.muted ? Color.orange : .mint)
+                        .accessibilityLabel(live.muted ? "Muted" : "Live")
+                }.frame(width: 48)
+            }.frame(height: layout.height)
+            if state.expanded {
+                HStack(spacing: 10) {
+                    Button { live.toggleMute() } label: {
+                        Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
+                            .foregroundStyle(live.muted ? Color.orange : .mint)
+                            .frame(width: 30, height: 34).contentShape(Rectangle())
+                    }.accessibilityLabel(live.muted ? "Unmute" : "Mute")
+                    if state.typing {
+                        TextField("Type a message", text: $draft)
+                            .textFieldStyle(.plain).focused($focused)
+                            .onSubmit {
+                                let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                                guard !message.isEmpty else { return }
+                                draft = ""
+                                type(false)
+                                live.submitText(message)
+                            }
+                            .onExitCommand { draft = ""; type(false) }
+                            .task { focused = true }
+                    } else {
+                        Button { type(true) } label: {
+                            Text(working(live.status) ? "Working" : live.muted ? "Mic off · Type a message" : "Talk or type")
+                                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).contentShape(Rectangle())
+                        }.disabled(working(live.status) || live.review != nil)
+                    }
+                    StopDisc { live.stop() }
+                }
+                .font(.system(size: 16, weight: .medium)).buttonStyle(.plain)
+                .padding(.horizontal, 9).frame(height: 44)
+                .background(Color(white: 0.14), in: Capsule())
+                .padding(.top, 4)
+                HStack {
+                    Text(live.allowDesktop ? "Sharing primary screen" : "Screen sharing off")
+                        .foregroundStyle(live.allowDesktop ? Color.orange : .white.opacity(0.8))
+                    Spacer()
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        let left = live.secondsRemaining
+                        Text(String(format: "%d:%02d left", left / 60, left % 60))
+                            .monospacedDigit().foregroundStyle(left <= 60 ? Color.orange : .white)
+                    }
+                }
+                .padding(.horizontal, 9).font(.system(size: 13)).frame(height: 37)
+            }
+        }
+        .padding(.horizontal, state.expanded ? 16 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(.white).environment(\.colorScheme, .dark)
+        .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 24 : 12,
+                                                       bottomTrailingRadius: state.expanded ? 24 : 12))
     }
 }
