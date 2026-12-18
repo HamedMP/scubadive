@@ -1,8 +1,8 @@
 # Scubadive menu bar app
 
-The [Mac alpha.3 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). Open **Scubadive Live** from the dive mask menu to start a paid OpenAI API call on your Mac or authorize one call on a paired iPhone. A virtual microphone is installed separately for phone pairing.
+The [Mac alpha.4 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.4) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). Open **Scubadive Live** from the dive mask menu to start a paid OpenAI API call on your Mac or authorize one call on a paired iPhone. A virtual microphone is installed separately for phone pairing.
 
-Choose **Home** in the dive mask menu for Live, phone controls, Canvas and settings. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
+Launching or reopening the app opens **Home**. Closing Home keeps the dive mask in the menu bar. Choose **Home** there for Live, phone controls, Canvas and settings. For a menu-only launch, use `open Scubadive.app --args --background` when the app is closed. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
 
 During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 

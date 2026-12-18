@@ -4,7 +4,7 @@ Grant access for the feature you’re using. To hear your phone in a laptop brow
 
 ## Check the Mac
 
-In Mac alpha.3, open **Getting started** from the dive mask menu. Opening this guide checks access without starting a call. **Ready** means permission is available. **Asked when you start** means the first request is still ahead. **Check access** or **Access needed** means you should review the corresponding setting.
+In Mac alpha.4, open **Getting started** from the dive mask menu. Opening this guide checks access without starting a call. **Ready** means permission is available. **Asked when you start** means the first request is still ahead. **Check access** or **Access needed** means you should review the corresponding setting.
 
 You can also use **System Settings → Privacy & Security**.
 

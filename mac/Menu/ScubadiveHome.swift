@@ -14,6 +14,7 @@ import SwiftUI
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
             panel.isReleasedWhenClosed = false
+            panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
             panel.sharingType = .none
             panel.delegate = self
@@ -24,7 +25,9 @@ import SwiftUI
             panel.center()
             window = panel
         }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
     }
 
     func close() { window?.close() }

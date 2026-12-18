@@ -23,6 +23,6 @@ Keep the QR, code, link and digits private. If another phone requests access, ca
 
 - Browsers remember one peer per site and browser profile. After a reload, choose **Resume laptop audio** if prompted.
 - The iPhone app stores its pairing in the device Keychain. Safari has a separate pairing.
-- In Mac alpha.3, **Remember this phone in Keychain** is on by default. Switch it off before pairing for temporary access.
+- In Mac alpha.4, **Remember this phone in Keychain** is on by default. Switch it off before pairing for temporary access.
 
 Choose **Unpair** on the phone or **Unpair phone** on the computer to revoke trust. If one device was offline, unpair there too. Read [Privacy](/docs/privacy) for storage details.

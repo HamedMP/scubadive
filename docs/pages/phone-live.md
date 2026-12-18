@@ -1,6 +1,6 @@
 # Authorize an iPhone Live call
 
-Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.3 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
+Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.4 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
 
 ## Connect the devices
 

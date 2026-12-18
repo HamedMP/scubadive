@@ -2,7 +2,7 @@
 
 The [English listing](en-US.md) and [review notes](review-notes.txt) are drafts for the build with phone pairing, screen viewing and [Scubadive Live](../../docs/live.md). Existing screenshot drafts cover pairing. Record updated screens from the actual release candidate.
 
-**Review access is still unresolved.** Browser pairing and the Live setup screen can be reviewed without credentials. A full Live test requires a compatible WebRTC-paired Mac with an authorized paid OpenAI project. Mac alpha.3 supports authorization through WebRTC pairing. The hosted invite broker is unavailable. Before submission, arrange and verify a developer-funded review path that requires no reviewer credentials, or remove unavailable functionality from the submitted build and update the drafts. Never put API keys, one-time invites, real pairing codes or private links in review materials.
+**Review access is still unresolved.** Browser pairing and the Live setup screen can be reviewed without credentials. A full Live test requires a compatible WebRTC-paired Mac with an authorized paid OpenAI project. Mac alpha.4 supports authorization through WebRTC pairing. The hosted invite broker is unavailable. Before submission, arrange and verify a developer-funded review path that requires no reviewer credentials, or remove unavailable functionality from the submitted build and update the drafts. Never put API keys, one-time invites, real pairing codes or private links in review materials.
 
 ## Where to publish
 

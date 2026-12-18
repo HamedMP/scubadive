@@ -1,6 +1,6 @@
 # Start a Live call on your computer
 
-Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.3](/docs/installation). Windows and Linux clients are available from source.
+Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.4](/docs/installation). Windows and Linux clients are available from source.
 
 ## Prepare for your first call
 

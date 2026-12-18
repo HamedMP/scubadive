@@ -1,6 +1,6 @@
 # Scubadive Live
 
-[Mac alpha.3](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
+[Mac alpha.4](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.4) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
 
 Check [model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Video and delegated work can increase usage, and [WebRTC initialization can incur a charge](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) even when setup fails. Mute keeps the call and any video running. Choose **End Live** to stop. The clients have a ten-minute timer after startup. It cannot enforce a spending limit.
 
@@ -20,7 +20,7 @@ Windows and Linux offer **Use saved key** at startup and **Forget saved key…**
 
 ## Start on iPhone with a Mac authorization
 
-1. Build the [iPhone app](../ios/README.md) and install Mac alpha.3 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
+1. Build the [iPhone app](../ios/README.md) and install Mac alpha.4 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
 2. On the Mac, open Live, enter or select your key and choose **Allow one phone call**. Keep the panel open. Cancel an unused grant there if needed.
 3. On iPhone, choose **Scubadive Live → Paired Mac**. Check any location hint, then tap **Start Live** within two minutes. One valid setup request consumes the grant even if connection fails. Authorize again for a retry.
 4. Choose **Share camera** to send rear-camera video. End the call on the iPhone. Leaving the app ends Live, even if background audio is enabled for pairing.

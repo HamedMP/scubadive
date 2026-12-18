@@ -80,6 +80,21 @@ enum DiveMask {
         distributed.addObserver(self, selector: #selector(resumeDesktop),
                                 name: .init("com.apple.screenIsUnlocked"), object: nil)
         Session.shared.resumeDesktop()
+        if !Session.shared.dryRun && !CommandLine.arguments.contains("--background") {
+            ScubadiveHome.shared.show()
+        }
+    }
+
+    // Finder, Spotlight and Launchpad send a reopen event when the menu
+    // helper is already running. A status item alone is not a visible Home.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !Session.shared.dryRun else { return false }
+        if LiveSession.shared.phase == .idle {
+            ScubadiveHome.shared.show()
+        } else {
+            LivePanel.shared.show()
+        }
+        return false
     }
 
     @objc private func suspendDesktop(_ note: Notification) { LivePanel.shared.dismiss(); LiveWorkspace.shared.clear(); Session.shared.suspendDesktop() }

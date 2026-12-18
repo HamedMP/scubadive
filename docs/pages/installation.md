@@ -1,13 +1,13 @@
 # Install Scubadive on Mac
 
-Scubadive alpha.3 runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
+Scubadive alpha.4 runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
 
 ## Install the preview
 
 1. Choose **Apple menu → About This Mac**. Check for an Apple chip and macOS 14 or newer.
-2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.3/Scubadive-macOS-arm64.zip). This [alpha.3 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.3) is signed with Developer ID and notarized by Apple.
+2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.4/Scubadive-macOS-arm64.zip). This [alpha.4 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.4) is signed with Developer ID and notarized by Apple.
 3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
-4. Click the dive mask in the menu bar and choose **Getting started**. Check [permissions](/docs/permissions), review the audio setup or open the iPhone guide. Choose **Home** to find Live, Canvas, phone controls and settings.
+4. Home opens when you launch Scubadive. If you close it, open the app again or choose **Home** from the dive mask menu. Choose **Getting started**. Check [permissions](/docs/permissions), review the audio setup or open the iPhone guide. Choose **Home** to find Live, Canvas, phone controls and settings.
 
 ## Choose a first task
 
@@ -23,7 +23,7 @@ Leave your usual speakers and physical microphone selected in **System Settings 
 
 ## Build from source
 
-This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.3 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.3.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
+This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.4 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.4.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
 
 ```sh
 ./mac/Menu/build.sh

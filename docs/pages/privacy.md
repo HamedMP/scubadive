@@ -15,7 +15,7 @@ The QR scanner processes images locally. When you unmute, the laptop receives yo
 
 **Disconnect** keeps the approval. Choose **Unpair** to revoke it. If the other device is offline, unpair there separately. Stop [screen sharing](/docs/screen) on the laptop before handing it to someone else.
 
-Browsers keep an encrypted pairing in the current site profile. The iPhone app uses its own device-only Keychain entry. Mac alpha.3 remembers one phone in Keychain by default. Turn off **Remember this phone in Keychain** before pairing for temporary access.
+Browsers keep an encrypted pairing in the current site profile. The iPhone app uses its own device-only Keychain entry. Mac alpha.4 remembers one phone in Keychain by default. Turn off **Remember this phone in Keychain** before pairing for temporary access.
 
 ## Manage Live data
 

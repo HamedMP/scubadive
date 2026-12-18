@@ -28,7 +28,7 @@ Start sharing on the laptop. Check Screen Recording access on Mac or select a wi
 
 ## Live or Canvas is missing
 
-Quit older copies and [install Mac alpha.3](/docs/installation) for [Live](/docs/live) and [Canvas](/docs/canvas). For [Phone Live](/docs/phone-live), use the iPhone app and authorize a single call from the Mac app over WebRTC. The hosted invite preview is disabled.
+Quit older copies and [install Mac alpha.4](/docs/installation) for [Live](/docs/live) and [Canvas](/docs/canvas). For [Phone Live](/docs/phone-live), use the iPhone app and authorize a single call from the Mac app over WebRTC. The hosted invite preview is disabled.
 
 ## Still stuck?
 

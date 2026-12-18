@@ -2,7 +2,7 @@
 
 ## Mac menu
 
-On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.3/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Open **Getting started** in the dive mask menu to check access. Alpha.3 includes [Live](live.md) and a transparent Canvas. During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
+On Apple silicon with macOS 14 or later, [download the notarized preview](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.4/Scubadive-macOS-arm64.zip). Quit any previous copy, unzip the download, move Scubadive to Applications and open it. Open **Getting started** in the dive mask menu to check access. Alpha.4 includes [Live](live.md) and a transparent Canvas. During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
 The ZIP includes no driver. For phone audio, install [BlackHole 2ch](https://existential.audio/blackhole/) or the experimental [Scubadive Mic](../mac/Driver/README.md) separately. Scubadive prefers its own driver if both are available. To build from source, install Rust and full Xcode and run these commands from the repository root.
 
