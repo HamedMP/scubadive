@@ -251,7 +251,29 @@ import CoreImage.CIFilterBuiltins
         }
     }
 
-    private func restoreDevices() {
+    func chooseInput(_ uid: String) {
+        guard !dryRun, !changingAudio, desktopActive, phase == .idle || phase == .paired else { return }
+        changingAudio = true
+        audioNotice = ""
+        if phase == .idle {
+            restoreDevices(inputUID: uid)
+            return
+        }
+        // Serialize a live switch with mic, mute and reconnect requests.
+        guard let input else { inputChanged(false); return }
+        let encoded = Data(uid.utf8).base64EncodedString()
+        do { try input.write(contentsOf: Data(("local-input " + encoded + "\n").utf8)) }
+        catch { inputChanged(false) }
+    }
+
+    private func inputChanged(_ ok: Bool) {
+        changingAudio = false
+        audioNotice = ok ? "Mac input changed. Your phone mic is off." :
+            "Couldn’t switch inputs. Check that the device is connected and Skydive is muted."
+        if ok { message = "" }
+    }
+
+    private func restoreDevices(inputUID: String? = nil) {
         guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else {
             changingAudio = false
             return
@@ -261,7 +283,7 @@ import CoreImage.CIFilterBuiltins
             let ok = await Task.detached {
                 let child = Process()
                 child.executableURL = directory.appendingPathComponent("ScubadiveBridge")
-                child.arguments = ["--restore-audio"]
+                child.arguments = inputUID.map { ["--set-input", $0] } ?? ["--restore-audio"]
                 var env = ProcessInfo.processInfo.environment
                 saved.apply(to: &env)
                 child.environment = env
@@ -272,6 +294,7 @@ import CoreImage.CIFilterBuiltins
                 child.waitUntilExit()
                 return child.terminationStatus == 0
             }.value
+            if inputUID != nil { inputChanged(ok); return }
             changingAudio = false
             audioNotice = ok ? "Normal Mac audio is ready." : "Check Skydive is muted, then restore audio in Sound settings."
         }
@@ -475,10 +498,19 @@ import CoreImage.CIFilterBuiltins
             screenError = "Couldn’t start sharing. Check Screen Recording in System Settings, then try again."
         } else if line == "SCUBA launcher-busy" && phase == .paired {
             message = "Skydive is already listening or connecting. Mute it here on your Mac, then tap the phone mic again."
+        } else if line == "SCUBA input-changed" || line == "SCUBA input-denied" {
+            inputChanged(line == "SCUBA input-changed")
+        } else if line == "SCUBA access-denied" {
+            message = "Allow Scubadive in Privacy & Security → Accessibility."
+        } else if line == "SCUBA input-unavailable" {
+            message = "Couldn’t select " + microphone + ". Check the driver and reconnect."
+        } else if line == "SCUBA connection-failed" {
+            message = "Skydive didn’t start listening. Check its connection and account access, then try again."
         } else if line == "SCUBA launcher-unavailable" && phase == .paired {
-            message = "Open Skydive and leave it muted. Tap the phone mic again. You’re still paired."
+            message = "Couldn’t find Skydive’s mic button. Show the English launcher and try again."
         } else if line == "SCUBA voice-ready" && phase == .paired {
             message = ""
+            audioNotice = ""
         } else if line == "SCUBA ended" {
             if phase == .confirming || phase == .approve { message = "Pairing failed or expired." }
             phase = .stopping

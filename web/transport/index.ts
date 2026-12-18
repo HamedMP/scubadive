@@ -37,7 +37,7 @@ function response(data: unknown) {
     window.dispatchEvent(new CustomEvent("scubadive-screen", { detail: reply.screen }));
     return;
   }
-  const { id, status, session, skydive } = reply;
+  const { id, status, session, skydive, input } = reply;
   const job = pending.get(id);
   if (!job) return;
   if (job.path === "/pair" && status === 200) {
@@ -47,6 +47,7 @@ function response(data: unknown) {
   } else {
     const headers: Record<string, string> = job.path === "/ping" && status === 204 && skydive === true
       ? { "x-scubadive-skydive": "on" } : {};
+    if (job.path === "/ping" && status === 204 && input) headers["x-scubadive-input"] = "on";
     job.finish(new Response(null, { status, headers }));
   }
 }
@@ -243,7 +244,8 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
           } else {
             const skydive = path === "/ping" && result.status === 204
               ? result.headers.get("x-scubadive-skydive") === "on" : undefined;
-            send(channel, { id, status: result.status, session, skydive });
+            const input = skydive && result.headers.get("x-scubadive-input") === "on";
+            send(channel, { id, status: result.status, session, skydive, input });
           }
           if (path === "/end" && result.ok) {
             ended = true;

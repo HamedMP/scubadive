@@ -3,6 +3,7 @@ import CryptoKit
 
 @MainActor protocol Transport: AnyObject {
     var skydiveAvailable: Bool { get }
+    var inputAvailable: Bool { get }
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data)
     func close()
 }
@@ -56,6 +57,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private let session: URLSession
     private(set) var screenAvailable: Bool?
     private(set) var skydiveAvailable = false
+    private(set) var inputAvailable = false
 
     init(origin: String) {
         self.origin = origin
@@ -86,6 +88,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             throw URLError(.badServerResponse)
         }
         if path == "/ping", http.statusCode == 204 {
+            inputAvailable = http.value(forHTTPHeaderField: "x-scubadive-input") == "on"
             skydiveAvailable = http.value(forHTTPHeaderField: "x-scubadive-skydive") == "on"
             if let value = http.value(forHTTPHeaderField: "x-scubadive-screen") {
                 screenAvailable = value == "on"

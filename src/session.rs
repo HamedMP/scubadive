@@ -135,6 +135,9 @@ impl Session {
         match self.sink.start() {
             Ok(crate::audio::Start::Ready) => (),
             Ok(crate::audio::Start::LauncherUnavailable) => return StatusCode::FAILED_DEPENDENCY,
+            Ok(crate::audio::Start::AccessibilityDenied) => return StatusCode::FORBIDDEN,
+            Ok(crate::audio::Start::InputUnavailable) => return StatusCode::UNPROCESSABLE_ENTITY,
+            Ok(crate::audio::Start::ConnectionFailed) => return StatusCode::BAD_GATEWAY,
             Ok(crate::audio::Start::AlreadyListening) => return StatusCode::PRECONDITION_FAILED,
             Err(e) => {
                 eprintln!("Cannot start microphone: {e:#}");
@@ -170,11 +173,30 @@ impl Session {
         self.last_audio = Some(Instant::now());
         StatusCode::NO_CONTENT
     }
+    // A device UID is only accepted on the local menu's private pipe.
+    pub fn local_input(&mut self, encoded: &str) -> bool {
+        self.mute(self.turn);
+        if self.ended {
+            return false;
+        }
+        self.sink.local_input(encoded).unwrap_or_else(|_| {
+            self.ended = true;
+            false
+        })
+    }
     pub fn control(&mut self, action: crate::audio::AppAction) -> StatusCode {
         // A phone can send commands before its mute request arrives.
         self.mute(self.turn);
         if self.ended {
             return StatusCode::SERVICE_UNAVAILABLE;
+        }
+        if self.paused
+            && matches!(
+                action,
+                crate::audio::AppAction::PhoneInput | crate::audio::AppAction::BuiltInInput
+            )
+        {
+            return StatusCode::LOCKED;
         }
         match self.sink.control(action) {
             Ok(true) => StatusCode::NO_CONTENT,
@@ -216,6 +238,12 @@ mod tests {
         assert!(s.authorized(&key));
         assert_eq!(s.write(1, 1, &[0; FRAME]), 409);
         assert_eq!(s.start(2), 423);
+        for action in [
+            crate::audio::AppAction::BuiltInInput,
+            crate::audio::AppAction::PhoneInput,
+        ] {
+            assert_eq!(s.control(action), 423);
+        }
         s.set_paused(false);
         assert_eq!(s.start(2), 409);
         assert_eq!(s.start(3), 204);

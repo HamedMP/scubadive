@@ -355,6 +355,7 @@ body:has(#viewer.expanded) #skydive { visibility: hidden; }
   background: #ffffff0f;
   margin-top: 8px;
 }
+#inputChoices h3 { font-size: 14px; margin: 14px 0 0; color: #d3efff; }
 #skydiveDialog #openSkydive { background: #9dfbe6; color: #002832; }
 #skydiveDialog #stopSkydive { color: #ffc4bc; }
 #skydiveDialog #confirmStop { background: #ffb8ac; color: #460e0b; }

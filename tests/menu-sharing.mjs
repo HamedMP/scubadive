@@ -96,7 +96,7 @@ try {
   const calls = [];
   const local = new URL(relay).origin;
   // No real Mac is involved. Simulate only its capabilities and app responses.
-  await laptop.route(local+"/ping", route=>route.fulfill({status:204, headers:{"x-scubadive-skydive":"on"}}));
+  await laptop.route(local+"/ping", route=>route.fulfill({status:204, headers:{"x-scubadive-skydive":"on","x-scubadive-input":"on"}}));
   await laptop.route(local+"/skydive/*", route => {
     calls.push(new URL(route.request().url()).pathname);
     return route.fulfill({status:204});
@@ -139,6 +139,13 @@ try {
   await phone.click("#toggle");
   await phone.waitForSelector('body[data-state="live"]');
   await phone.click("#skydive");
+  await phone.click("#macInput");
+  await phone.waitForFunction(()=>document.querySelector("#skydiveMessage").textContent.includes("Built-in microphone selected"));
+  await connected();
+  await phone.click("#phoneInput");
+  await phone.waitForFunction(()=>document.querySelector("#skydiveMessage").textContent.includes("Phone input selected"));
+  assert.deepEqual(calls.splice(0), ["/skydive/input-mac", "/skydive/input-phone"]);
+  console.log("Both Mac input choices passed and left the phone muted.");
   await phone.click("#openSkydive");
   await phone.waitForFunction(()=>document.querySelector("#skydiveMessage").textContent.includes("requested"));
   await connected();
@@ -147,6 +154,7 @@ try {
   assert.deepEqual(calls,["/skydive/open"]);
   await phone.click("#skydive");
   await phone.click("#stopSkydive");
+  assert.ok(await phone.locator("#inputChoices").isHidden());
   await phone.click("#confirmStop");
   await phone.waitForFunction(()=>document.querySelector("#skydiveMessage").textContent.includes("Quit requested"));
   assert.deepEqual(calls,["/skydive/open","/skydive/stop"]);

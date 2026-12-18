@@ -70,6 +70,16 @@ impl Sharing {
         tokio::spawn(async move {
             while let Some(line) = rx.recv().await {
                 match line.as_str() {
+                    _ if line.starts_with("local-input ") => {
+                        let ok = session
+                            .lock()
+                            .unwrap()
+                            .local_input(&line["local-input ".len()..]);
+                        eprintln!(
+                            "SCUBA {}",
+                            if ok { "input-changed" } else { "input-denied" }
+                        );
+                    }
                     "audio-pause" | "audio-resume" => {
                         let pause = line == "audio-pause";
                         let mut state = session.lock().unwrap();

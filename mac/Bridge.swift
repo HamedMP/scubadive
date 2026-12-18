@@ -60,6 +60,7 @@ private struct Route {
     let virtual: String
     let previous: AudioDevices.Snapshot
     let app: NSRunningApplication
+    var requestedVoice = false
 }
 
 // A missing launcher is not the same as a terminated process. A process
@@ -73,15 +74,19 @@ private func microphoneIsSafe(expected: NSRunningApplication? = nil) -> Bool {
     return control(app)?.0 == .idle
 }
 
+private func stableMute() -> Bool {
+    var count = 0
+    for _ in 0..<10 {
+        count = microphoneIsSafe() ? count + 1 : 0
+        if count == 4 { return true }
+        Thread.sleep(forTimeInterval: 0.1)
+    }
+    return false
+}
+
 private func resetAudio() -> Bool {
     AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
-    return AudioDevices.restore(AudioDevices.snapshot()) {
-        for sample in 0..<4 {
-            if sample > 0 { Thread.sleep(forTimeInterval: 0.1) }
-            guard microphoneIsSafe() else { return false }
-        }
-        return true
-    }
+    return AudioDevices.restore(AudioDevices.snapshot(), canExposeMicrophone: stableMute)
 }
 
 // Device and AX work is serialized. The main run loop can still notify the
@@ -89,7 +94,8 @@ private func resetAudio() -> Bool {
 private final class Bridge: @unchecked Sendable {
     private let guardOnly: Bool
     private let worker = DispatchQueue(label: "scubadive.bridge")
-    private var alreadyListening = false
+    private enum Failure: String { case busy, unavailable, access, input, connection }
+    private var failure = Failure.unavailable
     private var route: Route? // worker only
     private let gate = NSLock()
     private var closing = false // protected by gate
@@ -102,51 +108,61 @@ private final class Bridge: @unchecked Sendable {
         return !closing
     }
 
-    private func start() -> Bool {
-        alreadyListening = false
-        if guardOnly { return true }
-        guard route == nil, AXIsProcessTrusted(), active else { return false }
-        // The launcher can disappear while paired. Reopen it only when the
-        // approved phone explicitly asks to speak, never on a ping or scan.
-        let bundleID = skydiveID
-        func running() -> NSRunningApplication? {
-            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
+    // SwiftUI can briefly publish an empty hosting view while the launcher
+    // expands or Core Audio changes devices. Retry reads, never a press.
+    private func waitForControl(_ app: NSRunningApplication, until deadline: TimeInterval) -> (State, AXUIElement)? {
+        while active && !app.isTerminated && ProcessInfo.processInfo.systemUptime < deadline {
+            if let result = control(app) { return result }
+            Thread.sleep(forTimeInterval: 0.065)
         }
-        if running().flatMap(control) == nil {
-            let launch = Process()
-            launch.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            launch.arguments = ["-b", bundleID]
-            launch.standardInput = FileHandle.nullDevice
-            launch.standardOutput = FileHandle.nullDevice
-            try? launch.run()
-            let deadline = ProcessInfo.processInfo.systemUptime + 1.8
-            while active && ProcessInfo.processInfo.systemUptime < deadline {
-                if running().flatMap(control) != nil { break }
-                Thread.sleep(forTimeInterval: 0.1)
+        return nil
+    }
+
+    private func start() -> Bool {
+        failure = .unavailable
+        if guardOnly { return true }
+        guard route == nil, active else { return false }
+        guard AXIsProcessTrusted() else { failure = .access; return false }
+        func running() -> NSRunningApplication? {
+            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: skydiveID)
+            return apps.count == 1 ? apps.first : nil
+        }
+        let began = ProcessInfo.processInfo.systemUptime
+        var app = running()
+        var initial = app.flatMap { waitForControl($0, until: began + 0.22) }
+        if initial == nil {
+            // Reopen only on an explicit voice request, never from a ping.
+            _ = requestApp(open: true)
+            while active && ProcessInfo.processInfo.systemUptime < began + 2.2 {
+                app = running()
+                if let app {
+                    initial = waitForControl(app, until: began + 2.2)
+                    if initial != nil { break }
+                }
+                Thread.sleep(forTimeInterval: 0.075)
             }
         }
-        guard let app = running(), let (initial, _) = control(app) else { return false }
-        // Never take over an existing voice session or touch its audio route.
-        guard initial == .idle else {
-            alreadyListening = true
-            return false
-        }
+        guard let app, let initial else { return false }
+        guard initial.0 == .idle else { failure = .busy; return false }
+        failure = .input
         guard let virtual = AudioDevices.configuredUID, let previous = AudioDevices.currentInput,
-              active else {
-            log("Check the selected virtual microphone and Mac input.")
-            return false
-        }
+              active else { return false }
         route = Route(virtual: virtual, previous: AudioDevices.snapshot(), app: app)
-        guard active, AudioDevices.activate(virtual, replacing: previous),
-              let (state, button) = control(app), state == .idle,
-              active, AudioDevices.currentInput == virtual,
-              AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else {
-            return false
-        }
-        let deadline = ProcessInfo.processInfo.systemUptime + 2.5
+        guard active, AudioDevices.activate(virtual, replacing: previous) else { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        failure = .unavailable
+        guard let (state, button) = waitForControl(app, until: now + 0.8), state == .idle else { return false }
+        failure = .input
+        guard active, AudioDevices.currentInput == virtual else { return false }
+        failure = .connection
+        // A timed-out press may still have reached the launcher. Only a
+        // turn that attempted a press can own a subsequent mute or cancel.
+        route?.requestedVoice = true
+        guard AXUIElementPerformAction(button, kAXPressAction as CFString) == .success else { return false }
+        let deadline = min(began + 6.0, ProcessInfo.processInfo.systemUptime + 4.5)
         while active && ProcessInfo.processInfo.systemUptime < deadline {
             Thread.sleep(forTimeInterval: 0.075)
-            guard AudioDevices.currentInput == virtual else { return false }
+            guard AudioDevices.currentInput == virtual else { failure = .input; return false }
             if control(app)?.0 == .live { return true }
         }
         return false
@@ -171,7 +187,7 @@ private final class Bridge: @unchecked Sendable {
                 }
             } else {
                 idleCount = 0
-                if let (state, button) = launcher, pressed != state {
+                if route.requestedVoice, let (state, button) = launcher, pressed != state {
                     pressed = state
                     _ = AXUIElementPerformAction(button, kAXPressAction as CFString)
                 }
@@ -182,7 +198,7 @@ private final class Bridge: @unchecked Sendable {
         return false
     }
 
-    // Only the two fixed actions on this one app are reachable from the
+    // Only fixed commands on this one app are reachable from the
     // approved Skydive menu session. Never force-quit or accept arguments.
     private func requestApp(open: Bool) -> Bool {
         guard active, !guardOnly, route == nil else { return false }
@@ -212,17 +228,29 @@ private final class Bridge: @unchecked Sendable {
                 if start() { response = "ready" }
                 else if route == nil && active && !guardOnly {
                     // The Mac input was never switched. Pairing is still safe.
-                    response = alreadyListening ? "busy" : "unavailable"
+                    response = failure.rawValue
                 }
                 else if active && route != nil && stop() {
                     // A rejected startup can already have switched inputs.
                     // Retry only after verifying mute and restoring the route.
-                    response = "unavailable"
+                    response = failure.rawValue
                 }
                 else {
                     log("Voice startup failed.")
                     response = "error"
                 }
+            case let local where local.hasPrefix("local-input "):
+                let data = Data(base64Encoded: String(local.dropFirst("local-input ".count)))
+                if route == nil, let data, let uid = String(data: data, encoding: .utf8),
+                   AudioDevices.changeInput(to: uid, ifSafe: { stableMute() && active }) {
+                    response = "requested"
+                } else { response = "declined" }
+            case "input-mac", "input-phone":
+                let uid = command == "input-mac" ? AudioDevices.builtInUID : AudioDevices.configuredUID
+                if !guardOnly, route == nil, let uid,
+                   AudioDevices.changeInput(to: uid, ifSafe: { stableMute() && active }) {
+                    response = "requested"
+                } else { response = "declined" }
             case "open-skydive", "quit-skydive":
                 response = requestApp(open: command == "open-skydive") ? "requested" : "declined"
             case "stop": response = stop() ? "muted" : "error"
@@ -249,7 +277,7 @@ private func checkSetup(requireLauncher: Bool = true) -> Bool {
     let driver = AudioDevices.configuredUID != nil
     let accessible = AXIsProcessTrusted()
     let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.openai.sky.dive").first
-    let idle = accessible && app.map { control($0)?.0 == .idle } == true
+    let idle = accessible && app != nil && stableMute()
     print("Virtual mic    \(driver ? "ready" : "missing")")
     print("Accessibility  \(accessible ? "ready" : "allow access in System Settings > Privacy & Security > Accessibility")")
     print("Skydive        \(app == nil ? "open Skydive" : idle ? "ready" : "open the English launcher and leave it muted")")
@@ -270,6 +298,10 @@ private enum Main {
             guard AudioDevices.selfTest() else { exit(1) }
             print("Synthetic audio device selection passed.")
             return
+        }
+        if arguments.count == 2, arguments[0] == "--set-input" {
+            AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
+            exit(AudioDevices.changeInput(to: arguments[1], ifSafe: stableMute) ? 0 : 1)
         }
         if arguments == ["--restore-audio"] {
             guard resetAudio() else {
@@ -295,9 +327,7 @@ private enum Main {
             source.resume()
             return source
         }
-        if arguments.isEmpty {
-            AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
-        }
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.15)
         let workspaceObservers = [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification].map {
             NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { _ in
                 bridge.close(locked: true)

@@ -64,7 +64,7 @@ impl Bridge {
             "{command}"
         )?;
         // A failed voice start may need to verify the rollback as well.
-        let seconds = if command == "start" { 9 } else { 6 };
+        let seconds = if command == "start" { 10 } else { 6 };
         Ok(self.replies.recv_timeout(Duration::from_secs(seconds))?)
     }
 }
@@ -73,8 +73,23 @@ impl Sink for Bridge {
         let command = match action {
             audio::AppAction::Open => "open-skydive",
             audio::AppAction::Quit => "quit-skydive",
+            audio::AppAction::BuiltInInput => "input-mac",
+            audio::AppAction::PhoneInput => "input-phone",
         };
         match self.command(command)?.as_str() {
+            "requested" => Ok(true),
+            "declined" => Ok(false),
+            _ => anyhow::bail!("Unexpected response from Mac helper"),
+        }
+    }
+    fn local_input(&mut self, encoded: &str) -> Result<bool> {
+        ensure!(
+            encoded.len() <= 2048
+                && encoded
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))
+        );
+        match self.command(&format!("local-input {encoded}"))?.as_str() {
             "requested" => Ok(true),
             "declined" => Ok(false),
             _ => anyhow::bail!("Unexpected response from Mac helper"),
@@ -84,6 +99,9 @@ impl Sink for Bridge {
         match self.command("start")?.as_str() {
             "ready" => Ok(audio::Start::Ready),
             "busy" => Ok(audio::Start::AlreadyListening),
+            "access" => Ok(audio::Start::AccessibilityDenied),
+            "input" => Ok(audio::Start::InputUnavailable),
+            "connection" => Ok(audio::Start::ConnectionFailed),
             "unavailable" => Ok(audio::Start::LauncherUnavailable),
             _ => anyhow::bail!("Mac did not confirm voice startup"),
         }

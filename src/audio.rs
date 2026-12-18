@@ -8,16 +8,24 @@ pub enum Start {
     Ready,
     LauncherUnavailable,
     AlreadyListening,
+    AccessibilityDenied,
+    InputUnavailable,
+    ConnectionFailed,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum AppAction {
     Open,
     Quit,
+    BuiltInInput,
+    PhoneInput,
 }
 
 pub trait Sink: Send {
     fn control(&mut self, _action: AppAction) -> Result<bool> {
+        Ok(false)
+    }
+    fn local_input(&mut self, _encoded: &str) -> Result<bool> {
         Ok(false)
     }
     fn start(&mut self) -> Result<Start> {

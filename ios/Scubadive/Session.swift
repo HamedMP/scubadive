@@ -7,6 +7,10 @@ import UIKit
     enum SkydiveAction: String {
         case open = "/skydive/open"
         case stop = "/skydive/stop"
+        case macInput = "/skydive/input-mac"
+        case phoneInput = "/skydive/input-phone"
+
+        var selectsInput: Bool { self == .macInput || self == .phoneInput }
     }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var code = ""
@@ -18,6 +22,7 @@ import UIKit
     @Published private(set) var frame: UIImage?
     @Published var backgroundVoice = false
     @Published private(set) var skydiveAvailable = false
+    @Published private(set) var inputAvailable = false
     @Published private(set) var skydiveAction: SkydiveAction?
 
     private struct Reply: Decodable { let key: String; let screen: Bool?; let skydive: Bool? }
@@ -158,6 +163,7 @@ import UIKit
         guard pingID == id else { return }
         if response?.0 == 204 {
             skydiveAvailable = link.skydiveAvailable
+            inputAvailable = link.inputAvailable
             if !skydiveAvailable { cancelCommand() }
             if phase == .reconnecting {
                 phase = .muted
@@ -173,6 +179,7 @@ import UIKit
         guard connected || phase == .reconnecting else { return }
         cancelCommand()
         skydiveAvailable = false
+        inputAvailable = false
         hideScreen()
         mute()
         phase = .reconnecting
@@ -223,7 +230,10 @@ import UIKit
                     switch status {
                     case 412: mute("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.")
                     case 423: mute("Resume audio in the Mac menu or laptop browser, then tap the mic again.")
-                    case 424: mute("Open Skydive on your Mac and leave it muted. Then tap the mic again.")
+                    case 403: mute("Allow Scubadive in Mac Privacy & Security → Accessibility.")
+                    case 422: mute("Couldn’t switch to the virtual mic. Check the Mac input in Scubadive.")
+                    case 424: mute("Can’t find the mic button. Open Skydive from this phone and try again.")
+                    case 502: mute("Skydive didn’t start listening. Check its connection and account access.")
                     case 409: mute("The Mac closed this audio turn. Tap again.")
                     case 503: mute("Mac audio unavailable. Check the virtual microphone and Accessibility on your Mac.")
                     default: mute("Your laptop declined audio (\(status)). Check the Mac menu.")
@@ -304,9 +314,10 @@ import UIKit
 
     func runSkydive(_ action: SkydiveAction) {
         guard foreground, connected, skydiveAvailable, skydiveAction == nil, let link else { return }
+        guard !action.selectsInput || inputAvailable else { return }
         skydiveAction = action
         mute()
-        message = action == .open ? "Opening Skydive…" : "Stopping Skydive…"
+        message = action.selectsInput ? "Switching Mac input…" : action == .open ? "Opening Skydive…" : "Stopping Skydive…"
         // Fence the active turn before operating the app. Never retry a
         // command after transport loss or restore the microphone automatically.
         let pendingMute = muteRequest
@@ -327,7 +338,15 @@ import UIKit
             let response = try? await link.request(action.rawValue, headers: auth, body: nil)
             guard !Task.isCancelled else { return }
             if response?.0 == 204 {
-                message = action == .open ? "Open requested. Tap to unmute." : "Skydive quit requested. Your mic is off."
+                switch action {
+                case .open: message = "Open requested. Tap to unmute."
+                case .stop: message = "Skydive quit requested. Your mic is off."
+                case .macInput: message = "Built-in microphone selected. Your phone mic is off."
+                case .phoneInput: message = "Phone input selected. Tap the mic to speak."
+                }
+            } else if action.selectsInput {
+                message = response?.0 == 423 ? "Resume phone audio in the Mac menu first." :
+                    "Couldn’t switch inputs. Check the Mac menu and make sure Skydive is muted."
             } else {
                 message = "Couldn’t confirm the request. Check Skydive on your Mac."
             }
@@ -413,6 +432,7 @@ import UIKit
     private func releaseLink(_ path: String?) {
         cancelCommand()
         skydiveAvailable = false
+        inputAvailable = false
         generation = UUID()
         pingID = nil
         heartbeat?.cancel()

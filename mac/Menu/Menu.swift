@@ -126,6 +126,7 @@ struct MenuApp: App {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if !session.dryRun && (session.phase == .paired || session.phase == .idle) {
+                InputMenu(session: session)
                 HStack(spacing: 10) {
                     Button(session.paused && session.phase == .paired ? "Resume phone audio" : "Restore Mac audio") {
                         session.audioButton()
@@ -181,7 +182,7 @@ struct MenuApp: App {
                 } else {
                     Toggle("Control Skydive’s microphone", isOn: $session.skydive)
                     if session.skydive {
-                        Text("Your paired phone can open and quit Skydive. Mute its English launcher before using the phone mic.")
+                        Text("Your phone can open and quit Skydive and switch the Mac input. Start with Skydive muted.")
                     } else {
                         Text("Select Scubadive Mic (or BlackHole 2ch) in the app where you want to hear your phone. The Mac’s default input stays unchanged.")
                     }
@@ -276,6 +277,34 @@ struct MenuApp: App {
                 session.trusted ? "Phone remembered. Unpair to revoke access." : "This connection ends when you quit Scubadive.")
         case .stopping:
             ProgressView("Ending session…").controlSize(.small)
+        }
+    }
+}
+
+@MainActor private struct InputMenu: View {
+    @ObservedObject var session: Session
+    @State private var choices: [AudioDevices.Input] = []
+    @State private var current: String?
+
+    var body: some View {
+        Picker("Mac input", selection: Binding(
+            get: { current },
+            set: { if let uid = $0 { session.chooseInput(uid) } }
+        )) {
+            if current == nil { Text("Unavailable").tag(nil as String?) }
+            ForEach(choices) { device in
+                Text(device.name).tag(Optional(device.id))
+            }
+        }
+        .disabled(session.changingAudio)
+        .help("Switching the system input mutes phone audio. Tap the phone mic to switch automatically.")
+        .task(id: session.changingAudio) {
+            // Refresh only while the menu is visible, including changes in Sound settings.
+            repeat {
+                choices = AudioDevices.inputs
+                current = AudioDevices.currentInput
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            } while !Task.isCancelled
         }
     }
 }

@@ -20,6 +20,10 @@ open target/release/Scubadive.app
 
 The Mac must stay awake, unlocked and physically secure. Lock, user switch and sleep trigger best-effort shutdown. No remote unlock, hidden desktop, touch injection, phone camera forwarding or return audio. Skydive acts on the normal desktop. Muting stops new speech and does not cancel tasks already started. The helper uses English Accessibility labels, switches the default input to the virtual microphone for a turn, and attempts to restore the prior input after confirming mute. Other apps using the input can hear phone audio. If verification fails, check Skydive manually before switching back.
 
+In current source builds, leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
+
+To switch manually, choose **Mac input** in the dive mask menu. On a paired phone, choose **Skydive → Mac input** and select **Built-in microphone** or **Phone (virtual mic)**. Switching stops the current voice turn. Other apps using the Mac’s default input will also switch. If you paused phone audio on the Mac, choose **Resume phone audio** there first.
+
 **Before leaving** test with phone Wi-Fi off and the Mac VPN already connected. Keep the Mac host running. Browser microphone capture stops when hidden. The iPhone app has an optional **Keep speaking in background** switch for an already live mic. A disconnect mutes the mic. After reconnecting, tap to unmute. Quitting the Mac host stops access. In source builds, use **Restore Mac audio** to pause phone voice and repair the default input and output without losing the pairing. **Resume phone audio** allows a fresh mic tap.
 
 When **Control Skydive’s microphone** is enabled, your paired phone also has a **Skydive** menu. **Open Skydive** launches the app or brings it forward. **Stop Skydive** asks for confirmation before requesting a normal quit. Either action mutes the phone. macOS can still require local attention. The filled dive mask with bubbles indicates pairing, even while muted.

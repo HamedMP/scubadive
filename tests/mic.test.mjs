@@ -157,7 +157,7 @@ test("host rejection mutes the same turn without connecting audio", async t => {
 
 test("Skydive already live or unavailable leaves the phone ready to retry", async t => {
   const { mic, starts, tracks, connected } = setup(t, { autoStart: false });
-  for (const [status, message] of [[412, /already listening/], [423, /Resume audio/], [424, /Open Skydive/]]) {
+  for (const [status, message] of [[403, /Accessibility/], [422, /virtual mic/], [502, /start listening/], [412, /already listening/], [423, /Resume audio/], [424, /Open Skydive/]]) {
     const starting = mic.start();
     await new Promise(resolve => setImmediate(resolve));
     starts.at(-1).reply(status);

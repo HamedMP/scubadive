@@ -10,7 +10,7 @@ const audio = { ...base, path:"/audio", turn:Date.now(), seq:1, audio:"/".repeat
 for (const command of [
   { path:"/pair", code:"001234" }, { path:"/start", turn:1 }, { path:"/mute", turn:1 }, { path:"/disconnect", turn:2 },
   { path:"/ping" }, { path:"/frame" }, { path:"/end" }, { path:"/skydive/open" },
-  { path:"/skydive/stop" }, audio,
+  { path:"/skydive/stop" }, { path:"/skydive/input-mac" }, { path:"/skydive/input-phone" }, audio,
 ]) {
   test(command.path+" accepts the native payload and drops unrelated fields",()=>{
     const expected = { ...base, ...command };
@@ -22,7 +22,7 @@ test("untrusted request fields cannot select arbitrary routes or invalid turns",
   for (const bad of [null, [], 1, "hello", {},
     ...[0, -1, 2**32, 1.1, "1"].map(id=>({...audio,id})),
     ...[0, -1, 1.5, 2**53, true].flatMap(n=>[{...audio,turn:n},{...audio,seq:n}]),
-    ...["/approve","/admin","/start?foo","/mute/","https://example.com/","/skydive/launch"].map(path=>({...audio,path})),
+    ...["/approve","/admin","/start?foo","/mute/","https://example.com/","/skydive/launch","/skydive/input-usb","/local-input"].map(path=>({...audio,path})),
     ...["1"," 123456",123456,"1234567","a12345"].map(code=>({...base,path:"/pair",code})),
     ...[key.slice(1),key+"a","0".repeat(63)+"x",null].map(key=>({...audio,key})),
     ...[" ", "1".repeat(5119), ".".repeat(5120), "0".repeat(5121), null].map(s=>({...audio,audio:s})),
@@ -33,6 +33,8 @@ test("replies preserve session capabilities and distinguish unsolicited events",
   const session={key, screen:true, skydive:false, canShare:true};
   const reply={id:1,status:200,session,skydive:false};
   assert.deepEqual(readReply(reply), reply);
+  assert.equal(readReply({...reply,input:true}).input, true);
+  assert.throws(()=>readReply({...reply,input:"on"}));
   assert.deepEqual(readReply({screen:false}), {screen:false});
   assert.deepEqual(readReply({unpaired:true}), {unpaired:true});
   assert.equal(readReply({id:0xffffffff,status:204}).status,204);

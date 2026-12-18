@@ -164,18 +164,21 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
                 [
                     ("x-scubadive-screen", state),
                     ("x-scubadive-skydive", control),
+                    ("x-scubadive-input", control),
                 ],
             )
                 .into_response();
         }
-        "/skydive/open" | "/skydive/stop" => {
+        "/skydive/open" | "/skydive/stop" | "/skydive/input-mac" | "/skydive/input-phone" => {
             if !host.app_control || !data.is_empty() {
                 return Code::FORBIDDEN.into_response();
             }
-            session.control(if uri.path() == "/skydive/open" {
-                audio::AppAction::Open
-            } else {
-                audio::AppAction::Quit
+            session.control(match uri.path() {
+                "/skydive/open" => audio::AppAction::Open,
+                "/skydive/stop" => audio::AppAction::Quit,
+                "/skydive/input-mac" => audio::AppAction::BuiltInInput,
+                "/skydive/input-phone" => audio::AppAction::PhoneInput,
+                _ => unreachable!(),
             })
         }
         "/disconnect" if turn > 0 && data.is_empty() => {
@@ -204,6 +207,9 @@ async fn api(State(host): State<Host>, uri: Uri, h: HeaderMap, data: Bytes) -> R
             if host.menu {
                 match status {
                     Code::PRECONDITION_FAILED => eprintln!("SCUBA launcher-busy"),
+                    Code::FORBIDDEN => eprintln!("SCUBA access-denied"),
+                    Code::UNPROCESSABLE_ENTITY => eprintln!("SCUBA input-unavailable"),
+                    Code::BAD_GATEWAY => eprintln!("SCUBA connection-failed"),
                     Code::FAILED_DEPENDENCY => eprintln!("SCUBA launcher-unavailable"),
                     Code::NO_CONTENT => eprintln!("SCUBA voice-ready"),
                     _ => (),
@@ -331,6 +337,8 @@ fn routes(state: Host) -> Router {
     app.route("/health",get(||async{Code::NO_CONTENT}))
     .route("/skydive/open",post(api))
     .route("/skydive/stop",post(api))
+    .route("/skydive/input-mac",post(api))
+    .route("/skydive/input-phone",post(api))
     .route("/{action}",post(api)).layer(DefaultBodyLimit::max(session::FRAME))
     .layer(axum::middleware::from_fn(bounded_request))
     .layer(axum::middleware::map_response(async |mut response:Response|{

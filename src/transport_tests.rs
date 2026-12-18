@@ -183,6 +183,8 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
             self.0.lock().unwrap().push(match action {
                 audio::AppAction::Open => "open",
                 audio::AppAction::Quit => "quit",
+                audio::AppAction::BuiltInInput => "built-in",
+                audio::AppAction::PhoneInput => "phone",
             });
             Ok(true)
         }
@@ -225,14 +227,29 @@ async fn paired_skydive_commands_are_scoped_and_mute_before_quitting() {
         request(&app, "/skydive/other", &key, origin, &[]).await.0,
         404
     );
-    for path in ["/skydive/open", "/start", "/skydive/stop", "/end"] {
+    assert!(ping.contains("x-scubadive-input: on"));
+    for path in ["/skydive/input-mac", "/skydive/input-phone"] {
+        assert_eq!(request(&app, path, &invite, origin, &[]).await.0, 401);
+        assert_eq!(request(&app, path, &key, origin, b"other").await.0, 403);
+    }
+    for path in [
+        "/skydive/open",
+        "/start",
+        "/skydive/input-mac",
+        "/skydive/input-phone",
+        "/skydive/stop",
+        "/end",
+    ] {
         assert_eq!(request(&app, path, &key, origin, &[]).await.0, 204);
     }
     assert_eq!(
         request(&app, "/skydive/open", &key, origin, &[]).await.0,
         401
     );
-    assert_eq!(*log.lock().unwrap(), ["open", "mute", "quit"]);
+    assert_eq!(
+        *log.lock().unwrap(),
+        ["open", "mute", "built-in", "phone", "quit"]
+    );
 }
 
 #[tokio::test]

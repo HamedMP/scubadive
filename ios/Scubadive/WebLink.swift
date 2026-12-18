@@ -33,12 +33,14 @@ final class WebLink: NSObject, Transport {
         let session: Session?
         let screen: Bool?
         let skydive: Bool?
+        let input: Bool?
         let unpaired: Bool?
     }
 
     var onUnpair: (() -> Void)?
     var onScreen: ((Bool) -> Void)?
     private(set) var skydiveAvailable = false
+    private(set) var inputAvailable = false
     private let onLost: () -> Void
     private var secret: String
     private var paired = false
@@ -68,6 +70,7 @@ final class WebLink: NSObject, Transport {
         let notify = !closed && live && paired
         live = false
         skydiveAvailable = false
+        inputAvailable = false
         signal?.close()
         signal = nil
         let previous = peer
@@ -124,7 +127,7 @@ final class WebLink: NSObject, Transport {
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
         guard !closed, ["/pair", "/ping", "/start", "/mute", "/audio", "/frame", "/end", "/disconnect",
-                        "/skydive/open", "/skydive/stop"].contains(path),
+                        "/skydive/open", "/skydive/stop", "/skydive/input-mac", "/skydive/input-phone"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
         guard live, let control, control.readyState == .open else { throw URLError(.networkConnectionLost) }
@@ -194,7 +197,10 @@ final class WebLink: NSObject, Transport {
             skydiveAvailable = session.skydive == true
             finish(id, .success((status, encoded)))
         } else {
-            if job.path == "/ping", status == 204 { skydiveAvailable = reply.skydive == true }
+            if job.path == "/ping", status == 204 {
+                skydiveAvailable = reply.skydive == true
+                inputAvailable = reply.input == true
+            }
             finish(id, .success((status, Data())))
         }
     }

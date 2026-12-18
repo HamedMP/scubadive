@@ -44,13 +44,17 @@ enum AudioDevices {
         return value
     }
 
-    private static func uid(_ id: AudioDeviceID) -> String? {
-        var property = address(kAudioDevicePropertyDeviceUID)
+    private static func string(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+        var property = address(selector)
         var value: Unmanaged<CFString>?
         var size = UInt32(MemoryLayout.size(ofValue: value))
         guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value) == noErr,
               let value else { return nil }
         return value.takeRetainedValue() as String
+    }
+
+    private static func uid(_ id: AudioDeviceID) -> String? {
+        string(id, kAudioDevicePropertyDeviceUID)
     }
 
     private static func current(_ direction: Direction) -> String? {
@@ -88,6 +92,30 @@ enum AudioDevices {
                   let name = uid(id), let type = number(id, kAudioDevicePropertyTransportType) else { return nil }
             return Device(id: id, uid: name, transport: type)
         }
+    }
+
+    struct Input: Identifiable, Equatable {
+        let id: String
+        let name: String
+    }
+
+    // Only the local menu sees device names and UIDs.
+    static var inputs: [Input] {
+        devices(.input).compactMap { device in
+            guard let name = string(device.id, kAudioObjectPropertyName) else { return nil }
+            return Input(id: device.uid, name: name)
+        }
+    }
+
+    static var builtInUID: String? {
+        devices(.input).first { $0.transport == kAudioDeviceTransportTypeBuiltIn && $0.physical }?.uid
+    }
+
+    static func changeInput(to name: String, ifSafe: () -> Bool) -> Bool {
+        guard let previous = currentInput,
+              let device = devices(.input).first(where: { $0.uid == name }),
+              ifSafe() else { return false }
+        return select(device, .input, replacing: previous)
     }
 
     private static func preferred(in available: [Device]) -> String? {

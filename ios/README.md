@@ -25,6 +25,10 @@ xcodebuild -project ios/Scubadive.xcodeproj -scheme Scubadive \
 
 ### Open or quit Skydive
 
+In current source builds, leave your normal Mac microphone selected. In Skydive mode, tapping the phone mic switches to the virtual mic automatically. Muting restores the previous physical input after Scubadive confirms that Skydive is muted. The speakers stay unchanged.
+
+To switch manually, choose **Mac input** in the dive mask menu. On a paired phone, choose **Skydive → Mac input** and select **Built-in microphone** or **Phone (virtual mic)**. Switching stops the current voice turn. Other apps using the Mac’s default input will also switch. If you paused phone audio on the Mac, choose **Resume phone audio** there first.
+
 Pair through the [Mac menu](../mac/Menu/README.md) with **Control Skydive’s microphone** enabled. Choose **Skydive** beside **Disconnect**, then **Open Skydive** or **Stop Skydive**. Both actions mute phone audio. Stopping asks for confirmation before requesting a normal quit. Skydive can still require your attention on the Mac.
 
 ### View the laptop screen

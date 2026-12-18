@@ -167,7 +167,10 @@ export function createMic({ onLevel, onError }) {
       });
       if (turn !== active) throw canceled();
       if (response.status === 412) throw new Error("Skydive is already listening or connecting. Mute it on your Mac, then tap the mic again.");
-      if (response.status === 424) throw new Error("Open Skydive on your Mac and mute it. Then tap the mic again. You’re still paired.");
+      if (response.status === 403) throw new Error("Allow Scubadive in Mac Privacy & Security → Accessibility.");
+      if (response.status === 422) throw new Error("Couldn’t switch to the virtual mic. Check the Mac input in Scubadive.");
+      if (response.status === 424) throw new Error("Can’t find the mic button. Open Skydive from this phone and try again.");
+      if (response.status === 502) throw new Error("Skydive didn’t start listening. Check its connection and account access.");
       if (response.status === 423) throw new Error("Resume audio in the Mac menu or laptop browser, then tap the mic again.");
       if (response.status !== 204 || performance.now() >= turn.deadline) throw new Error(unavailable);
       if (track.readyState !== "live" || track.muted) throw new Error(interrupted);

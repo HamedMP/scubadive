@@ -199,6 +199,12 @@ struct DiveView: View {
                     Button { session.runSkydive(.open) } label: {
                         Label("Open Skydive", systemImage: "arrow.up.forward.app")
                     }
+                    if session.inputAvailable {
+                        Menu {
+                            Button("Built-in microphone") { session.runSkydive(.macInput) }
+                            Button("Phone (virtual mic)") { session.runSkydive(.phoneInput) }
+                        } label: { Label("Mac input", systemImage: "mic") }
+                    }
                     Button(role: .destructive) { confirmStop = true } label: {
                         Label("Stop Skydive", systemImage: "stop.circle")
                     }
