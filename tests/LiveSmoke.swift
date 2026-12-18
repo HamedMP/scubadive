@@ -9,7 +9,49 @@ import Foundation
         init(_ text: String) { description = text }
     }
 
+    private enum FakeKeychain: LiveKeyStore {
+        static var presence: LiveKeychain.Presence = .missing
+        static var secret: String?
+        static var writes = 0
+        static var reads = 0
+        static func save(_ value: String) {
+            writes += 1
+            secret = value
+            presence = .saved
+        }
+        static func load() throws -> String {
+            reads += 1
+            guard presence == .saved, let secret else { throw Failure("Keychain unavailable") }
+            return secret
+        }
+        static func forget() {
+            presence = .missing
+            secret = nil
+        }
+    }
+
+    private static func checkKeychain() throws {
+        let first = LiveAccess(store: FakeKeychain.self)
+        first.save("  ")
+        try check(!first.ready && FakeKeychain.writes == 0, "Blank key rejected")
+        first.save(" synthetic ")
+        first.save("replacement")
+        var revoked = false
+        let reopened = LiveAccess(store: FakeKeychain.self) { revoked = true }
+        try check(reopened.ready && FakeKeychain.reads == 0, "Opening Settings only checks presence")
+        try check(reopened.takeKey() == "synthetic" && reopened.takeKey() == "synthetic", "Reuse across calls")
+        FakeKeychain.presence = .unavailable
+        reopened.refresh()
+        reopened.save("replacement")
+        try check(!reopened.ready && FakeKeychain.writes == 1, "Locked key stays protected")
+        FakeKeychain.presence = .saved
+        reopened.refresh()
+        reopened.forget()
+        try check(revoked && !reopened.ready && FakeKeychain.secret == nil, "Forget also revokes phone grant")
+    }
+
     static func main() throws {
+        try checkKeychain()
         let screen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
         let notch = NotchLayout(screen: screen, inset: 38,
             left: CGRect(x: 0, y: 1131, width: 790, height: 38),

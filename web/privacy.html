@@ -42,7 +42,7 @@
     <ul>
       <li><strong>iPhone app.</strong> The device-only Keychain holds the approved key, the private server address if used and whether you chose to disconnect. Safari has a separate pairing.</li>
       <li><strong>Browser.</strong> Each site origin and browser profile can remember one peer. The encrypted record lives in localStorage. Its non-exportable encryption key lives in IndexedDB. Code running on that origin can use the key.</li>
-      <li><strong>Mac app.</strong> In alpha.5, <strong>Remember this phone in Keychain</strong> saves one approved key, connection mode and Skydive control choice locally by default. Quitting stops access until you reopen the app. Reconnecting after a restart leaves voice muted and screen sharing off.</li>
+      <li><strong>Mac app.</strong> In alpha.6, <strong>Remember this phone in Keychain</strong> saves one approved key, connection mode and Skydive control choice locally by default. Quitting stops access until you reopen the app. Reconnecting after a restart leaves voice muted and screen sharing off.</li>
       <li><strong>Command-line host, legacy pairing-only menu or remembering disabled.</strong> Quitting discards the pairing.</li>
     </ul>
 
@@ -61,7 +61,7 @@
     <h2>Desktop tools and credentials</h2>
     <p>Desktop input requires local approval for each batch. The review shows a temporary screenshot in memory. Ending the call clears the review. Opening the normal browser requires separate approval and uses your existing browser profile.</p>
     <p>The optional Mac reader fetches public HTTPS pages from your Mac in a separate, temporary workspace. Sites can see your network address and requested URL. Live can read page titles and limited text from pages you open there without asking for each excerpt. Ending Live closes the reader. A Canvas note may remain visible until you clear it.</p>
-    <p>Desktop apps use an API key in memory. Saving is optional. Mac uses a device-only Keychain item, Windows uses the current user’s Credential Manager and Linux uses the desktop Secret Service keyring. <strong>Forget saved key</strong> removes the local entry. Revoke a compromised key through OpenAI. Unpairing a phone does not remove a saved API key.</p>
+    <p>Mac Live requires an API key stored only in this Mac’s Keychain. Scubadive reuses it when you start or authorize a call. Saving it never starts a call. Global start is optional under <strong>Settings → Shortcuts</strong>. Windows and Linux can use a key in memory or save it in Windows Credential Manager or Linux Secret Service. <strong>Forget saved key</strong> removes the local entry. Revoke a compromised key through OpenAI. Unpairing a phone does not remove a saved API key.</p>
 
     <h2>Location hints</h2>
     <p>Desktop apps can save up to eight approved hints in local preferences. With memory enabled, a lookup shares up to two matches with OpenAI and up to four distinct hints per call. Review or forget saved hints in Live setup.</p>

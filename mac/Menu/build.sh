@@ -20,7 +20,8 @@ done
 iconutil -c icns "$icons" -o "$app/Contents/Resources/Scubadive.icns"
 plutil -lint mac/Menu/Info.plist
 cp mac/Menu/Info.plist "$app/Contents/Info.plist"
-cp web/underwater-v1.jpg "$app/Contents/Resources/underwater-v1.jpg"
+rm -f "$app/Contents/Resources/underwater-v1.jpg"
+cp mac/Menu/Ocean.jpg "$app/Contents/Resources/Ocean.jpg"
 framework=$(./mac/Menu/framework.sh)
 rtc="$app/Contents/Frameworks/WebRTC.framework"
 mkdir -p "$rtc/Versions/A"

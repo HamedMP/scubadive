@@ -5,12 +5,13 @@ import SwiftUI
     static let shared = ScubadiveHome()
     enum Page: Hashable { case live, phone, settings, guide }
     @Published var page: Page? = .live
-    let access = LiveAccess()
+    let access = LiveAccess { Session.shared.liveAuthorization?.cancel() }
     private var window: NSWindow?
 
     func show(_ destination: Page? = nil) {
         if let destination { page = destination }
         if window == nil {
+            if access.keyStatus.isEmpty { access.refresh() }
             let main = NSWindow(contentRect: .init(x: 0, y: 0, width: 920, height: 640),
                                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                                 backing: .buffered, defer: false)
@@ -36,14 +37,12 @@ import SwiftUI
     func close() { window?.close() }
 
     func windowWillClose(_ notification: Notification) {
-        access.key = ""
         Session.shared.liveAuthorization?.cancel()
         window = nil
     }
 
     func suspend() {
         close()
-        access.key = ""
         Session.shared.liveAuthorization?.cancel()
         LiveSession.shared.finish()
     }
@@ -74,26 +73,27 @@ import SwiftUI
     @ObservedObject var session: Session
     @ObservedObject var live: LiveSession
     @ObservedObject var access: LiveAccess
-    private let ocean = Color(red: 0.015, green: 0.46, blue: 0.53)
+
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
             ZStack {
-                LinearGradient(colors: [.cyan.opacity(0.06), .mint.opacity(0.09)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
                 switch home.page ?? .live {
                 case .live: welcome
-                case .phone: HomePhone(session: session).padding(.top, 24)
-                case .settings: LiveSettings(live: live, access: access).padding(.top, 24)
+                case .phone: HomePhone(session: session).padding(.top, 16)
+                case .settings: LiveSettings(live: live, access: access).padding(18)
                 case .guide:
                     SetupGuide(session: session, live: live, onSettings: { home.page = .settings },
                                onPhone: { home.page = .phone }, onDone: { home.page = .live })
                 }
-            }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background {
+            OceanBackdrop().overlay(Color(red: 0.01, green: 0.07, blue: 0.14)
+                .opacity(home.page == .phone ? 0.52 : home.page == .settings ? 0.34 : home.page == .guide ? 0.25 : 0))
+        }
+        .environment(\.colorScheme, .dark)
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -121,15 +121,17 @@ import SwiftUI
             navigation(.settings, "Settings", "gearshape").padding(.bottom, 16)
         }
         .font(.system(size: 14, weight: .medium))
-        .frame(width: 200)
-        .background(.regularMaterial)
+        .frame(width: 196)
+        .oceanGlass(26, sidebar: true)
+        .padding(.leading, 10).padding(.vertical, 10)
+        .foregroundStyle(.white)
     }
 
     private func navigation(_ page: Page, _ label: String, _ symbol: String) -> some View {
         Button { home.page = page } label: {
             Label(label, systemImage: symbol)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8).background(home.page == page ? ocean.opacity(0.15) : .clear,
+                .padding(8).background(home.page == page ? Color.white.opacity(0.18) : .clear,
                                        in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).padding(.horizontal, 10)
@@ -137,23 +139,10 @@ import SwiftUI
 
     private var welcome: some View {
         ZStack {
-            let deep = Color(red: 0.015, green: 0.065, blue: 0.12)
-            deep
-            if let surface = SetupGuide.surface {
-                GeometryReader { area in
-                    Image(nsImage: surface).resizable().scaledToFill()
-                        .frame(width: area.size.width, height: area.size.height * 0.58, alignment: .top)
-                        .clipped()
-                        .overlay(LinearGradient(colors: [deep.opacity(0.32), deep.opacity(0.68), deep],
-                                                startPoint: .top, endPoint: .bottom))
-                }.accessibilityHidden(true)
-            }
-            RadialGradient(colors: [.cyan.opacity(0.18), .mint.opacity(0.06), .clear],
-                           center: .init(x: 0.5, y: 0.37), startRadius: 10, endRadius: 290)
             VStack(spacing: 17) {
                 HomeBubble()
                 Text(live.phase == .idle ? "What can I help with?" : "Scubadive Live")
-                    .font(.system(size: 33, weight: .semibold, design: .rounded))
+                    .font(.system(size: 33, weight: .semibold, design: .rounded)).shadow(color: .black.opacity(0.4), radius: 5, y: 1)
                 if live.phase == .idle {
                     Text("Talk through an idea, sketch on Canvas or share your screen.")
                         .font(.title3).foregroundStyle(.white.opacity(0.82))
@@ -178,7 +167,7 @@ import SwiftUI
                         Button("Call settings and shortcuts") { home.page = .settings }
                             .buttonStyle(.plain).foregroundStyle(.mint)
                     } else {
-                        Text("Connect your OpenAI API key in Settings. Your project pays for calls and delegated requests.")
+                        Text("Save your API key once in Keychain. OpenAI bills your project for calls and delegated requests.")
                             .font(.callout).foregroundStyle(.white.opacity(0.78)).frame(maxWidth: 350)
                     }
                 } else {

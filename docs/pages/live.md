@@ -1,13 +1,13 @@
 # Start a Live call on your computer
 
-Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.5](/docs/installation). Windows and Linux clients are available from source.
+Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.6](/docs/installation). Windows and Linux clients are available from source.
 
 ## Prepare for your first call
 
 You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. The project pays for voice, optional video and delegated tasks. WebRTC setup can incur a charge even if the connection fails. Check your project’s usage before retrying.
 
-- **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open **Getting started** in the main window to check permissions. Choose **Settings** in the same window to set up Live.
-- **Windows or Linux.** Open the native desktop app. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
+- **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open **Getting started** in the main window to check permissions. Open **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive stores the key only in this Mac’s Keychain and reuses it automatically. Saving the key never starts a call. Choose **Forget saved key** to remove it.
+- **Windows or Linux.** Open the native desktop app. Enter an API key for this call or use a saved key. Saving is optional on these platforms. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
 
 To run the Windows or Linux app from the repository with Python 3.12 and uv, use these commands.
 
@@ -20,7 +20,7 @@ uv run --frozen python main.py
 ## Try voice first
 
 1. Plug in headphones to reduce echo. Choose your usual microphone and speakers in system settings.
-2. Enter your API key in the masked field. On Mac, use it once or choose **Save in Keychain**. Turn on **Use key saved in Keychain** to reuse a stored key. **Forget saved key** removes the local copy. Leave screen sharing, browsing and remembered locations off for the first call.
+2. Leave screen sharing, browsing and remembered locations off for the first call.
 3. Choose **Start Live** and allow microphone access. On Mac, you can start directly from Home or Settings once configured. Try “Help me plan a 20-minute walk before lunch.”
 4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. The ten-minute timer is a local safeguard and cannot guarantee a spending limit.
 
@@ -36,7 +36,7 @@ Go to **Settings → Shortcuts** to turn on **Enable global shortcut to start Li
 | Mute or unmute during a call | Control + Option + M |
 | End Live | Control + Option + Escape |
 
-Keep Scubadive running to use the shortcuts in other apps. Mute and End Live register during a call even if you leave the start shortcut off. If a shortcut is unavailable, you can still use the bubble.
+Keep Scubadive running to use the shortcuts in other apps. Mute and End Live register during a call even if you leave the start shortcut off. If a shortcut is unavailable, check for conflicts in macOS Keyboard settings and choose **Retry shortcuts**. You can still use the bubble.
 
 ## Choose what Live can do
 

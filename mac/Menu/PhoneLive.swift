@@ -16,14 +16,19 @@ enum LiveKeychain {
     }
 
     // Populate Settings without fetching the key itself or opening a prompt.
-    static var exists: Bool {
+    enum Presence { case saved, missing, unavailable }
+    static var presence: Presence {
         var request = query
         request[kSecReturnAttributes as String] = true
         let context = LAContext()
         context.interactionNotAllowed = true
         request[kSecUseAuthenticationContext as String] = context
         var item: CFTypeRef?
-        return SecItemCopyMatching(request as CFDictionary, &item) == errSecSuccess
+        switch SecItemCopyMatching(request as CFDictionary, &item) {
+        case errSecSuccess: return .saved
+        case errSecItemNotFound: return .missing
+        default: return .unavailable
+        }
     }
 
     static func load() throws -> String {

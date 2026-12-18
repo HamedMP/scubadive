@@ -15,13 +15,13 @@ The QR scanner processes images locally. When you unmute, the laptop receives yo
 
 **Disconnect** keeps the approval. Choose **Unpair** to revoke it. If the other device is offline, unpair there separately. Stop [screen sharing](/docs/screen) on the laptop before handing it to someone else.
 
-Browsers keep an encrypted pairing in the current site profile. The iPhone app uses its own device-only Keychain entry. Mac alpha.5 remembers one phone in Keychain by default. Turn off **Remember this phone in Keychain** before pairing for temporary access.
+Browsers keep an encrypted pairing in the current site profile. The iPhone app uses its own device-only Keychain entry. Mac alpha.6 remembers one phone in Keychain by default. Turn off **Remember this phone in Keychain** before pairing for temporary access.
 
 ## Manage Live data
 
 OpenAI receives your voice, typed requests, tool results and any video or screenshots you share. Scubadive requests `store: false` and keeps no transcript or media archive. Service retention policies still apply. The optional Mac reader sends requests from your Mac to websites and can share page titles and excerpts with Live.
 
-- **API key.** Saving is optional. Mac uses Keychain, Windows uses Credential Manager and Linux uses Secret Service. Choose **Forget saved key** to remove the local copy. Revoke a compromised key in your OpenAI project too.
+- **API key.** Mac Live requires a key saved in **Settings → Live**. Scubadive stores it only in this Mac’s Keychain and reuses it for calls you start or authorize. Saving is optional on Windows (Credential Manager) and Linux (Secret Service). Choose **Forget saved key** to remove the local copy. Revoke a compromised key in your OpenAI project too.
 - **Location hints.** Desktop hints require confirmation before saving. Up to eight stay in local preferences. A lookup can share two matches and a call can share four distinct hints. Review or forget them in Live setup.
 - **iPhone.** The current clue goes to the authorizing Mac and OpenAI when a call starts. **Remember** saves it locally. **Clear** removes it. See [iPhone Live](/docs/phone-live).
 

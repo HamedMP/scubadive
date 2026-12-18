@@ -2,7 +2,7 @@
 
 The [English listing](en-US.md) and [review notes](review-notes.txt) are drafts for iPhone build 13 with phone pairing, screen viewing and [Scubadive Live](../../docs/live.md). Existing screenshot drafts cover pairing. Record updated screens from the actual release candidate.
 
-**Review access is still unresolved.** Browser pairing and the Live setup screen can be reviewed without credentials. A full Live test requires a compatible WebRTC-paired Mac with an authorized paid OpenAI project. On Mac alpha.5 (build 15), pair over WebRTC and use **Settings → Allow one phone call**. The hosted invite broker is unavailable. Before submission, arrange and verify a developer-funded review path that requires no reviewer credentials, or remove unavailable functionality from the submitted build and update the drafts. Never put API keys, one-time invites, real pairing codes or private links in review materials.
+**Review access is still unresolved.** Browser pairing and the Live setup screen can be reviewed without credentials. A full Live test requires a compatible WebRTC-paired Mac with an authorized paid OpenAI project. On Mac alpha.6 (build 16), the developer must pair over WebRTC, save a developer-funded project key in **Settings → Live → Save in Keychain** and choose **Allow one phone call** for each attempt. The hosted invite broker is unavailable. Before submission, arrange and verify a developer-funded review path that requires no reviewer credentials, or remove unavailable functionality from the submitted build and update the drafts. Never put API keys, one-time invites, real pairing codes or private links in review materials.
 
 ## Where to publish
 

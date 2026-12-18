@@ -1,6 +1,6 @@
 # Authorize an iPhone Live call
 
-Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.5 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
+Use your paired Mac to approve one iPhone conversation with GPT-Live. The Mac’s OpenAI project pays for the call and its API key stays on the Mac. Use the [Mac alpha.6 download](/docs/installation) and the [iPhone app built from source](/docs/pairing).
 
 ## Connect the devices
 
@@ -12,7 +12,7 @@ The desktop browser receiver, private HTTPS and Tailscale pairing cannot authori
 
 ## Approve one call
 
-1. On Mac, open **Settings** in Scubadive. Enter the project API key or turn on **Use key saved in Keychain**. Choose **Allow one phone call** and leave Scubadive running.
+1. On Mac, open **Settings → Live** in Scubadive. The first time, enter the project API key and choose **Save in Keychain**. Scubadive reuses that key for future authorizations. Choose **Allow one phone call** and leave Scubadive running.
 2. On iPhone, review **Where things are (optional)**. Leave it empty or enter a short clue such as “Reports are in Numbers under Recents.” The current text goes to the Mac and OpenAI when you start, even if you skip **Remember**.
 3. Tap **Start Live** within two minutes and allow microphone access. A valid setup request uses the authorization even if the call fails. Check usage and authorize again before retrying.
 

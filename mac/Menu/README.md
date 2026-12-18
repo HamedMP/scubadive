@@ -1,12 +1,12 @@
 # Scubadive for Mac
 
-The [Mac alpha.5 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.5) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). Open **Settings** in the main window to use a key once, save or forget a key in Keychain, review screen sharing, remembered locations and browsing, or authorize one call on a paired iPhone. A virtual microphone is installed separately for phone pairing.
+The [Mac alpha.6 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). In **Settings → Live**, enter the OpenAI API key and select **Save in Keychain**. Scubadive stores it only in this Mac’s Keychain and reuses it for calls you start or authorize. Choose **Forget saved key** to remove it. Review screen sharing, remembered locations and browsing here, or choose **Allow one phone call** for a paired iPhone. A virtual microphone is installed separately for phone pairing.
 
 Launching Scubadive opens **Home**. Click its Dock icon to bring it back. The **Phone** tab and the dive mask menu both offer pairing controls. To start in the background, use `open Scubadive.app --args --background` when the app is closed. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
 
 Under **Settings → Shortcuts**, enable Control + Space to start from another app. Use Control + Option + Space instead if your Mac uses the first shortcut. During calls, Control + Option + M toggles mute and Control + Option + Escape ends Live.
 
-Once configured, **Start Live** from Home or Settings goes directly to the paid call controls. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
+Saving the key never starts a call. Choose **Start Live** on Home or in Settings when ready for a paid call. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
 ## Build and test
 

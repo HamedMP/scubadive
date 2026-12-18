@@ -1,6 +1,6 @@
 # Scubadive Live
 
-[Mac alpha.5](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.5) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
+[Mac alpha.6](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) includes experimental Live. Windows and Linux clients are available from source. Use your own paid OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. To talk on an iPhone, authorize one call on a paired Mac. The hosted invite service is unavailable.
 
 Check [model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Video and delegated work can increase usage, and [WebRTC initialization can incur a charge](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) even when setup fails. Mute keeps the call and any video running. Choose **End Live** to stop. The clients have a ten-minute timer after startup. It cannot enforce a spending limit.
 
@@ -8,11 +8,13 @@ Check [model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2
 
 On Mac, launch [Scubadive](../mac/Menu/README.md) from the Dock. Choose **Getting started** in Home to check permissions and find the iPhone setup guide. The guide never starts a call or asks for your key.
 
-Open **Settings** in the main Mac window, or start the Windows or Linux app below. Enter a key for one request or choose a saved key. Review screen sharing, browsing and remembered locations. Leave these off for a voice-only call. Choose **Start Live**. On Mac, starting from Home or Settings takes you straight to the call controls once configured. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
+In **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive automatically reuses the saved key. Saving it or reopening the app never starts a call. On Windows and Linux, enter a key for one request or choose a saved key. Review screen sharing, browsing and remembered locations. Leave these off for a voice-only call. Choose **Start Live**. On Mac, starting from Home or Settings takes you straight to the call controls once configured. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
 
-| Platform | Optional key storage |
+On Mac, **Settings → Shortcuts** lets you opt in to starting Live with **Control + Space** or **Control + Option + Space** from another app. Starting this way can turn on your microphone, use your sharing settings and incur charges. During a call, **Control + Option + M** toggles mute and **Control + Option + Escape** ends Live.
+
+| Platform | API key storage |
 | --- | --- |
-| Mac | Choose **Save in Keychain** to save a device-only key. Select **Use key saved in Keychain** to load it or **Forget saved key** to remove it. Forget the old key before replacing it. |
+| Mac | The key is stored only in this Mac’s Keychain. Choose **Forget saved key** before saving a replacement. |
 | Windows | **Remember this key in secure system storage** saves or replaces the current user’s local Windows Credential Manager entry when you start. |
 | Linux | The same option uses the Secret Service keyring via `/usr/bin/secret-tool` (Ubuntu package `libsecret-tools`). A running, unlocked keyring is required for saved keys. |
 
@@ -20,8 +22,8 @@ Windows and Linux offer **Use saved key** at startup and **Forget saved key…**
 
 ## Start on iPhone with a Mac authorization
 
-1. Build the [iPhone app](../ios/README.md) and install Mac alpha.5 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
-2. On the Mac, open **Settings** in Scubadive, enter or select your key and choose **Allow one phone call**. Keep the app running. Cancel an unused grant there if needed.
+1. Build the [iPhone app](../ios/README.md) and install Mac alpha.6 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
+2. On the Mac, open **Settings → Live** in Scubadive. If you haven’t saved a project key yet, choose **Save in Keychain** after entering it. Choose **Allow one phone call**. Keep the app running. Cancel an unused grant there if needed.
 3. On iPhone, choose **Scubadive Live → Paired Mac**. Check any location hint, then tap **Start Live** within two minutes. One valid setup request consumes the grant even if connection fails. Authorize again for a retry.
 4. Choose **Share camera** to send rear-camera video. End the call on the iPhone. Leaving the app ends Live, even if background audio is enabled for pairing.
 

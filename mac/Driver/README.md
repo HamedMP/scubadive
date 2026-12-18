@@ -1,6 +1,6 @@
 # Scubadive Mic
 
-Scubadive Mic is an experimental Core Audio loopback driver for Apple silicon and macOS 14 or later. It provides a virtual input without BlackHole. The Mac menu and CLI prefer Scubadive Mic when both devices are available. The **alpha.5** Mac app includes no driver. Install Scubadive Mic or BlackHole 2ch separately for phone audio.
+Scubadive Mic is an experimental Core Audio loopback driver for Apple silicon and macOS 14 or later. It provides a virtual input without BlackHole. The Mac menu and CLI prefer Scubadive Mic when both devices are available. The **alpha.6** Mac app includes no driver. Install Scubadive Mic or BlackHole 2ch separately for phone audio.
 
 The driver exposes one stereo device at 48 kHz. Scubadive writes phone audio directly to its output stream. The input reads the mix with 2,048 frames of delay (about 43 ms). Other apps can send or receive audio through this device. The device disallows default speaker and system sound output. The driver has no network connection, persistent recording or pairing key.
 

@@ -1,33 +1,5 @@
 import SwiftUI
 
-@MainActor final class LiveAccess: ObservableObject {
-    @Published var key = ""
-    @Published var useSaved = LiveKeychain.exists
-    @Published var keyStatus = ""
-    var ready: Bool { useSaved || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    func takeKey() -> String? {
-        keyStatus = ""
-        let token: String
-        if useSaved {
-            guard let saved = try? LiveKeychain.load() else {
-                keyStatus = "Keychain item unavailable. Check access or enter a key."
-                return nil
-            }
-            token = saved
-        } else {
-            token = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        guard !token.isEmpty, token.utf8.count <= 1024, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
-            keyStatus = "Enter your OpenAI API key to start Live."
-            return nil
-        }
-        key = ""
-        return token
-    }
-
-}
-
 struct LiveSettings: View {
     @ObservedObject var live: LiveSession
     @ObservedObject var access: LiveAccess
@@ -36,40 +8,41 @@ struct LiveSettings: View {
     @State private var showingMemory = false
     @State private var shortcuts = false
 
+    @State private var draft = ""
+
     private var credentials: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle("Use key saved in Keychain", isOn: $access.useSaved)
-                .onChange(of: access.useSaved) { _, _ in access.key = "" }
-            if access.useSaved {
-                Button("Forget saved key", role: .destructive) { confirmForget = true }
-                    .confirmationDialog("Remove Scubadive’s API key from this Mac?", isPresented: $confirmForget) {
-                        Button("Forget key", role: .destructive) {
-                            do {
-                                try LiveKeychain.forget()
-                                pairing.liveAuthorization?.cancel()
-                                access.useSaved = false
-                                access.keyStatus = "Saved key removed."
-                            } catch { access.keyStatus = "Couldn’t remove the saved key." }
-                        }
-                    }
-            } else {
-                SecureField("OpenAI API key", text: $access.key)
-                    .textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
+            switch access.presence {
+            case .saved:
                 HStack {
+                    Label("Saved in Keychain", systemImage: "lock.fill").foregroundStyle(.mint)
+                    Spacer()
+                    Button("Forget saved key", role: .destructive) { confirmForget = true }
+                        .confirmationDialog("Remove Scubadive’s API key from this Mac?", isPresented: $confirmForget) {
+                            Button("Forget key", role: .destructive) { access.forget() }
+                        }
+                }
+            case .missing:
+                HStack(spacing: 10) {
+                    SecureField("OpenAI API key", text: $draft)
+                        .labelsHidden().textFieldStyle(.roundedBorder).controlSize(.large).privacySensitive()
                     Button("Save in Keychain") {
-                        guard let token = access.takeKey() else { return }
-                        do {
-                            try LiveKeychain.save(token)
-                            access.useSaved = true
-                            access.keyStatus = "Saved on this Mac."
-                        } catch { access.keyStatus = "Couldn’t save. Check Keychain access or forget the existing key first." }
-                    }.disabled(access.key.isEmpty)
-                    Text("Optional. Unsaved keys last one request.").font(.caption).foregroundStyle(.secondary)
+                        access.save(draft)
+                        draft = ""
+                    }.disabled(draft.isEmpty)
+                }
+                Text("Live reuses your saved key when you start a call.")
+                    .font(.callout).foregroundStyle(.secondary)
+            case .unavailable:
+                HStack {
+                    Label("Unlock Keychain to check your saved key.", systemImage: "lock")
+                    Spacer()
+                    Button("Check again") { access.refresh() }
                 }
             }
             if !access.keyStatus.isEmpty { Text(access.keyStatus).font(.callout) }
             if let grant = pairing.liveAuthorization {
-                PhonePermission(grant: grant, disabled: !access.useSaved && access.key.isEmpty) {
+                PhonePermission(grant: grant, disabled: !access.ready) {
                     if let token = access.takeKey() { grant.arm(token) }
                 }
             } else {
@@ -91,12 +64,15 @@ struct LiveSettings: View {
                 livePreferences
             }
         }
+        .oceanGlass(26)
+        .onDisappear { draft = "" }
+        .onChange(of: shortcuts) { _, _ in draft = "" }
         .onChange(of: access.keyStatus) { _, message in
             if !message.isEmpty { shortcuts = false }
         }
     }
 
-    private var livePreferences: some View {
+    @ViewBuilder private var livePreferences: some View {
         Form {
             Section("OpenAI API key") { credentials }.disabled(live.phase != .idle)
             Section("Live on this Mac") {
@@ -136,19 +112,18 @@ struct LiveSettings: View {
             }
         }
         .formStyle(.grouped).scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(live.allowDesktop ? "Microphone and screen · $0.07/min" : "Microphone only · $0.05/min")
-                        .font(.headline)
-                    Text("OpenAI bills your project. Delegated tasks cost extra.").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Start Live") { ScubadiveHome.shared.startLive() }
-                    .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
-                    .disabled(!access.ready || live.phase != .idle)
-            }.padding(.horizontal, 22).padding(.vertical, 16).background(.bar)
-        }
+        Divider()
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(live.allowDesktop ? "Microphone and screen · $0.07/min" : "Microphone only · $0.05/min")
+                    .font(.headline)
+                Text("OpenAI bills your project. Delegated tasks cost extra.").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Start Live") { ScubadiveHome.shared.startLive() }
+                .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
+                .disabled(!access.ready || live.phase != .idle)
+        }.padding(.horizontal, 22).padding(.vertical, 16)
     }
 }
 

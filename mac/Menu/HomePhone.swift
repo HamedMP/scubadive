@@ -60,16 +60,10 @@ import SwiftUI
         }
     }
 
-    private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 10 : 14, content: content)
+    @ViewBuilder private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        let stack = VStack(alignment: .leading, spacing: compact ? 10 : 14, content: content)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(compact ? 0 : 20)
-            .background {
-                if !compact {
-                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial)
-                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.primary.opacity(0.09)))
-                }
-            }
+        if compact { stack } else { stack.padding(20).oceanGlass() }
     }
 
     @ViewBuilder private var notices: some View {

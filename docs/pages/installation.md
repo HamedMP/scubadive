@@ -1,18 +1,18 @@
 # Install Scubadive on Mac
 
-Scubadive alpha.5 (build 15) runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
+Scubadive alpha.6 (build 16) runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
 
 ## Install the preview
 
 1. Choose **Apple menu → About This Mac**. Check for an Apple chip and macOS 14 or newer.
-2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.5/Scubadive-macOS-arm64.zip). This [alpha.5 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.5) is signed with Developer ID and notarized by Apple.
+2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip). This [alpha.6 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is signed with Developer ID and notarized by Apple.
 3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
 4. Scubadive opens **Home**. Choose **Getting started** in the sidebar to check [permissions](/docs/permissions), review audio setup or read the iPhone guide. Click the Dock icon or choose **Home** in the dive mask menu to reopen the window.
 
 ## Choose a first task
 
 - **Write or draw.** Open [Canvas](/docs/canvas) to make a local note or sketch. You can use it without an API key.
-- **Talk on your Mac.** Set up [Scubadive Live](/docs/live) in **Settings**, then choose **Start Live**. Your usual microphone works. Calls require a paid OpenAI API project.
+- **Talk on your Mac.** Open **Settings → Live** and choose **Save in Keychain** after entering your project key. Choose **Start Live** when you’re ready for a [call](/docs/live). Your usual microphone works. Calls require a paid OpenAI API project.
 - **Use a phone as your Mac microphone.** Install a virtual microphone separately, then open **Phone** to [pair your phone](/docs/pairing).
 
 ## Set up phone audio
@@ -23,7 +23,7 @@ Leave your usual speakers and physical microphone selected in **System Settings 
 
 ## Build from source
 
-This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.5 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.5.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
+This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.6 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.6.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
 
 ```sh
 ./mac/Menu/build.sh

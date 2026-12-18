@@ -25,7 +25,7 @@ Unused invitations expire after two minutes. Approved pairings have no fixed ina
 | --- | --- |
 | Phone or desktop browser | One approved peer per site origin and browser profile. An encrypted record is kept in localStorage. Its non-exportable wrapping key is in IndexedDB. Scripts running on the same origin can use that key. |
 | Native iPhone app | The device-only Keychain holds the approved key, optional HTTPS origin and disconnect preference. Safari has a separate pairing. |
-| Mac app, alpha.5 | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the app can reconnect that phone with the mic muted and sharing off. |
+| Mac app, alpha.6 | **Remember this phone in Keychain** is on by default. It saves one approved key, the connection mode and Skydive control choice in the local Mac Keychain. Reopening the app can reconnect that phone with the mic muted and sharing off. |
 | Command-line host, legacy pairing-only menu or remembering disabled | The pairing key stays in process memory. Quitting ends access. |
 
 Use **Unpair** to remove a remembered pairing. If the other device is offline, unpair there separately. Clearing site data removes the browser’s local copy. Storage restrictions or private browsing can prevent a pairing from surviving a reload. See [Security](SECURITY.md) for lost devices.
@@ -34,7 +34,7 @@ Use **Unpair** to remove a remembered pairing. If the other device is offline, u
 
 Live is separate from the phone-to-laptop feed. The public pairing website does not need your OpenAI API key. [Live setup](docs/live.md) explains the choices and costs.
 
-**Credentials.** On desktops, an unsaved API key is used in memory to authenticate with OpenAI. Saving is optional. Mac uses a non-synchronizing, device-only Keychain item separate from phone trust. Windows uses a local Credential Manager entry for the current user. Linux uses the desktop Secret Service keyring. The Qt clients keep API keys out of application settings. Forgetting a key removes the local entry. It does not revoke the key or remove phone pairings or saved hints.
+**Credentials.** Mac Live requires an API key stored only in this Mac’s Keychain, separate from phone trust. Scubadive reuses it for calls you start or authorize. Saving it never starts a call. You can enable global start in **Settings → Shortcuts**. Windows and Linux can use an unsaved key in memory or save it locally. Windows uses a local Credential Manager entry for the current user. Linux uses the desktop Secret Service keyring. The Qt clients keep API keys out of application settings. Forgetting a key removes the local entry. It does not revoke the key or remove phone pairings or saved hints.
 
 **Phone authorization.** The iPhone app uses no OpenAI API key. With **Paired Mac**, your Mac receives the WebRTC offer and optional location hint and authenticates a single setup request with OpenAI. Only connection details return to the phone. The optional [hosted invite broker](cloud/README.md) is disabled. If enabled, its operator would receive the single-use invite, connection metadata and optional hint. A spent invite digest would remain recorded to prevent reuse.
 

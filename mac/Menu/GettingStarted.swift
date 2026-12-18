@@ -37,17 +37,6 @@ import SwiftUI
     private let detail = Color(red: 0.76, green: 0.85, blue: 0.91)
     @State private var entered = Date()
 
-    // Cut off the baked-in social preview text before scaling, even when
-    // someone resizes the window to a very tall or narrow aspect ratio.
-    static let surface: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "underwater-v1", withExtension: "jpg"),
-              let image = NSImage(contentsOf: url),
-              let pixels = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-              let crop = pixels.cropping(to: CGRect(x: 0, y: 0, width: CGFloat(pixels.width),
-                                                    height: CGFloat(pixels.height * 42 / 100))) else { return nil }
-        return NSImage(cgImage: crop, size: NSSize(width: CGFloat(crop.width), height: CGFloat(crop.height)))
-    }()
-
     private var welcome: some View {
         VStack(spacing: 7) {
             TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { tick in
@@ -69,25 +58,6 @@ import SwiftUI
         .multilineTextAlignment(.center)
         .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 14)
         .frame(maxWidth: .infinity)
-        .background(alignment: .top) {
-            ZStack {
-                LinearGradient(colors: [.cyan.opacity(0.42), ocean], startPoint: .top, endPoint: .bottom)
-                if let surface = Self.surface {
-                    GeometryReader { area in
-                        Image(nsImage: surface).resizable().scaledToFill()
-                            .frame(width: area.size.width, height: area.size.height, alignment: .top)
-                            .clipped()
-                    }
-                }
-                LinearGradient(stops: [
-                    .init(color: ocean.opacity(0.15), location: 0),
-                    .init(color: ocean.opacity(0.34), location: 0.34),
-                    .init(color: ocean.opacity(0.93), location: 0.72),
-                    .init(color: ocean, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-            .frame(height: 143).clipped().accessibilityHidden(true)
-        }
     }
 
     var body: some View {
@@ -121,7 +91,7 @@ import SwiftUI
             .padding(.horizontal, 24).padding(.vertical, 8)
         }
         .font(.system(size: 14)).foregroundStyle(.white).tint(aqua)
-        .background(ocean)
+        .padding(.vertical, 14)
         .environment(\.colorScheme, .dark)
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refresh() }
@@ -156,15 +126,14 @@ import SwiftUI
             }
         }
         .padding(.horizontal, 17).padding(.vertical, open ? 12 : 9)
-        .background(open ? Color(red: 0.035, green: 0.15, blue: 0.215) : Color.white.opacity(0.055),
-                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .oceanGlass(18)
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
             .strokeBorder(open ? aqua.opacity(0.38) : .white.opacity(0.12)))
     }
 
     private var voice: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("In Settings, enter an OpenAI API key with GPT-Live access or use one saved in Keychain. Saving is optional.")
+            Text("In Settings, save an OpenAI API key with GPT-Live access in Keychain. Live reuses it on this Mac.")
             check("Microphone", microphone == .authorized,
                   microphone == .notDetermined ? "Asked when you start" : "Check access")
             if microphone == .denied || microphone == .restricted {
