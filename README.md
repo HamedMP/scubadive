@@ -77,7 +77,7 @@ GPT-Live 1.2 handles speech and video while a separate model plans computer acti
 
 ### Run the latest Mac app
 
-Use an Apple silicon Mac running macOS 14 or later with Rust and full Xcode. From the repository root, run
+The Mac app runs on Apple silicon with macOS 14 or later. To build it, install Rust and Xcode 26 or newer (Swift 6.2 or later). From the repository root, run
 
 ```sh
 ./mac/Menu/build.sh

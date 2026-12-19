@@ -23,7 +23,7 @@ The optional **Where things are** field accepts up to 300 UTF-8 bytes about file
 
 ## Build
 
-Open `ios/Scubadive.xcodeproj` in Xcode 16 or newer. The project automatically includes source files in `Scubadive/`. Resolve the pinned [WebRTC](https://github.com/stasel/WebRTC) package. Choose your signing team for the Scubadive target, select your iPhone and run. If your team cannot register `dev.scubadive.ios`, use a unique local identifier. Keep signing details out of source control.
+Open `ios/Scubadive.xcodeproj` in Xcode 26 or newer (Swift 6.2 or later). The project automatically includes source files in `Scubadive/`. Resolve the pinned [WebRTC](https://github.com/stasel/WebRTC) package. Choose your signing team for the Scubadive target, select your iPhone and run. If your team cannot register `dev.scubadive.ios`, use a unique local identifier. Keep signing details out of source control.
 
 For a locally signed simulator build, run this from the repository root.
 

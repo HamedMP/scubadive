@@ -68,7 +68,7 @@ Sign-in is separate from pairing, History and the OpenAI key. See the [Worker co
 
 ## Build and test
 
-Use an Apple silicon Mac with macOS 14 or newer, Rust and full Xcode. Select Xcode in **Xcode → Settings → Locations → Command Line Tools**. The first build uses `xcodebuild` to resolve the pinned WebRTC framework from the iPhone project. From the repository root run
+Build on Apple silicon with Rust and Xcode 26 or newer. The iPhone project resolves Clerk alongside WebRTC and requires Swift 6.2 or later. Select Xcode in **Xcode → Settings → Locations → Command Line Tools**. The first build uses `xcodebuild` to resolve the pinned WebRTC framework from the iPhone project. From the repository root run
 
 ```sh
 ./mac/Menu/build.sh
