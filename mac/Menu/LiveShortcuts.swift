@@ -12,16 +12,21 @@ private enum LiveShortcut: String, CaseIterable {
     var keyCode: UInt32 {
         switch self {
         case .start: return UInt32(kVK_Space)
-        case .handoff: return UInt32(kVK_ANSI_J)
+        case .handoff: return UInt32(kVK_ANSI_S)
         case .mute: return UInt32(kVK_ANSI_M)
         case .stop: return UInt32(kVK_Escape)
         }
     }
 
-    func displayName(alternateStart: Bool) -> String {
+    func modifiers(alternateStart: Bool, alternateHandoff: Bool) -> UInt32 {
+        if self == .handoff && !alternateHandoff { return UInt32(optionKey) }
+        return UInt32(controlKey) | (self == .start && !alternateStart ? 0 : UInt32(optionKey))
+    }
+
+    func displayName(alternateStart: Bool, alternateHandoff: Bool) -> String {
         switch self {
         case .start: return alternateStart ? "Control + Option + Space" : "Control + Space"
-        case .handoff: return "Control + Option + J"
+        case .handoff: return alternateHandoff ? "Control + Option + S" : "Option + S"
         case .mute: return "Control + Option + M"
         case .stop: return "Control + Option + Escape"
         }
@@ -64,6 +69,14 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             update()
         }
     }
+    private static let handoffKey = "live.shortcuts.controlOptionS"
+    @Published var alternateHandoff = UserDefaults.standard.bool(forKey: LiveShortcuts.handoffKey) {
+        didSet {
+            UserDefaults.standard.set(alternateHandoff, forKey: Self.handoffKey)
+            update()
+        }
+    }
+
     @Published fileprivate private(set) var unavailable = Set<LiveShortcut>()
     private var phaseObserver: AnyCancellable?
     private var suspended = true
@@ -169,8 +182,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             // Old events cannot match after suspend or a settings change.
             serial &+= 1
             let key = EventHotKeyID(signature: shortcutSignature, id: serial)
-            let option = shortcut != .start || alternateStart
-            let modifiers = UInt32(controlKey) | (option ? UInt32(optionKey) : 0)
+            let modifiers = shortcut.modifiers(alternateStart: alternateStart, alternateHandoff: alternateHandoff)
             var ref: EventHotKeyRef?
             if RegisterEventHotKey(shortcut.keyCode, modifiers, key, target, 0, &ref) == noErr, let ref {
                 registrations[serial] = (shortcut, ref)
@@ -249,7 +261,14 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
                             Label("Unavailable", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                         }
-                        Text(action.displayName(alternateStart: shortcuts.alternateStart))
+                        if action == .handoff {
+                            Picker("Hand off at cursor", selection: $shortcuts.alternateHandoff) {
+                                Text("Option + S").tag(false)
+                                Text("Control + Option + S").tag(true)
+                            }.labelsHidden().fixedSize()
+                        } else {
+                            Text(action.displayName(alternateStart: shortcuts.alternateStart, alternateHandoff: shortcuts.alternateHandoff))
+                        }
                     }
                 }
                 .opacity((action == .start || action == .handoff) && !shortcuts.enabled ? 0.65 : 1)
@@ -257,7 +276,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if shortcuts.enabled {
-                Text("Select text in an editor and press Control + Option + J. Review the selection and tell Live what to do. Nothing is sent until you choose Send.")
+                Text("Open the composer beside your cursor. Review any selection before sending. Choose Control + Option + S to keep Option + S available for typing symbols.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Use Control + Option + Space to start or stop", isOn: $shortcuts.alternateStart)
                 Text("Control + Space may switch keyboard input sources on your Mac. Choose the alternative above to keep that shortcut.")

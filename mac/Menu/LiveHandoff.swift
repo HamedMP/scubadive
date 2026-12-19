@@ -2,11 +2,43 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import SwiftUI
+import Combine
 
 private final class HandoffPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { LiveHandoff.shared.dismiss() }
+}
+
+private final class HandoffProgressPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class ProgressHost: NSHostingView<HandoffProgress> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+enum HandoffLayout {
+    static func composer(at anchor: NSPoint, selection: Bool, visible: NSRect) -> NSRect {
+        let frame = visible.insetBy(dx: 10, dy: 10)
+        let width = min(frame.width, 404)
+        let height = min(frame.height, selection ? 172 : 84)
+        let x = min(max(frame.minX, anchor.x - 30), frame.maxX - width)
+        let below = anchor.y - height - 10
+        let y = below >= frame.minY ? below : min(anchor.y + 28, frame.maxY - height)
+        return NSRect(x: x, y: max(frame.minY, y), width: width, height: height)
+    }
+
+    static func badge(at caret: NSRect, visible: NSRect) -> NSRect? {
+        // Keep the entire hit target clear of the insertion point.
+        let y = min(max(visible.minY, caret.midY - 16), visible.maxY - 32)
+        for x in [caret.minX - 36, caret.maxX + 4] {
+            let frame = NSRect(x: x, y: y, width: 32, height: 32)
+            if visible.contains(frame) { return frame }
+        }
+        return nil
+    }
 }
 
 /// One explicit shortcut, one selection. Never observe keystrokes, inspect
@@ -15,6 +47,10 @@ private final class HandoffPanel: NSPanel {
     static let shared = LiveHandoff()
     private var panel: HandoffPanel?
     private var sourcePID: pid_t?
+    private var progress: HandoffProgressPanel?
+    private var observers = Set<AnyCancellable>()
+    private var badgeFrame: NSRect?
+    private var collapsedFrame = NSRect.zero
 
     static func message(instruction: String, selection: String) -> String? {
         let task = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,7 +69,12 @@ private final class HandoffPanel: NSPanel {
               let source = NSWorkspace.shared.frontmostApplication else { NSSound.beep(); return }
         let capture = Self.capture(source)
         guard LiveShortcuts.shared.desktopActive, source.isActive, !IsSecureEventInputEnabled() else { return }
-        let rect = Self.position(near: capture.anchor, selection: !capture.selection.isEmpty)
+        hideProgress()
+        let visible = NSScreen.screens.first { $0.frame.contains(capture.anchor) }?.visibleFrame
+            ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
+        collapsedFrame = HandoffLayout.composer(at: capture.anchor, selection: false, visible: visible)
+        badgeFrame = capture.caret.flatMap { HandoffLayout.badge(at: $0, visible: visible) }
+        let rect = HandoffLayout.composer(at: capture.anchor, selection: !capture.selection.isEmpty, visible: visible)
         let window = HandoffPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         window.level = .statusBar
@@ -53,16 +94,8 @@ private final class HandoffPanel: NSPanel {
         window.makeKeyAndOrderFront(nil)
     }
 
-    private static func position(near anchor: NSPoint, selection: Bool) -> NSRect {
-        let visible = NSScreen.screens.first { $0.frame.contains(anchor) }?.visibleFrame
-            ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
-        let frame = visible.insetBy(dx: 10, dy: 10)
-        let width = min(frame.width, 420)
-        let height = min(frame.height, selection ? 288 : 198)
-        let x = min(max(frame.minX, anchor.x - 24), frame.maxX - width)
-        let below = anchor.y - height - 12
-        let y = below >= frame.minY ? below : min(anchor.y + 32, frame.maxY - height)
-        return NSRect(x: x, y: max(frame.minY, y), width: width, height: height)
+    fileprivate func collapseSelection() {
+        panel?.setFrame(collapsedFrame, display: true)
     }
 
     fileprivate func send(_ message: String) -> Bool {
@@ -72,11 +105,69 @@ private final class HandoffPanel: NSPanel {
               LiveSession.shared.handoff(message) else { return false }
         // A nonactivating panel leaves the original app in front. Ordering it
         // out returns keyboard focus before Live can dispatch an editor tool.
+        let frame = badgeFrame
         dismiss()
+        if let frame { showProgress(frame, source: sourcePID) }
         return true
     }
 
+    // This indicator belongs to one handoff. No polling, text reads or
+    // global event monitor while Live works.
+    private func showProgress(_ frame: NSRect, source: pid_t) {
+        let live = LiveSession.shared
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == source,
+              !live.fromPhone, live.phase == .connecting || live.working else { return }
+        let window = HandoffProgressPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                          backing: .buffered, defer: false)
+        window.level = .floating
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.hasShadow = false
+        window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+        let host = ProgressHost(rootView: HandoffProgress { [weak self, weak window] in
+            guard let self, let window, self.progress === window, !live.fromPhone,
+                  live.phase == .connecting || live.working else { return }
+            self.hideProgress()
+            live.stop()
+        })
+        host.sizingOptions = []
+        window.contentView = host
+        progress = window
+        window.orderFrontRegardless()
+        live.$phase.combineLatest(live.$working, live.$review)
+            .filter { phase, working, review in
+                review != nil || phase == .idle || phase == .closing || (phase == .talking && !working)
+            }
+            // beginTalking changes phase immediately before submitting text.
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                guard let self, let window, self.progress === window else { return }
+                if live.phase != .connecting && (!live.working || live.phase != .talking || live.review != nil) {
+                    self.hideProgress()
+                }
+            }.store(in: &observers)
+        let center = NSWorkspace.shared.notificationCenter
+        center.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .merge(with: center.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak window] _ in
+                if let self, let window, self.progress === window { self.hideProgress() }
+            }.store(in: &observers)
+    }
+
+    private func hideProgress() {
+        observers.removeAll()
+        progress?.orderOut(nil)
+        progress?.contentView = nil
+        progress?.close()
+        progress = nil
+    }
+
     func dismiss() {
+        hideProgress()
+        badgeFrame = nil
         guard let window = panel else { return }
         panel = nil
         sourcePID = nil
@@ -90,6 +181,7 @@ private final class HandoffPanel: NSPanel {
 
     private struct Capture {
         var anchor: NSPoint
+        var caret: NSRect?
         var selection = ""
         var hint = ""
     }
@@ -132,7 +224,11 @@ private final class HandoffPanel: NSPanel {
            AXValueGetValue(bounds as! AXValue, .cgRect, &box), box.height > 0,
            let main = NSScreen.screens.first {
             let anchor = NSPoint(x: box.minX, y: main.frame.maxY - box.maxY)
-            if NSScreen.screens.contains(where: { $0.frame.contains(anchor) }) { result.anchor = anchor }
+            if box.minX.isFinite, box.width.isFinite, box.width >= 0,
+               NSScreen.screens.contains(where: { $0.frame.contains(anchor) }) {
+                result.anchor = anchor
+                result.caret = NSRect(origin: anchor, size: box.size)
+            }
         }
         guard span.length > 0 else { return result }
         result.hint = "Selection omitted."
@@ -145,25 +241,54 @@ private final class HandoffPanel: NSPanel {
     }
 }
 
-@MainActor private struct HandoffView: View {
+struct HandoffProgress: View {
+    let stop: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+    @State private var afloat = false
+
+    var body: some View {
+        Button(action: stop) {
+            ZStack {
+                ScubadiveAvatar(size: 21)
+                    .offset(y: !reduceMotion && afloat ? -1.5 : 1)
+                    .opacity(hovering ? 0 : 1)
+                Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white).frame(width: 22, height: 22)
+                    .background(Color(red: 0.02, green: 0.23, blue: 0.29), in: Circle())
+                    .opacity(hovering ? 1 : 0)
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
+            .frame(width: 32, height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .onAppear {
+            if !reduceMotion { withAnimation(.easeInOut(duration: 0.78).repeatForever()) { afloat = true } }
+        }
+        .help("End Live").accessibilityLabel("End Live")
+    }
+}
+
+@MainActor struct HandoffView: View {
     @ObservedObject var live: LiveSession
     @State var selection: String
     let hint: String
     @State private var instruction = ""
     @State private var failed = false
     @FocusState private var focused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     private var message: String? { LiveHandoff.message(instruction: instruction, selection: selection) }
 
     private var notice: String {
         if failed { return "Couldn’t send. Refocus your editor and try again." }
         if message == nil && !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Shorten your message or selection to fit 2,048 bytes."
+            return "Shorten the request and selection to 2,048 bytes."
         }
-        let content = selection.isEmpty ? "your request" : "your request and selection"
-        let sharing = live.allowDesktop ? "Your primary screen is shared with actions enabled." : "Screen sharing is off."
-        let prefix = hint.isEmpty ? "" : hint + " "
-        return prefix + "OpenAI receives " + content + ". " + sharing
+        let sharing = live.allowDesktop ? "Screen + actions on" : "Screen off"
+        let mode = live.phase == .idle ? "Start paid Text Live" : "Send to Live"
+        return (hint.isEmpty ? "" : hint + " ") + mode + " · OpenAI · " + sharing
     }
 
     private func submit() {
@@ -172,40 +297,59 @@ private final class HandoffPanel: NSPanel {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Hand off to Scubadive", systemImage: "bubble.left.and.text.bubble.right")
-                    .font(.headline)
-                Spacer()
-                Button { LiveHandoff.shared.dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close")
-            }
-            if !selection.isEmpty {
-                TextEditor(text: $selection)
-                    .font(.body).scrollContentBackground(.hidden).padding(6)
-                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
-                    .accessibilityLabel("Selected text")
-            }
-            TextField("What should Live do?", text: $instruction)
-                .textFieldStyle(.roundedBorder).controlSize(.large).focused($focused)
-                .onSubmit(submit)
-            if selection.isEmpty { Spacer(minLength: 0) }
-            Text(notice).font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                if !selection.isEmpty {
-                    Button("Remove selection") { selection = ""; focused = true }.buttonStyle(.link)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                ScubadiveAvatar(size: 28)
+                TextField(selection.isEmpty ? "Ask Scubadive…" : "What should change?", text: $instruction)
+                    .textFieldStyle(.plain).font(.system(size: 16)).focused($focused)
+                    .accessibilityLabel("Request for Scubadive").onSubmit(submit)
+                Button(action: submit) {
+                    Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(message == nil ? Color.secondary : Color(red: 0, green: 0.18, blue: 0.22))
+                        .frame(width: 30, height: 30)
+                        .background(message == nil ? Color.primary.opacity(0.08) : Color(red: 0.34, green: 0.93, blue: 0.83), in: Circle())
+                        .frame(width: 40, height: 40).contentShape(Rectangle())
                 }
-                Spacer()
-                Button(live.phase == .idle ? "Send and start text Live" : "Send", action: submit)
-                    .buttonStyle(.borderedProminent).disabled(message == nil || !(live.phase == .idle || live.canSubmitText))
+                .buttonStyle(.plain).disabled(message == nil || !(live.phase == .idle || live.canSubmitText))
+                .accessibilityLabel(live.phase == .idle ? "Send and start paid Text Live" : "Send to Live")
+                .help("Send to OpenAI (Return)")
+            }.padding(.leading, 14).padding(.trailing, 7).frame(height: 48)
+            if !selection.isEmpty {
+                HStack(alignment: .top, spacing: 0) {
+                    TextEditor(text: $selection).font(.system(size: 13))
+                        .scrollContentBackground(.hidden).padding(.vertical, 8).padding(.leading, 5)
+                        .accessibilityLabel("Selected text to share with OpenAI")
+                    Button { selection = ""; focused = true } label: {
+                        Image(systemName: "minus.circle").frame(width: 36, height: 36).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityLabel("Remove selection").help("Remove selection")
+                }
+                .frame(height: 80).background(.primary.opacity(scheme == .dark ? 0.08 : 0.045),
+                                               in: RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 10).padding(.vertical, 4)
             }
+            HStack(spacing: 4) {
+                Text(notice).font(.system(size: 11, weight: .medium)).lineLimit(2)
+                Spacer(minLength: 0)
+                Button { LiveHandoff.shared.dismiss() } label: {
+                    Text("esc").font(.system(size: 11, weight: .medium))
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.secondary.opacity(0.35)))
+                        .frame(width: 40, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Escape)")
+            }
+            .foregroundStyle(.secondary).padding(.leading, 16).padding(.trailing, 7)
         }
-        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).strokeBorder(.primary.opacity(0.13)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.primary.opacity(0.12)))
         .onAppear { focused = true }
         .onChange(of: instruction) { _, _ in failed = false }
+        .onChange(of: selection) { old, new in
+            failed = false
+            if !old.isEmpty && new.isEmpty { LiveHandoff.shared.collapseSelection(); focused = true }
+        }
         .onChange(of: live.phase) { _, _ in LiveHandoff.shared.dismiss() }
         .onChange(of: live.review?.id) { _, id in if id != nil { LiveHandoff.shared.dismiss() } }
     }

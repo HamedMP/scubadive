@@ -24,6 +24,28 @@ enum PreviewKeyStore: LiveKeyStore {
             try await save(root, name: name, width: 920, height: 640)
         }
         guard !assistant else { return }
+        for origin in [CGPoint.zero, CGPoint(x: -1440, y: -200)] {
+            let frame = CGRect(origin: origin, size: CGSize(width: 1440, height: 900))
+            for x in [frame.minX, frame.midX, frame.maxX - 1] {
+                for y in [frame.minY, frame.midY, frame.maxY - 18] {
+                    let caret = CGRect(x: x, y: y, width: 1, height: 18)
+                    guard let badge = HandoffLayout.badge(at: caret, visible: frame) else {
+                        fatalError("Missing caret marker")
+                    }
+                    precondition(frame.contains(badge) && !badge.intersects(caret))
+                    for selected in [true, false] {
+                        let composer = HandoffLayout.composer(at: caret.origin, selection: selected, visible: frame)
+                        precondition(frame.contains(composer) && !composer.intersects(caret))
+                    }
+                }
+            }
+        }
+        print("PASS caret and composer placement on two displays")
+        for (selection, name, height) in [("", "handoff", 84), ("Let’s move the launch review to Thursday.", "handoff-selection", 172)] {
+            let editor = HandoffView(live: live, selection: selection, hint: "")
+            try await save(editor.environment(\.colorScheme, selection.isEmpty ? .light : .dark),
+                           name: name, width: 404, height: CGFloat(height))
+        }
         live.checkDelayedResponse()
         try await live.checkPhoneClickReview()
         live.previewReply()

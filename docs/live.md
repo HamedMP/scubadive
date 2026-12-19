@@ -148,7 +148,9 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-Enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + Option + J** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft.
+In Mac build 46, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Option + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. While Live works, a small mask appears beside the original caret where the editor provides a position. Click it to end the call. The mask disappears when you switch apps or Live needs approval. The usual Live controls remain available. Choose **Control + Option + S** in Shortcuts if you use Option + S to type a symbol.
+
+<img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="404">
 
 ### Direct tools
 
@@ -161,6 +163,10 @@ To look up messages or events directly, [connect Google Calendar or Gmail](googl
 ### Memory design references
 
 [Goldfish describes foreground Accessibility reads and local storage](https://docs.goldfish.sh/privacy/), a [cursor shortcut](https://docs.goldfish.sh/guides/the-goldfish-key/) and [local access for AI clients](https://docs.goldfish.sh/guides/ai-clients/). Scubadive uses its own SQLite implementation with a per-editor opt-in. The public description does not specify the ranking algorithm.
+
+The [Goldfish Mac download](https://goldfish.sh/) examined for this comparison was version 0.1.80 for Apple silicon. Its bundle includes separate UI, background, speech and MCP executables. The main executable contains Tauri and WebKit references. The background helper references Accessibility selection ranges, range bounds, SQLite and FTS5. These are clues about the implementation. They do not establish which queries run or how results are ranked.
+
+Goldfish documents [a tap to write and a caret indicator while working](https://docs.goldfish.sh/guides/the-goldfish-key/) and [a command bar for edits](https://docs.goldfish.sh/guides/edit-mode/). Scubadive uses a native, nonactivating AppKit panel. It opens on an explicit shortcut, keeps the source app in front and waits for Send. The progress marker uses the original caret bounds without continuously reading the field. Its Stop button ends Live, including an existing call.
 
 [Mem0](https://docs.mem0.ai/core-concepts/memory-operations/add) extracts facts from conversations. [Graphiti](https://github.com/getzep/graphiti) tracks how relationships change over time. [Claude-Mem](https://github.com/thedotmack/claude-mem) compresses observations across coding sessions. Scubadive keeps short, reviewable excerpts and performs lookup without a separate model call or external memory service.
 
