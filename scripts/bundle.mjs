@@ -34,7 +34,7 @@ await rm(outdir,{recursive:true,force:true});
 await mkdir(outdir,{recursive:true});
 const {metafile}=await build({
   splitting:true,
-  external:["/surface.jpg","/instrument-sans.woff2"],
+  external:["/surface.jpg","/instrument-sans.woff2","/waterline.svg","/waterline-edge.svg"],
   entryPoints:["app.js","reef.js","ocean.js","style.css","home.css"].map(name=>"web/"+name),
   outdir,entryNames:"[name]-[hash]",bundle:true,format:"esm",minify:true,metafile:true,
   legalComments:"inline"
@@ -47,7 +47,7 @@ for(const [file,info] of Object.entries(metafile.outputs)){
   if(info.entryPoint) html=html.replaceAll("/"+basename(info.entryPoint),"/"+basename(file));
 }
 await writeFile(outdir+"/index.html",html);
-for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg","scubadive-live.jpg","surface.jpg"]){
+for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg","scubadive-live.jpg","surface.jpg","waterline.svg","waterline-edge.svg"]){
   await copyFile("web/"+file,outdir+"/"+file);
 }
 
@@ -55,7 +55,7 @@ for(const font of ["instrument-sans.woff2","instrument-sans-OFL.txt"]) {
   await copyFile("docs/"+font,outdir+"/"+font);
 }
 await mkdir(outdir+"/shots");
-for (const name of ["live", "phone", "settings", "guide", "canvas", "scan", "muted"]) {
+for (const name of ["badge", "live", "phone", "settings", "guide", "history", "canvas", "scan", "muted", "annotated-fish", "spot-the-fish"]) {
   await copyFile("web/shots/"+name+".png", outdir+"/shots/"+name+".png");
 }
 

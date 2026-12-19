@@ -27,12 +27,19 @@ for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     codesign --force --options runtime --timestamp --sign "$identity" \
         --identifier "$bundle.$tool" "$app/Contents/MacOS/$tool"
 done
-codesign --force --options runtime --timestamp --sign "$identity" "$app/Contents/Frameworks/WebRTC.framework"
+rtc="$app/Contents/Frameworks/WebRTC.framework"
+codesign --force --options runtime --timestamp --sign "$identity" "$rtc"
+# A hardened app cannot load a framework signed by another team.
+codesign --verify --strict "$rtc"
+otool -l "$app/Contents/MacOS/ScubadiveMenu" | grep 'path @executable_path/../Frameworks ' >/dev/null
 codesign --force --options runtime --timestamp --entitlements mac/Menu/Live.entitlements --sign "$identity" "$app"
 ditto -c -k --norsrc "$stage" "$work/$archive"
 ditto -x -k "$work/$archive" "$work/verify"
 app="$work/verify/Scubadive.app"
 codesign --verify --deep --strict --all-architectures "$app"
+team() { codesign -dv --verbose=4 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
+test -n "$(team "$app")"
+test "$(team "$app")" = "$(team "$app/Contents/Frameworks/WebRTC.framework")"
 for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen; do
     binary="$app/Contents/MacOS/$tool"
     codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$binary"

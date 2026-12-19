@@ -1,0 +1,86 @@
+import Foundation
+
+@main struct LiveDirectionsSmoke {
+    static func main() {
+        let start = ContinuousClock.now
+        var route = LiveDirections()
+        func accept(_ delta: String, _ id: String, _ ms: Int) -> [String] {
+            route.receive(["type": "session.input_transcript.delta", "delta": delta,
+                           "start_ms": ms, "end_ms": ms + 50, "event_id": id],
+                          at: start.advanced(by: .milliseconds(ms)))
+        }
+        precondition(accept("Ri", "a", 0).isEmpty)
+        precondition(accept("ght, l", "b", 50) == ["right"])
+        precondition(!route.owns(["type":"session.delegation.created", "delegation":["id":"older"]]))
+        route.claim()
+        precondition(!route.owns(["type":"response.event", "delegation_id":"older"]))
+        precondition(accept("eft, right, right.", "c", 100) == ["left","right","right"])
+        precondition(accept("eft, right, right.", "c", 100).isEmpty)
+        precondition(accept(" Down", "d", 150) == ["down"])
+        precondition(accept("down", "e", 200) == ["down"])
+        precondition(accept("right", "out-of-order", 90).isEmpty)
+        precondition(route.owns(["type":"session.delegation.created","delegation":["id":"game"]]))
+        precondition(accept("Please open Notes", "next", 1200).isEmpty)
+        precondition(!route.owns(["delegation_id": "other"]))
+        precondition(route.owns(["type":"session.delegation.created","delegation":["id":"game"]]))
+        let replay: [String:Any] = ["type": "response.output_item.done", "item": [
+            "type":"function_call", "status":"completed", "call_id":"late", "name":"write_text"]]
+        precondition(route.consumeTool(replay) == "late" && route.consumeTool(replay) == nil)
+        precondition(route.receive(["type":"session.output_transcript.delta", "delta":"left"]).isEmpty)
+        precondition(accept("Press left and then up!", "f", 2000) == ["left","up"])
+        precondition(accept("Right now, open settings", "g", 3000).isEmpty)
+        precondition(accept("Type left, right, right", "h", 4000).isEmpty)
+        precondition(accept("stop", "i", 5000).isEmpty)
+        precondition(accept("Okay, left.", "game1", 6000) == ["left"])
+        precondition(accept("Up.", "game2", 11200) == ["up"])
+        precondition(accept("Right, left.", "game3", 18000) == ["right", "left"])
+        precondition(accept("You play now.", "auto", 28200).isEmpty)
+        let url = URL(string:"https://example.org/")!
+        precondition(LiveDirections.gamePage(title:"2048 — Browser", url:url))
+        precondition(LiveDirections.gamePage(title:"Play 2048", url:url))
+        precondition(LiveDirections.gamePage(title:"", url:URL(string:"https://play2048.co/")!))
+        precondition(!LiveDirections.gamePage(title:"Search results for 2048", url:url))
+        precondition(!LiveDirections.gamePage(title:"2048", url:URL(fileURLWithPath:"/tmp/2048")))
+        // Check every possible split point, including inside the repeated word.
+        let phrase = "Left, right, right, up and down."
+        for split in 0...phrase.count {
+            var stream = LiveDirections()
+            let actual = [String(phrase.prefix(split)), String(phrase.dropFirst(split))].flatMap {
+                stream.receive(["type":"session.input_transcript.delta", "delta":$0])
+            }
+            precondition(actual == ["left","right","right","up","down"], "Split at \(split)")
+        }
+        var decisions = LiveDirections()
+        func indirect(_ id: String, _ phrase: String = "Could you slide it to the left?") {
+            let keys = decisions.receive(["type":"session.input_transcript.delta", "event_id":id,
+                "delta":phrase], at:start)
+            precondition(keys.isEmpty)
+        }
+        func result(_ id: String, _ choice: String = "left") -> [String:Any] {
+            ["type":"decision.event","delegation_id":NSNull(),"trigger_id":"voice",
+             "source_event_type":"session.input_transcript.delta","source_event_id":id,
+             "event":["type":"decision.completed","decision":["answers":[
+                ["type":"choice","name":"game_move","choice":choice]]]] as [String:Any]]
+        }
+        indirect("a")
+        indirect("b", " please")
+        precondition(decisions.decision(result("a"),at:start) == nil)
+        precondition(decisions.decision(result("b"),at:start) == "left")
+        precondition(decisions.decision(result("b"),at:start) == nil)
+        decisions.release()
+        indirect("c")
+        precondition(decisions.decision(result("c","right"),at:start) == nil)
+        decisions.release()
+        indirect("d","Do not slide left")
+        precondition(decisions.decision(result("d"),at:start) == nil)
+        decisions.release()
+        indirect("e")
+        precondition(decisions.decision(result("e"),at:start.advanced(by:.seconds(2))) == nil)
+        decisions.release()
+        indirect("f")
+        decisions.invalidateDecision()
+        precondition(decisions.decision(result("f"),at:start) == nil)
+        print("PASS Decisions trigger matching, correction, expiry, takeover and replay")
+        print("PASS spoken arrows, repeats, fragment splits, non-commands, game scope and late replay")
+    }
+}

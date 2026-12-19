@@ -1,0 +1,145 @@
+import Foundation
+
+/// A narrow grammar for streamed voice input. Only the caller's transcript
+/// drives this path. Never parse captions, game content or tool arguments.
+struct LiveDirections {
+    private var fragments = ""
+    private var emitted = 0
+    private var lastEnd: Int?
+    private var lastReceipt: ContinuousClock.Instant?
+    private var seen = Set<String>()
+    private var local = false
+    private var ownedDelegations = Set<String>()
+    private var delegated = Set<String>()
+    private var consumed = Set<String>()
+    private var pendingDecision: String?
+    private var alreadyMoved = false
+    private var blockedUntilPause = false
+    private static let names = ["left", "right", "up", "down"]
+    private static let prefixes = ["ok", "okay", "press", "go", "move", "swipe"]
+    private static let vocabulary = names + ["and", "then"] + prefixes
+
+    static func gamePage(title: String, url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme) else { return false }
+        let name = title.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+        let host = url.host?.lowercased() ?? ""
+        return name.first == "2048" || name.prefix(2) == ["play", "2048"] ||
+            host == "play2048.co" || host == "www.play2048.co" || host == "2048game.com"
+    }
+
+    mutating func receive(_ event: [String: Any], at now: ContinuousClock.Instant = .now) -> [String] {
+        guard event["type"] as? String == "session.input_transcript.delta",
+              let delta = event["delta"] as? String, !delta.isEmpty else { return [] }
+        if let id = event["event_id"] as? String, !id.isEmpty {
+            guard seen.count < 8192, seen.insert(id).inserted else { return [] }
+        }
+        let start = event["start_ms"] as? Int
+        let end = event["end_ms"] as? Int
+        if let end, let lastEnd, end < lastEnd { return [] }
+        let pause: Bool
+        if let start, let lastEnd {
+            pause = Double(start) - Double(lastEnd) > 650
+        } else {
+            pause = lastReceipt.map { $0.duration(to: now) > .milliseconds(650) } ?? true
+        }
+        if pause { release() }
+        pendingDecision = event["event_id"] as? String
+        lastEnd = end ?? lastEnd
+        lastReceipt = now
+        guard fragments.utf8.count + delta.utf8.count <= 2048 else {
+            local = false
+            return []
+        }
+        // Some providers deliver a word per delta without leading spaces.
+        if Self.names.contains(delta.lowercased()), emitted > 0,
+           fragments.last?.isLetter == true { fragments += " " }
+        fragments += delta.lowercased()
+        let words = fragments.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
+        var moves: [String] = []
+        for (i, word) in words.enumerated() {
+            switch word {
+            case "left", "right", "up", "down": moves.append(String(word))
+            case "then" where !moves.isEmpty, "and" where !moves.isEmpty: continue
+            case _ where moves.isEmpty && Self.prefixes.contains(String(word)): continue
+            default:
+                // Wait for a split word ("ri" + "ght"). An unrelated phrase
+                // leaves subsequent requests to normal computer use.
+                if i == words.count - 1 && Self.vocabulary.contains(where: { $0.hasPrefix(word) }) { continue }
+                local = false
+                return []
+            }
+        }
+        guard !blockedUntilPause, moves.count > emitted else { return [] }
+        defer { emitted = moves.count }
+        return Array(moves.dropFirst(emitted))
+    }
+
+    mutating func claim() {
+        local = true
+        pendingDecision = nil
+        alreadyMoved = true
+    }
+
+    mutating func invalidateDecision() {
+        pendingDecision = nil
+        blockedUntilPause = true
+    }
+    mutating func release() {
+        local = false
+        alreadyMoved = false
+        pendingDecision = nil
+        blockedUntilPause = false
+        fragments = ""
+        emitted = 0
+    }
+    var ownsTurn: Bool { local }
+
+    // Remember the delegation even when its tool output arrives after a new
+    // utterance. Once accepted locally, an input must never be replayed.
+    mutating func owns(_ event: [String: Any]) -> Bool {
+        let creation = event["delegation"] as? [String: Any]
+        guard let id = (event["delegation_id"] as? String) ?? (creation?["id"] as? String),
+              !id.isEmpty else { return local }
+        if !delegated.contains(id) && !ownedDelegations.contains(id) {
+            if local { ownedDelegations.insert(id) }
+            else { delegated.insert(id) }
+        }
+        return ownedDelegations.contains(id)
+    }
+
+    mutating func consumeTool(_ body: [String: Any]) -> String? {
+        guard body["type"] as? String == "response.output_item.done",
+              let item = body["item"] as? [String: Any], item["type"] as? String == "function_call",
+              item["status"] == nil || item["status"] as? String == "completed",
+              let id = item["call_id"] as? String, (1...256).contains(id.utf8.count),
+              consumed.count < 256, consumed.insert(id).inserted else { return nil }
+        return id
+    }
+
+    // Decisions can disambiguate a short, indirect move. Never let a model
+    // result invent a key, repeat an exact command or override manual input.
+    mutating func decision(_ envelope: [String: Any], at now: ContinuousClock.Instant = .now) -> String? {
+        guard !local, !blockedUntilPause, let pendingDecision, !pendingDecision.isEmpty,
+              envelope["type"] as? String == "decision.event", envelope["delegation_id"] is NSNull,
+              let trigger = envelope["trigger_id"] as? String, !trigger.isEmpty,
+              envelope["source_event_type"] as? String == "session.input_transcript.delta",
+              envelope["source_event_id"] as? String == pendingDecision,
+              let lastReceipt, lastReceipt.duration(to: now) < .seconds(1),
+              let event = envelope["event"] as? [String: Any],
+              event["type"] as? String == "decision.completed",
+              let decision = event["decision"] as? [String: Any],
+              let answers = decision["answers"] as? [[String: Any]], answers.count == 1,
+              answers[0]["type"] as? String == "choice", answers[0]["name"] as? String == "game_move",
+              let choice = answers[0]["choice"] as? String else { return nil }
+        self.pendingDecision = nil
+        let words = fragments.split(whereSeparator: { !$0.isLetter }).map(String.init)
+        guard !alreadyMoved, Self.names.contains(choice), words.count <= 12,
+              words.filter(Self.names.contains) == [choice],
+              words.contains(where: ["shift","slide","push","move","tap","press","go","swipe"].contains),
+              words.allSatisfy(["can","could","would","you","please","let","us","now","just","shift","slide",
+                                "push","move","tap","press","go","swipe","it","that","one","the","tiles","to",
+                                "arrow","key","left","right","up","down"].contains) else { return nil }
+        blockedUntilPause = true
+        return choice
+    }
+}

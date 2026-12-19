@@ -71,3 +71,30 @@ test("Live offers strip all authority and only pass bounded SDP and hint", () =>
   for (const live of [null, {}, {...clean, hint:"é".repeat(151)}, {...clean,sdp:"v=0"+"x".repeat(24576)}])
     assert.throws(()=>readRequest({...request,live}));
 });
+
+test("signed Live offers retain the complete proof and no caller-supplied privileges", () => {
+  const clean = {sdp:"v=0\r\n", hint:"", ts:"1797600000", mac:"a3".repeat(32)};
+  const request = {...base, path:"/live", live:clean};
+  assert.deepEqual(readRequest({...request,live:{...clean,trusted:true,approved:true,disconnect:true}}),request);
+  for (const fields of [
+    {mac:undefined}, {ts:undefined}, {ts:1797600000}, {ts:"1797600000\n"}, {ts:"12345"},
+    {mac:null}, {mac:"F".repeat(64)}, {mac:"a".repeat(63)}, {mac:key+"a"}
+  ]) assert.throws(()=>readRequest({...request, live:{...clean,...fields}}));
+});
+
+test("Mac control is an explicit signed mode and accepts only bounded review commands",()=>{
+  const signed = {sdp:"v=0",hint:"",ts:"1797600000",mac:key,mode:"mac"};
+  const request = {...base,path:"/live",live:signed};
+  assert.deepEqual(readRequest(request), request);
+  for(const args of [{ts:undefined,mac:undefined},{mode:"other"},{mode:true},{mode:null}])
+    assert.throws(()=>readRequest({...request,live:{...signed,...args}}));
+  const decision={...base,path:"/live/decision",nonce,approved:false};
+  assert.deepEqual(readRequest({...decision,actions:["replace"]}),decision);
+  for(const approved of ["true",0,1,null,undefined]) assert.throws(()=>readRequest({...decision,approved}));
+  for(const path of ["/live/preview","/live/decision"]) {
+    for(const nonce of [null,undefined,1234,"short","a".repeat(129),key+"/"])
+      assert.throws(()=>readRequest({...decision,path,nonce}));
+  }
+  for(const path of ["/live/trust","/live/approve","/live/review?data","/live/execute"])
+    assert.throws(()=>readRequest({...base,path}));
+});

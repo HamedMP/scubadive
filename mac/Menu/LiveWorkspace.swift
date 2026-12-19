@@ -38,7 +38,6 @@ private final class CanvasPanel: NSPanel {
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
             panel.isReleasedWhenClosed = false
-            panel.sharingType = .none
             panel.animationBehavior = .none
             panel.title = "Scubadive Canvas"
             let host = NSHostingView(rootView: NoteSurface(workspace: self))

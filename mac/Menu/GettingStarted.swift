@@ -52,7 +52,7 @@ import SwiftUI
             Text("Welcome to Scubadive")
                 .font(.system(size: 25, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
-            Text("Start with your voice. Add a screen or phone anytime.")
+            Text("Choose what to share. Pair a phone anytime.")
                 .font(.system(size: 14)).foregroundStyle(detail)
         }
         .multilineTextAlignment(.center)
@@ -139,7 +139,7 @@ import SwiftUI
             if microphone == .denied || microphone == .restricted {
                 settings("Microphone settings", pane: "Microphone")
             }
-            Text("Starting Live sends your voice to OpenAI. Your project pays for calls and delegated work. Muting keeps the call running. Use the square to end it.")
+            Text("Live shares your voice and, by default, your primary screen with OpenAI. Turn off screen sharing for voice only. Your project pays for usage. History saves transcripts on this Mac unless you turn it off.")
                 .foregroundStyle(detail)
             destination("Open Settings", symbol: "gearshape", action: onSettings)
         }
@@ -147,7 +147,7 @@ import SwiftUI
 
     private var desktop: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("In Settings, choose Share primary screen and allow actions. OpenAI receives video and snapshots of your primary display. Hide private content first.")
+            Text("The Live page remembers your screen sharing choice. OpenAI receives video and snapshots of your primary display. Hide private content first.")
             check("Screen Recording", screen, "Access needed")
             if !screen { settings("Screen Recording settings", pane: "ScreenCapture") }
             check(ControlPermission.pane(), control, "Access needed")
@@ -200,7 +200,7 @@ import SwiftUI
                  : "Skydive is optional. Leave Control Skydive’s microphone off for other apps.")
                 .foregroundStyle(detail)
             Divider()
-            Text("For iPhone Live, pair the app over WebRTC. Keep the phone mic muted, choose Allow one phone call in Settings on your Mac, then start Live on your iPhone. The API key stays on your Mac.")
+            Text("For iPhone Live, remember your phone over WebRTC, save your API key, then enable Live control from trusted phone in Settings. Your project pays for calls. Start from your iPhone with this Mac unlocked.")
             Text("Disconnect keeps your pairing. Unpair removes access.").foregroundStyle(detail)
         }
     }

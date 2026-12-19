@@ -35,7 +35,7 @@ import WebKit
     }
 
     func close(unpair: Bool) {
-        live.cancel()
+        live.disconnect()
         web.navigationDelegate = nil
         guard unpair else {
             web.stopLoading()

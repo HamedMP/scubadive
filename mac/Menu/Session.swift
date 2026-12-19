@@ -116,6 +116,7 @@ import CoreImage.CIFilterBuiltins
     private var process: Process?
     private var input: FileHandle?
     private var relay: Relay?
+    var configurePhoneLive: ((PhoneLive) -> Void)?
     var liveAuthorization: PhoneLive? { online && phase == .paired && !dryRun ? relay?.live : nil }
     private var activity: NSObjectProtocol?
     private var quitting = false
@@ -258,7 +259,7 @@ import CoreImage.CIFilterBuiltins
     }
 
     private func markOffline() {
-        relay?.live.cancel()
+        relay?.live.disconnect()
         deleteRecording()
         offlineTimer?.cancel()
         offlineTimer = nil
@@ -533,7 +534,23 @@ import CoreImage.CIFilterBuiltins
             relay = Relay(String(line.dropFirst("SCUBA host ".count))) { [weak self] in
                 self?.relayFailed()
             }
-            if relay == nil { relayFailed() }
+            guard let grant = relay?.live else { relayFailed(); return }
+            configurePhoneLive?(grant)
+            grant.active = { [weak self, weak grant] in
+                guard let self, let grant, self.relay?.live === grant, self.online, self.phase == .paired,
+                      !self.disconnected, !self.quitting, self.desktopActive else { return false }
+                let display = CGMainDisplayID()
+                return CGDisplayIsActive(display) != 0 && CGDisplayIsAsleep(display) == 0
+            }
+            grant.trustedKey = { [weak self] in
+                guard let self, self.trusted, !self.storageError,
+                      let phone = self.phone, phone.valid, !phone.tailnet else { return nil }
+                return phone.key
+            }
+            grant.onDisconnect = { [weak self, weak grant] in
+                guard let self, let grant, self.relay?.live === grant else { return }
+                self.markOffline()
+            }
         } else if line.hasPrefix("SCUBA manual "), phase == .waiting, !tailnet {
             let manual = String(line.dropFirst("SCUBA manual ".count))
             if manual.range(of: #"^[a-f0-9]{20}$"#, options: .regularExpression) != nil {

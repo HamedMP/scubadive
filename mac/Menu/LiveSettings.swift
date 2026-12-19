@@ -1,4 +1,34 @@
 import SwiftUI
+#if canImport(ScubadiveAccount)
+import ScubadiveAccount
+#endif
+
+struct LiveModePicker: View {
+    @ObservedObject var live: LiveSession
+    var body: some View {
+        Picker("Live mode", selection: $live.mode) {
+            Text("Voice").tag(LiveSession.Mode.voice)
+            Text("Talk & read").tag(LiveSession.Mode.read)
+            Text("Text").tag(LiveSession.Mode.text)
+        }
+        .pickerStyle(.segmented).fixedSize()
+        .disabled(live.fromPhone || live.changingMic || live.review != nil ||
+                  (live.phase != .idle && live.phase != .talking))
+    }
+}
+
+struct LiveApprovalPicker: View {
+    @ObservedObject var live: LiveSession
+    var body: some View {
+        Picker("Mac actions", selection: $live.approvalPreference) {
+            ForEach(LiveBehavior.Approvals.allCases, id: \.self) { mode in
+                Text(mode.label).tag(mode)
+            }
+        }
+        .disabled(live.phase != .idle || live.fromPhone)
+        .help("Saved for calls started on this Mac. Phone calls keep their own reviews.")
+    }
+}
 
 struct LiveSettings: View {
     @ObservedObject var live: LiveSession
@@ -6,8 +36,20 @@ struct LiveSettings: View {
     @ObservedObject private var pairing = Session.shared
     @State private var confirmForget = false
     @State private var showingMemory = false
-    @State private var shortcuts = false
+    @State private var memoryDraft = ""
+    @State private var confirmClearMemory = false
+    private enum Tab { case live, assistant, shortcuts }
+    @State private var tab = Tab.live
+    @AppStorage(LiveBehavior.eagernessKey) private var eagerness = LiveBehavior.Eagerness.low
+    @AppStorage(LiveBehavior.decisionsKey) private var quickDecisions = false
+    @AppStorage(LiveBehavior.backendKey) private var backend = LiveBehavior.Backend.luna
+    @AppStorage(LiveBehavior.speedKey) private var speed = LiveBehavior.Speed.standard
+    @AppStorage("livePointerSpeed") private var mouse = "normal"
+    @AppStorage(LiveBehavior.instructionsKey) private var instructions = ""
+    @State private var previewing = false
 
+    @AppStorage(PhoneLive.automaticPreference) private var automatic = false
+    @AppStorage("live.showCaptions") private var showCaptions = true
     @State private var draft = ""
 
     private var credentials: some View {
@@ -41,24 +83,20 @@ struct LiveSettings: View {
                 }
             }
             if !access.keyStatus.isEmpty { Text(access.keyStatus).font(.callout) }
-            if let grant = pairing.liveAuthorization {
-                PhonePermission(grant: grant, disabled: !access.ready) {
-                    if let token = access.takeKey() { grant.arm(token) }
-                }
-            } else {
-                Text("For iPhone Live, connect your phone from Phone using WebRTC.").font(.callout)
-            }
         }
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Settings", selection: $shortcuts) {
-                Text("Live").tag(false)
-                Text("Shortcuts").tag(true)
+            Picker("Settings", selection: $tab) {
+                Text("Live").tag(Tab.live)
+                Text("Assistant").tag(Tab.assistant)
+                Text("Shortcuts").tag(Tab.shortcuts)
             }
-            .labelsHidden().pickerStyle(.segmented).frame(width: 248).padding(.top, 14)
-            if shortcuts {
+            .labelsHidden().pickerStyle(.segmented).frame(width: 330).padding(.top, 14)
+            if tab == .assistant {
+                assistantPreferences
+            } else if tab == .shortcuts {
                 Form { LiveShortcutSettings() }.formStyle(.grouped).scrollContentBackground(.hidden)
             } else {
                 livePreferences
@@ -66,38 +104,183 @@ struct LiveSettings: View {
         }
         .oceanGlass(26)
         .onDisappear { draft = "" }
-        .onChange(of: shortcuts) { _, _ in draft = "" }
+        .onChange(of: tab) { _, _ in draft = "" }
         .onChange(of: access.keyStatus) { _, message in
-            if !message.isEmpty { shortcuts = false }
+            if !message.isEmpty { tab = .live }
         }
+    }
+
+    private var assistantPreferences: some View {
+        Form {
+            Section("Conversation") {
+                Picker("Speech eagerness", selection: $eagerness) {
+                    Text("Patient").tag(LiveBehavior.Eagerness.low)
+                    Text("Balanced").tag(LiveBehavior.Eagerness.medium)
+                    Text("Quick").tag(LiveBehavior.Eagerness.high)
+                }
+                Text("Patient gives you more time to pause or correct yourself. Applies to your next Mac call.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Computer use") {
+                Picker("Backend model", selection: $backend) {
+                    ForEach(LiveBehavior.Backend.allCases, id: \.self) { value in
+                        Text(value.label).tag(value)
+                    }
+                }
+                .onChange(of: backend) { _, _ in live.cancelStandby() }
+                Text("Plans actions on your next Mac call, including calls from a paired iPhone. Voice stays on GPT-Live 1.2. Model access and pricing vary.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Picker("Model speed", selection: $speed) {
+                    ForEach(LiveBehavior.Speed.allCases, id: \.self) { value in
+                        Text(value.rawValue).tag(value)
+                    }
+                }
+                Text(speed == .standard ? "Uses the model’s default reasoning effort."
+                      : speed == .fast ? "Less reasoning for quicker responses. Complex tasks may need more guidance."
+                      : "More reasoning for complex tasks. May take longer and cost more.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Text("Mouse speed")
+                    Spacer()
+                    Button("Preview") {
+                        previewing = true
+                        Task { await LiveDesktop.previewPointer(); previewing = false }
+                    }.disabled(previewing || live.phase != .idle)
+                    Picker("Mouse speed", selection: $mouse) {
+                        Text("Deliberate").tag("slow")
+                        Text("Default").tag("normal")
+                        Text("Fastest").tag("fast")
+                    }.labelsHidden().fixedSize()
+                }
+                Text(mouse == "slow" ? "Longer glides and pauses make each target easier to follow."
+                     : mouse == "fast" ? "Short glides and brief highlights." : "The mint pointer glides between targets and fades when idle.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LiveApprovalPicker(live: live)
+                Text("Guided checks unfamiliar actions with you. Hands-free runs clicks, typing and shortcuts without review on this Mac. Mistakes can change data. Move your mouse to pause. Phone calls still ask.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Quick decisions") {
+                Toggle("Use OpenAI Decisions for game moves", isOn: $quickDecisions)
+                    .disabled(live.phase != .idle || live.fromPhone)
+                Text("In Hands-free, interpret phrases like “Slide it to the left” on a focused 2048 board. This processes incoming speech throughout the call and may cost extra. Requires Decisions access. Plain arrows work without it.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Custom instructions") {
+                TextField("Keep answers brief. Use short paragraphs for drafts.", text: $instructions, axis: .vertical)
+                    .lineLimit(3...6).textFieldStyle(.plain).privacySensitive()
+                    .onChange(of: instructions) { _, value in
+                        if value.utf8.count > LiveBehavior.limit { instructions = LiveBehavior.bounded(value) }
+                    }
+                HStack {
+                    Text("Saved in Mac preferences and sent to OpenAI on your next Mac call. Leave out secrets.")
+                    Spacer()
+                    Text("\(instructions.utf8.count)/\(LiveBehavior.limit) bytes").monospacedDigit()
+                }.font(.caption).foregroundStyle(.secondary)
+            }
+            memoryControls
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
+    }
+
+    private var memoryControls: some View {
+        Section("Task memory") {
+            Toggle("Use memory on this Mac", isOn: $live.allowMemory)
+            Text("Live can send up to four relevant notes to OpenAI per Mac call. You approve each new memory. Phone calls can’t use these notes.")
+                .font(.callout).foregroundStyle(.secondary)
+            DisclosureGroup("Saved notes (\(live.memory.notes.count) of \(LiveMemory.capacity))", isExpanded: $showingMemory) {
+                ForEach(live.memory.notes, id: \.self) { note in
+                    HStack {
+                        Text(verbatim: note).privacySensitive()
+                        Spacer()
+                        Button("Forget") { live.forget(note) }
+                    }
+                }
+                if live.memory.notes.count < LiveMemory.capacity {
+                    let text = memoryDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    HStack {
+                        TextField("I keep meeting notes in Obsidian", text: $memoryDraft)
+                            .textFieldStyle(.roundedBorder).privacySensitive()
+                        Button("Add") {
+                            live.addTaskMemory(text)
+                            memoryDraft = ""
+                        }.disabled(!LiveMemory.valid(text) || live.memory.contains(text))
+                    }
+                    if !text.isEmpty && !LiveMemory.valid(text) {
+                        Text("Use one line of up to 160 UTF-8 bytes. Leave out secrets.").font(.caption)
+                    } else if live.memory.contains(text) {
+                        Text("Already saved.").font(.caption)
+                    }
+                } else {
+                    Text("Forget a note to make room for a new one.").font(.caption)
+                }
+                Text("Notes stay in Mac preferences until you forget them. Keep sensitive details out.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if !live.memory.notes.isEmpty {
+                    Button("Clear task memory", role: .destructive) { confirmClearMemory = true }
+                        .confirmationDialog("Delete every saved note on this Mac?", isPresented: $confirmClearMemory) {
+                            Button("Clear task memory", role: .destructive) { live.clearTaskMemory() }
+                        } message: { Text("Call history stays separate.") }
+                }
+            }
+        }
+        .disabled(live.phase != .idle)
+        .onDisappear { memoryDraft = "" }
     }
 
     @ViewBuilder private var livePreferences: some View {
         Form {
+            #if canImport(ScubadiveAccount)
+            if !pairing.dryRun, Bundle.main.object(forInfoDictionaryKey: "CLERK_PUBLISHABLE_KEY") != nil {
+                Section("Scubadive account") {
+                    AccountControls()
+                    Text("Optional. You can pair a phone and use your own OpenAI key without signing in.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.disabled(live.phase != .idle)
+            }
+            #endif
             Section("OpenAI API key") { credentials }.disabled(live.phase != .idle)
+            Section("Replies and captions") {
+                LiveModePicker(live: live)
+                if live.mode == .voice {
+                    Toggle("Mute spoken replies in voice mode", isOn: $live.quietReplies)
+                    Toggle("Show captions in voice mode", isOn: $showCaptions)
+                }
+                Text(live.writtenReplies
+                     ? "Speak commands and see only Live’s replies. Use the speaker during a call to hear them too. History is unchanged."
+                     : "Talk & read keeps your mic on and shows only written replies. Text turns the mic off.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Live on your phone") {
+                Toggle("Live control from trusted phone", isOn: $automatic)
+                    .onChange(of: automatic) { _, enabled in
+                        if !enabled { pairing.liveAuthorization?.disconnect() }
+                    }
+                Text("Any device with your saved pairing can start paid Live calls while this Mac is unlocked. Your phone and OpenAI can see your primary screen live, including snapshots. Review and approve actions on your phone. Your API key stays here.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if let grant = pairing.liveAuthorization {
+                    PhonePermission(grant: grant, disabled: !access.ready || live.phase != .idle) {
+                        if let token = access.takeKey() { grant.arm(token) }
+                    }
+                } else {
+                    Text("For iPhone Live, connect your phone from Phone using WebRTC.").font(.callout)
+                }
+            }
             Section("Live on this Mac") {
-                Toggle("Share primary screen and allow actions", isOn: $live.allowDesktop)
+                Toggle("Share primary screen and allow actions", isOn: $live.sharePreference)
                 if live.allowDesktop {
-                    Text("OpenAI receives live video and snapshots. Hide sensitive content. Review each input request before it runs.")
-                        .font(.callout).foregroundStyle(.orange)
+                    Text("OpenAI receives live video and snapshots. Hide sensitive content. Choose which actions need review in Assistant.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if live.allowDesktop {
+                    Toggle("Instant Connect", isOn: $live.instantConnect)
+                    Text("Hovering over the notch or Start Live sends your call settings to OpenAI to prepare a connection. Microphone and screen sharing wait for Start.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
                 Toggle("Browse in a separate Scubadive window", isOn: $live.allowBrowsing)
                 if live.allowBrowsing {
                     Text("Approve each website. Visible page text can be sent to OpenAI. Use public pages only.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                Toggle("Use remembered locations", isOn: $live.allowMemory)
-                DisclosureGroup("Saved hints (\(live.memory.notes.count))", isExpanded: $showingMemory) {
-                    if live.memory.notes.isEmpty { Text("No hints saved yet.") }
-                    ForEach(live.memory.notes, id: \.self) { note in
-                        HStack {
-                            Text(verbatim: note)
-                            Spacer()
-                            Button("Forget") { live.forget(note) }
-                        }
-                    }
-                }
-                Text("These sharing options reset when Live ends. Only matching hints go to OpenAI.")
+                Text("Screen sharing is remembered. Browsing resets when Live ends.")
                     .font(.caption).foregroundStyle(.secondary)
             }.disabled(live.phase != .idle)
             Section("System Settings") {
@@ -115,7 +298,7 @@ struct LiveSettings: View {
         Divider()
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(live.allowDesktop ? "Microphone and screen · $0.07/min" : "Microphone only · $0.05/min")
+                Text(live.allowDesktop ? "With screen · $0.07/min" : "Without screen · $0.05/min")
                     .font(.headline)
                 Text("OpenAI bills your project. Delegated tasks cost extra.").font(.caption).foregroundStyle(.secondary)
             }
@@ -133,14 +316,12 @@ private struct PhonePermission: View {
     let authorize: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Divider()
-            Text("Start on your paired phone").font(.headline)
-            Text("Your project pays for voice ($0.05/min), optional camera ($0.07/min) and delegated work. Your key stays on this Mac. Keep Scubadive open until the call starts.")
+            Text("Phone camera calls always need approval here. Your project pays for voice, video and delegated work. Wait 45 seconds between starts.")
                 .font(.callout).foregroundStyle(.secondary)
-            if grant.armed {
+            if grant.armed || grant.requesting {
                 Button("Cancel phone authorization") { grant.cancel() }
             } else {
-                Button("Allow one phone call", action: authorize).disabled(disabled || grant.requesting)
+                Button("Allow one phone camera call", action: authorize).disabled(disabled || grant.requesting)
             }
             if !grant.status.isEmpty { Text(grant.status).font(.callout) }
         }

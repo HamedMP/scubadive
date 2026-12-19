@@ -19,6 +19,7 @@
     "test:home": "node tests/home.mjs --preview"
   },
   "dependencies": {
+    "@clerk/backend": "3.31.4",
     "jsqr": "1.4.0",
     "qrcode-generator": "2.0.4"
   },

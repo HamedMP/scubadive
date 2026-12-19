@@ -1,9 +1,22 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import SwiftUI
+@preconcurrency import WebRTC
+import UIKit
 
 // Exercise the exact request and response codecs with no network, hardware,
 // Keychain or saved preferences. The test marker is never a real credential.
-@MainActor private func liveSmoke() throws {
+@MainActor private func liveSmoke(_ session: Session) throws {
+    guard session.mode == .live, session.phase == .idle, session.canOpenLive,
+          !session.canStartMacLive, !session.canRequestLive else { throw URLError(.badServerResponse) }
+    session.openPhone(pairForLive: true)
+    guard session.mode == .pairForLive else { throw URLError(.badServerResponse) }
+    session.openLive()
+    session.openPhone()
+    guard session.mode == .phone, !session.canStartMacLive else { throw URLError(.badServerResponse) }
+    session.openLive()
+    guard session.mode == .live, !session.viewing else { throw URLError(.badServerResponse) }
+
     let token = String(repeating: "0123456789abcdef", count: 4)
     let hint = "Reports in Numbers → \"Recents\""
     let data = try LiveCall.offerBody("offer-sdp", hint: hint)
@@ -19,6 +32,29 @@ import Foundation
     else { throw URLError(.badURL) }
     for invalid in ["", String(token.dropLast()), token + "a", token.uppercased(), " " + token, "sk-" + token] {
         guard (try? LiveCall.hostedRequest(data, invite: invalid)) == nil else { throw URLError(.badURL) }
+    }
+
+    let offer = try JSONDecoder().decode(LiveCall.Offer.self, from: data)
+    let signed = WebLink.signedOffer(offer, pairingKey: token, timestamp: 1777777777)
+    guard signed["ts"] == "1777777777", signed["hint"] == hint,
+          signed["mac"] == "d8ab00ea4e4e6e17d90d14841b57dc0f2cc744d1bc9d97231322a69f2e13fd21",
+          WebLink.signedOffer(offer, pairingKey: token, timestamp: 1777777778)["mac"] != signed["mac"]
+    else { throw URLError(.badServerResponse) }
+    let macBody = try LiveCall.offerBody(offer.sdp, hint: offer.hint, mac: true)
+    let macOffer = try JSONDecoder().decode(LiveCall.Offer.self, from: macBody)
+    let mac = WebLink.signedOffer(macOffer, pairingKey: token, timestamp: 1777777777)
+    let review = LiveCall.Review(nonce: token, text: "Click", preview: true)
+    guard signed["mode"] == nil, mac["mode"] == "mac",
+          mac["mac"] == "5518ba4c913875e8a2d9549795da567dbffd9a232ae2d4126240becf5853b735",
+          !review.canApprove(hasPreview: false), review.canApprove(hasPreview: true),
+          !LiveCall.Review.validNonce("too-short"),
+          !LiveCall.Review.validNonce(token + "/") else { throw URLError(.badServerResponse) }
+    do {
+        _ = try LiveCall.answer(Data(), status: 403, hosted: false, mac: true)
+        throw URLError(.badServerResponse)
+    } catch {
+        let message = error.localizedDescription.lowercased()
+        guard message.contains("unlock"), message.contains("save"), message.contains("access") else { throw error }
     }
 
     let limit = String(repeating: "é", count: 150)
@@ -43,6 +79,7 @@ import Foundation
           !LiveCall.acceptsCamera(sdp.replacingOccurrences(of: "90000\r\na=recvonly", with: "90000"))
     else { throw URLError(.badServerResponse) }
 
+    try companionSmoke(token)
     let call = LiveCall()
     for kind in ["response.failed", "response.incomplete", "response.cancelled"] {
         let failure = try JSONSerialization.data(withJSONObject: [
@@ -55,13 +92,47 @@ import Foundation
     }
 }
 
+@MainActor private func companionSmoke(_ nonce: String) throws {
+    var captions = LiveTranscript()
+    captions.append(user: true, text: "Open", id: "1", start: 5, end: 100)
+    captions.append(user: false, text: "Done.", id: "2", start: 180, end: 420)
+    captions.append(user: true, text: " Finder", id: "3", start: 110, end: 210)
+    captions.append(user: true, text: " Finder", id: "3", start: 110, end: 210)
+    captions.append(user: true, text: "Next.", id: "4", start: 3000, end: 4000)
+    guard captions.turns.map(\.text) == ["Open Finder", "Done.", "Next."],
+          captions.turns.map(\.user) == [true, false, true] else { throw URLError(.badServerResponse) }
+
+    let decoder = JSONDecoder()
+    func decode(_ x: Int) throws -> LiveCall.Update {
+        let doc = """
+        {"canvasID":"\(UUID().uuidString)","canvas":{"title":"Trip","text":"Packing","items":["Mask"],
+         "style":"checklist","drawing":[{"x":\(x),"y":3,"x2":60,"y2":30,"kind":"box","color":"teal","label":"Dive"}]},
+         "review":{"nonce":"\(nonce)","text":"Open app?","preview":false,"approve":"Open app"}}
+        """
+        return try decoder.decode(LiveCall.Update.self, from: Data(doc.utf8))
+    }
+    let valid = try decode(1), invalid = try decode(-1)
+    guard let page = valid.canvas, page.drawing.first?.label == "Dive", page.items == ["Mask"],
+          valid.review?.actionLabel == "Open app", invalid.review == valid.review, invalid.canvas == nil,
+          try decoder.decode(LiveCall.Update.self, from: Data(#"{"status":200}"#.utf8)).review == nil
+    else { throw URLError(.badServerResponse) }
+    let cards = VStack {
+        TranscriptCard(transcript: captions)
+        PhoneCanvasCard(page: page)
+    }.frame(width: 276)
+    guard let image = ImageRenderer(content: cards).uiImage,
+          image.size.width == 276, image.size.height > 100 else { throw URLError(.badServerResponse) }
+    for i in 0..<32 { captions.append(user: i % 2 == 0, text: "test", id: nil, start: nil, end: nil) }
+    guard captions.turns.count == 24 else { throw URLError(.badServerResponse) }
+}
+
 // Only invoked on a test simulator with a temporary invitation from the
 // Mac discard sink or instrumented browser. No microphone or display capture.
 @MainActor func simulatorSmoke(_ session: Session) async {
     if CommandLine.arguments.contains("--scuba-live-test") {
         let output = URL.documentsDirectory.appendingPathComponent("scuba-live-result")
         do {
-            try liveSmoke()
+            try liveSmoke(session)
             try "PASS".write(to: output, atomically: true, encoding: .utf8)
         } catch {
             try? "FAIL".write(to: output, atomically: true, encoding: .utf8)
@@ -80,6 +151,7 @@ import Foundation
         try FileManager.default.removeItem(at: input)
         guard let invite = Invitation(text), invite.origin == nil else { throw URLError(.badURL) }
         if displayTest {
+            session.openPhone()
             session.pair(text)
             defer { session.end() }
             try session.code.write(to: dir.appendingPathComponent("scuba-test-answer"), atomically: true, encoding: .utf8)
@@ -109,13 +181,14 @@ import Foundation
                                   session.frame == nil, !session.viewing, !session.backgroundVoice else {
                                 throw URLError(.badServerResponse)
                             }
-                            stage = "muted manual reconnect"
-                            session.reconnect()
-                            for _ in 0..<350 {
-                                if session.connected { break }
-                                try await Task.sleep(for: .milliseconds(100))
-                            }
-                            guard session.phase == .muted, PairingStore.read()?.disconnected == false,
+                            stage = "muted Live reconnect"
+                            session.openLive()
+                            guard session.phase == .disconnected, session.canStartMacLive,
+                                  !session.canRequestLive else { throw URLError(.badServerResponse) }
+                            // Reconnect only. Never request a paid call or microphone access.
+                            try await session.prepareMacLive()
+                            guard session.phase == .muted, session.canRequestLive,
+                                  PairingStore.read()?.disconnected == false,
                                   session.code.isEmpty, !session.screenAvailable,
                                   session.frame == nil, !session.viewing else {
                                 throw URLError(.badServerResponse)
@@ -151,6 +224,47 @@ import Foundation
             let dummy = try LiveCall.offerBody("v=0\r\n" + String(repeating: "a", count: 8000), hint: "")
             let (denied, _) = try await link.request("/live", headers: [:], body: dummy)
             guard denied == 403 else { throw URLError(.badServerResponse) }
+            // The test Mac recognizes this non-negotiable fixture, validates
+            // the paired signature locally and rejects a second authorization.
+            stage = "signed Live fixture"
+            let fixture = try LiveCall.offerBody(
+                "v=0\r\nm=audio 9\r\nm=application 9\r\na=setup:actpass\r\na=fingerprint:sha-256 00",
+                hint: "Scubadive simulator ✓", mac: true)
+            let (accepted, answer) = try await link.request("/live", headers: [:], body: fixture)
+            guard try LiveCall.answer(answer, status: accepted, hosted: false) == "v=0\r\ns=Scubadive simulator"
+            else { throw URLError(.badServerResponse) }
+            stage = "reject duplicate Live start"
+            let (duplicate, _) = try await link.request("/live", headers: [:], body: fixture)
+            guard duplicate == 403 else { throw URLError(.badServerResponse) }
+            stage = "Mac frame and video sender"
+            let (videoStatus, frame) = try await link.request("/live/frame", headers: [:], body: nil)
+            let config = RTCConfiguration()
+            config.sdpSemantics = .unifiedPlan
+            let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+            guard videoStatus == 200,
+                  let peer = WebLink.factory.peerConnection(with: config, constraints: constraints, delegate: nil),
+                  let sender = peer.addTransceiver(of: .video, init: RTCRtpTransceiverInit())?.sender
+            else { throw URLError(.badServerResponse) }
+            let pump = MacVideo(sender: sender)
+            guard let display = pump.push(frame), display.size.width / display.size.height > 1.7,
+                  sender.track?.trackId == "mac-display" else { throw URLError(.badServerResponse) }
+            pump.stop()
+            peer.close()
+            stage = "Mac action review"
+            let (reviewStatus, data) = try await link.request("/live/review", headers: [:], body: nil)
+            let update = try JSONDecoder().decode(LiveCall.Update.self, from: data)
+            guard reviewStatus == 200, let review = update.review, review.valid, review.preview else { throw URLError(.badServerResponse) }
+            let choice = ["X-Live-Nonce": review.nonce, "X-Live-Approved": "true"]
+            let (early, _) = try await link.request("/live/decision", headers: choice, body: nil)
+            guard early == 409 else { throw URLError(.badServerResponse) }
+            stage = "Mac frozen preview"
+            let (status, snapshot) = try await link.request("/live/preview", headers: choice, body: nil)
+            guard status == 200, let still = UIImage(data: snapshot), still.size.width > display.size.width
+            else { throw URLError(.badServerResponse) }
+            stage = "Mac approval and end"
+            let (allow, _) = try await link.request("/live/decision", headers: choice, body: nil)
+            let (end, _) = try await link.request("/live/end", headers: [:], body: nil)
+            guard allow == 204, end == 204 else { throw URLError(.badServerResponse) }
             try await check("/ping", turn: 1)
         }
         // A sample of -1 is nearly silent but all slashes in base64.

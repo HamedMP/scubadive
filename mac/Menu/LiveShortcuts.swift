@@ -4,7 +4,7 @@ import SwiftUI
 import Combine
 
 private enum LiveShortcut: String, CaseIterable {
-    case start = "Start Live"
+    case start = "Start or stop Live"
     case mute = "Mute or unmute"
     case stop = "End Live"
 
@@ -72,7 +72,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
 
     private init() {}
 
-    private var desktopActive: Bool {
+    var desktopActive: Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
         let display = CGMainDisplayID()
         return session[kCGSessionOnConsoleKey] as? Bool == true
@@ -184,7 +184,9 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
         let live = LiveSession.shared
         switch action {
         case .start:
-            if enabled, live.phase == .idle { ScubadiveHome.shared.startLive() }
+            guard enabled else { return noErr }
+            if live.phase == .idle { ScubadiveHome.shared.startLive() }
+            else { live.stop() }
         case .mute:
             if live.phase == .talking { live.toggleMute() }
         case .stop:
@@ -196,10 +198,37 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
 
 @MainActor struct LiveShortcutSettings: View {
     @ObservedObject private var shortcuts = LiveShortcuts.shared
+    @AppStorage("live.notch.haptics") private var notchHaptics = true
+    @AppStorage(LivePlacement.key) private var placement = LivePlacement.notch
 
     var body: some View {
+        Section("Live controls") {
+            Picker("Placement", selection: $placement) {
+                Text("Automatic").tag(LivePlacement.notch)
+                Text("Menu bar only").tag(LivePlacement.menuBar)
+                Text("Bubble only").tag(LivePlacement.bubble)
+                Text("App only").tag(LivePlacement.appOnly)
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: placement) { _, value in LiveHUD.shared.changePlacement(value) }
+            switch placement {
+            case .notch:
+                Text("Live follows you between displays. Hover over the notch for controls. On other displays, use the bubble or menu bar.")
+                    .foregroundStyle(.secondary)
+                Toggle("Trackpad feedback when the notch opens", isOn: $notchHaptics)
+            case .menuBar:
+                Text("Open the dive mask in the menu bar. Approval requests still appear on screen.")
+                    .foregroundStyle(.secondary)
+            case .appOnly:
+                Text("Open Scubadive from the Dock or use a shortcut. Live controls appear only during calls.")
+                    .foregroundStyle(.secondary)
+            case .bubble:
+                Text("Click the floating bubble to open the menu. During a call, the controls follow you between displays.")
+                    .foregroundStyle(.secondary)
+            }
+        }
         Section("Keyboard shortcuts") {
-            Toggle("Enable global shortcut to start Live", isOn: $shortcuts.enabled)
+            Toggle("Enable global shortcut to start or stop Live", isOn: $shortcuts.enabled)
             Text("Starting Live can turn on your microphone, use your sharing settings and incur OpenAI API charges.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(LiveShortcut.allCases, id: \.self) { action in
@@ -217,7 +246,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if shortcuts.enabled {
-                Toggle("Use Control + Option + Space to start", isOn: $shortcuts.alternateStart)
+                Toggle("Use Control + Option + Space to start or stop", isOn: $shortcuts.alternateStart)
                 Text("Control + Space may switch keyboard input sources on your Mac. Choose the alternative above to keep that shortcut.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

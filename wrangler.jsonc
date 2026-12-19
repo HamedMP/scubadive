@@ -6,7 +6,7 @@
   "preview_urls": false,
   "observability": {"enabled":false},
   "routes": [{"pattern":"scubadive.dev","custom_domain":true}],
-  "assets": {"directory":"./target/worker-assets","binding":"ASSETS","run_worker_first":["/signal/*","/api/live"]},
+  "assets": {"directory":"./target/worker-assets","binding":"ASSETS","run_worker_first":["/signal/*","/api/live","/api/account"]},
   "durable_objects": {"bindings":[{"name":"ROOMS","class_name":"Rendezvous"},{"name":"LIVE_CLAIMS","class_name":"LiveInvite"}]},
   "migrations": [{"tag":"v1","new_sqlite_classes":["Rendezvous"]},{"tag":"v2","new_sqlite_classes":["LiveInvite"]}],
   "ratelimits": [{"name":"JOIN_LIMIT","namespace_id":"81504","simple":{"limit":60,"period":60}},{"name":"LIVE_LIMIT","namespace_id":"81505","simple":{"limit":8,"period":60}}]

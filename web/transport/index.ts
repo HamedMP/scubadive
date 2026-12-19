@@ -1,3 +1,4 @@
+import { liveRelay, type NativeControl } from "./live.ts";
 import { createLink } from "./rtc.ts";
 import { readRequest, readReply, readSession, type RequestMessage, type Command, type Reply, type LiveOffer } from "./protocol.ts";
 
@@ -175,7 +176,7 @@ function sendFrame(channel: RTCDataChannel, id: number, image: Uint8Array) {
 }
 
 export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconnect?: () => void, paired = false,
-  authorizeLive?: (offer: LiveOffer) => Promise<string>) {
+  authorizeLive?: (offer: LiveOffer) => Promise<string>, controlLive?: NativeControl) {
   const status = document.getElementById("status")!;
   let current: RTCDataChannel | undefined;
   let ended = false, lastTurn = 0;
@@ -207,6 +208,12 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
       }
       status.textContent = paired ? "Phone connected" : "Enter the six digits on your phone.";
       const busy = new Set<number>();
+      const live = liveRelay(() => current === channel && !ended && open(channel),
+        message => send(channel, message), (id, data) => {
+          if (pictures.bufferedAmount > 64000) return false;
+          sendFrame(pictures, id, data);
+          return true;
+        }, authorizeLive, controlLive);
       channel.onmessage = async ({ data }) => {
         if (ended || current !== channel || typeof data !== "string" || data.length > 25600) return;
         const now = performance.now();
@@ -220,20 +227,20 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
         const { path, id, key } = msg;
         if (key !== secret) return;
         if (path === "/pair" ? paired : !paired) return;
-        if (busy.has(id) || (busy.size >= 8 && path !== "/mute" && path !== "/disconnect" && path !== "/end")) return;
+        if (busy.has(id) || (busy.size >= 8 && path !== "/mute" && path !== "/disconnect" && path !== "/end" && path !== "/live/end")) return;
         if (paired) watch();
         if (path === "/start" || path === "/test-start" || path === "/skydive/mute" || path === "/disconnect") lastTurn = Math.max(lastTurn, msg.turn);
         busy.add(id);
         try {
-          if (msg.path === "/live") {
-            // Only the native menu relay can authorize an offer. Never deliver
-            // this command to a browser receiver or an arbitrary local URL.
-            if (!authorizeLive) { send(channel, {id, status: 403}); return; }
-            const sdp = await authorizeLive(msg.live);
-            if (current === channel && !ended && open(channel)) {
-              send(channel, typeof sdp === "string" && sdp.startsWith("v=0") && sdp.length < 24576
-                ? {id, status: 200, live: {sdp}} : {id, status: 403});
-            }
+          if (authorizeLive && (path === "/disconnect" || path === "/end")) {
+            // Fence this channel before awaiting HTTP, including an offer
+            // already awaiting a native reply. A reconnect uses a new channel.
+            live.close();
+            onDisconnect?.();
+          }
+          if (msg.path === "/live" || msg.path === "/live/review" || msg.path === "/live/preview" ||
+              msg.path === "/live/frame" || msg.path === "/live/decision" || msg.path === "/live/end") {
+            await live.handle(msg);
             return;
           }
           const result = await deliver(path, options);

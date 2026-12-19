@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 @preconcurrency import WebRTC
 
 /// Hosted transport. The approved pairing key becomes
@@ -41,6 +42,7 @@ final class WebLink: NSObject, Transport {
         let unpaired: Bool?
     }
 
+    var onLiveLost: (() -> Void)?
     var onUnpair: (() -> Void)?
     var onScreen: ((Bool) -> Void)?
     private(set) var skydiveAvailable = false
@@ -90,6 +92,8 @@ final class WebLink: NSObject, Transport {
         for id in Array(pending.keys) {
             finish(id, .failure(URLError(.networkConnectionLost)))
         }
+        onLiveLost?()
+        onLiveLost = nil
         if notify { onLost() }
     }
 
@@ -130,9 +134,25 @@ final class WebLink: NSObject, Transport {
         }
     }
 
+    // Authenticate the exact offer and hint after reconnect. The pairing
+    // secret is the lowercase hex string's UTF-8 bytes, not decoded bytes.
+    static func signedOffer(_ offer: LiveCall.Offer, pairingKey: String,
+                            timestamp: Int = Int(Date().timeIntervalSince1970)) -> [String: String] {
+        let ts = String(timestamp)
+        let prefix = offer.mode == "mac" ? "scubadive.live.mac.v1" : "scubadive.live.v1"
+        let canonical = "\(prefix)\n\(ts)\n\(offer.sdp.utf8.count)\n\(offer.sdp)\(offer.hint)"
+        let key = SymmetricKey(data: Data(pairingKey.utf8))
+        let tag = HMAC<SHA256>.authenticationCode(for: Data(canonical.utf8), using: key)
+        var fields = ["sdp": offer.sdp, "hint": offer.hint, "ts": ts,
+                      "mac": tag.map { String(format: "%02x", $0) }.joined()]
+        if offer.mode == "mac" { fields["mode"] = "mac" }
+        return fields
+    }
+
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
         guard !closed, ["/pair", "/ping", "/live", "/start", "/test-start", "/skydive/mute", "/mute", "/audio", "/frame", "/end", "/disconnect",
+                        "/live/review", "/live/preview", "/live/frame", "/live/decision", "/live/end",
                         "/skydive/open", "/skydive/stop", "/skydive/input-mac", "/skydive/input-phone"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
@@ -149,7 +169,18 @@ final class WebLink: NSObject, Transport {
         if path == "/live" {
             guard let body, body.count <= LiveCall.bodyLimit else { throw URLError(.dataLengthExceedsMaximum) }
             let offer = try JSONDecoder().decode(LiveCall.Offer.self, from: body)
-            message["live"] = ["sdp": offer.sdp, "hint": offer.hint]
+            message["live"] = Self.signedOffer(offer, pairingKey: secret)
+        } else if path == "/live/preview" || path == "/live/decision" {
+            guard let nonce = headers["X-Live-Nonce"], LiveCall.Review.validNonce(nonce) else {
+                throw URLError(.badURL)
+            }
+            message["nonce"] = nonce
+            if path == "/live/decision" {
+                guard let value = headers["X-Live-Approved"], let approved = Bool(value) else {
+                    throw URLError(.badURL)
+                }
+                message["approved"] = approved
+            }
         } else if let body { message["audio"] = body.base64EncodedString() }
         // Quiet negative PCM samples produce long runs of '/' in base64.
         // Escaping those can double the payload and exceed the host limit.
@@ -160,6 +191,7 @@ final class WebLink: NSObject, Transport {
         case "/pair": seconds = 65
         case "/ping": seconds = 4
         case "/live": seconds = 28
+        case "/live/frame", "/live/review", "/live/decision", "/live/end": seconds = 4
         case "/audio", "/mute", "/end", "/disconnect": seconds = 2
         default: seconds = 10
         }
@@ -190,7 +222,7 @@ final class WebLink: NSObject, Transport {
 
     private func receive(_ data: Data) {
         guard data.count <= 25 * 1024, let reply = try? JSONDecoder().decode(Reply.self, from: data),
-              data.count <= 1024 || reply.id.flatMap({ pending[$0]?.path }) == "/live" else { return }
+              data.count <= 1024 || reply.id.flatMap({ pending[$0]?.path.hasPrefix("/live") }) == true else { return }
         if reply.id == nil, paired, reply.unpaired == true { onUnpair?(); return }
         if reply.id == nil, paired, let screen = reply.screen {
             onScreen?(screen)
@@ -198,7 +230,11 @@ final class WebLink: NSObject, Transport {
         }
         guard let id = reply.id, let job = pending[id], let status = reply.status,
               (200...599).contains(status) else { return }
-        if job.path == "/live" && status == 200 {
+        if job.path == "/live/review" && status == 200 {
+            // Keep the Mac's optional Canvas document alongside its review.
+            // LiveCall.Update validates both fields before displaying them.
+            finish(id, .success((status, data)))
+        } else if job.path == "/live" && status == 200 {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
             guard let answer = reply.live, let data = try? encoder.encode(answer), data.count <= LiveCall.bodyLimit else {
@@ -230,7 +266,7 @@ final class WebLink: NSObject, Transport {
         guard (9...12008).contains(data.count) else { return }
         let id = data.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         let size = data.dropFirst(4).prefix(4).reduce(0) { ($0 << 8) | Int($1) }
-        guard let job = pending[id], job.path == "/frame" else { return }
+        guard let job = pending[id], ["/frame", "/live/preview", "/live/frame"].contains(job.path) else { return }
         guard (1...2097152).contains(size), job.size == nil || job.size == size,
               job.image.count + data.count - 8 <= size else {
             finish(id, .failure(URLError(.badServerResponse)))

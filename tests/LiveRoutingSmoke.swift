@@ -1,0 +1,183 @@
+import AppKit
+
+// Exercise the real tool schema, parser and destination resolver. The process
+// has no LiveSession or launcher, and never opens a URL or loads bundle code.
+@main @MainActor
+struct LiveRoutingSmoke {
+    typealias JSON = LiveProtocol.JSON
+
+    private static func request(_ name: String, _ arguments: JSON, id: String) throws -> JSON {
+        let bytes = try JSONSerialization.data(withJSONObject: arguments)
+        let item: JSON = ["type": "function_call", "name": name, "status": "completed",
+                          "call_id": id, "arguments": String(decoding: bytes, as: UTF8.self)]
+        let event: JSON = ["type": "response.output_item.done", "item": item]
+        return ["type": "response.event", "delegation_id": "offline", "event": event]
+    }
+
+    private static func checkModels() {
+        let suite = "dev.scubadive.models." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        precondition(LiveBehavior.local(defaults).backend == .luna)
+        defaults.set("other-model", forKey: LiveBehavior.backendKey)
+        precondition(LiveBehavior.local(defaults).backend == .luna)
+        defaults.set("private preference", forKey: LiveBehavior.instructionsKey)
+        defaults.set("handsFreeLocal", forKey: LiveBehavior.Approvals.key)
+        defaults.set(true, forKey: LiveBehavior.decisionsKey)
+        for id in ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"] {
+            defaults.set(id, forKey: LiveBehavior.backendKey)
+            for speed in LiveBehavior.Speed.allCases {
+                defaults.set(speed.rawValue, forKey: LiveBehavior.speedKey)
+                let prefs = LiveBehavior.local(defaults)
+                precondition(prefs.backend.rawValue == id && prefs.modelDiagnostic.contains(id))
+                precondition(prefs.phoneBehavior.approvals == .review)
+                let phone = LiveProtocol.phoneConfiguration(behavior: prefs)!
+                let video = LiveProtocol(desktop: true, memory: true, behavior: prefs)
+                let audio = LiveProtocol(desktop: false, memory: false, behavior: prefs)
+                for session in [phone, video.start()["session"] as! JSON, audio.start()["session"] as! JSON] {
+                    let backend = (session["delegation"] as! JSON)["responses"] as! JSON
+                    let voice = session["instructions"] as! String
+                    precondition(session["model"] as? String == "gpt-live-1.2")
+                    precondition(backend["model"] as? String == id)
+                    precondition((backend["reasoning"] as? JSON)?["effort"] as? String == speed.effort)
+                    precondition(backend["parallel_tool_calls"] as? Bool == false)
+                    precondition(voice.contains("Backchannel policy:") && voice.contains("Interruption policy:"))
+                    precondition(voice.contains("Delegation policy:") && voice.contains("Keep listening"))
+                    precondition(JSONSerialization.isValidJSONObject(session))
+                }
+                precondition(phone["triggers"] == nil && !String(describing: phone).contains("private preference"))
+                defaults.set("changed", forKey: LiveBehavior.backendKey)
+                precondition(String(describing: video.start()).contains(id))
+                defaults.set(id, forKey: LiveBehavior.backendKey)
+            }
+        }
+        print("PASS 3 backend models × 3 speeds × Mac screen, voice and paired phone")
+    }
+
+    private static func checkApprovals() throws {
+        let suite = "dev.scubadive.tests." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        precondition(LiveBehavior.local(defaults).approvals == .review)
+        defaults.set(true, forKey: "live.routineActions")
+        precondition(LiveBehavior.local(defaults).approvals == .routine)
+        defaults.set("handsFree", forKey: LiveBehavior.Approvals.key)
+        precondition(LiveBehavior.local(defaults).approvals == .guided)
+        for mode in LiveBehavior.Approvals.allCases {
+            defaults.set(mode.rawValue, forKey: LiveBehavior.Approvals.key)
+            let prefs = LiveBehavior.local(defaults)
+            precondition(prefs.approvals == mode)
+            var wire = LiveProtocol(desktop: true, memory: false, behavior: prefs)
+            for kind in ["move", "click"] {
+                let action: JSON = ["type": kind, "x": 40, "y": 50, "keys": [String]()]
+                let input: JSON = ["frame_id": 1, "actions": [action]]
+                guard case .desktop(_, 1, let actions)? = try wire.call(request("mac_desktop", input, id: kind))
+                else { fatalError("Missing desktop request") }
+                precondition(prefs.permitsNavigation(actions) == (mode != .review && kind == "move"))
+            }
+            for desktop in [false, true] {
+                for eligible in [false, true] {
+                    precondition(!mode.permits(eligible, fromPhone: true, desktop: desktop))
+                    let expected = eligible ? mode != .review : desktop && mode == .handsFree
+                    precondition(mode.permits(eligible, fromPhone: false, desktop: desktop) == expected)
+                }
+            }
+            let prompt = String(describing: wire.start())
+            precondition(prompt.contains("Hands-free dispatches input") == (mode == .handsFree))
+            precondition(!String(describing: wire.start(fromPhone: true)).contains("Hands-free dispatches input"))
+        }
+        defaults.set(true, forKey: LiveBehavior.decisionsKey)
+        for mode in LiveBehavior.Approvals.allCases {
+            defaults.set(mode.rawValue, forKey: LiveBehavior.Approvals.key)
+            let prefs = LiveBehavior.local(defaults)
+            for screen in [false,true] {
+                let wire = LiveProtocol(desktop:screen,memory:false,behavior:prefs)
+                let config = wire.start()["session"] as! JSON
+                let enabled = mode == .handsFree && screen
+                precondition((config["triggers"] != nil) == enabled)
+                precondition((wire.start(fromPhone:true)["session"] as! JSON)["triggers"] == nil)
+                precondition((config["delegation"] as? JSON)?["type"] as? String == "responses")
+                if enabled {
+                    let trigger = (config["triggers"] as! [JSON])[0]
+                    precondition(trigger["event_type"] as? String == "session.input_transcript.delta")
+                    precondition(trigger["type"] as? String == "decisions")
+                }
+            }
+        }
+        defaults.set("unknown", forKey: LiveBehavior.Approvals.key)
+        precondition(LiveBehavior.local(defaults).approvals == .review)
+        for canvas in [LiveCanvas.example, LiveCanvas.diagramExample] {
+            let bytes = try JSONSerialization.data(withJSONObject: canvas.phoneDocument)
+            let decoded = try LiveCanvas.parse(String(decoding: bytes, as: UTF8.self))
+            precondition(decoded == canvas)
+        }
+    }
+
+    static func main() throws {
+        checkModels()
+        var wire = LiveProtocol(desktop: true, memory: false)
+        guard let session = wire.start()["session"] as? JSON,
+              let delegation = session["delegation"] as? JSON,
+              let backend = delegation["responses"] as? JSON,
+              let tools = backend["tools"] as? [JSON],
+              let launch = tools.first(where: { $0["name"] as? String == "open_app" }),
+              let parameters = launch["parameters"] as? JSON,
+              let properties = parameters["properties"] as? JSON,
+              let field = properties["app"] as? JSON,
+              field["type"] as? String == "string", field["enum"] == nil,
+              parameters["required"] as? [String] == ["app"],
+              parameters["additionalProperties"] as? Bool == false
+        else { fatalError("Expected one app name, with no path or arguments") }
+
+        let names = ["Calendar", "Calculator", "Notes", "Reminders", "TextEdit", "Maps",
+                     "Finder", "Preview", "Clock", "System Settings"]
+        for name in names {
+            let event = try request("open_app", ["app": name], id: name)
+            guard case .openApp(let id, let app)? = try wire.call(event),
+                  id == name, app.rawValue == name,
+                  let url = LiveApp.destination(app), url == app.url, url.isFileURL,
+                  let bundle = Bundle(url: url), bundle.bundleIdentifier?.hasPrefix("com.apple.") == true,
+                  let executable = bundle.executableURL, FileManager.default.isExecutableFile(atPath: executable.path)
+            else { fatalError("Unavailable or invalid built-in app route for \(name)") }
+        }
+        for name in ["Settings.app", "System Preferences", "Mac settings", "macOS settings", "settings"] {
+            let event = try request("open_app", ["app": name], id: name)
+            guard case .openApp(_, let settings)? = try wire.call(event),
+                  settings.rawValue == "System Settings", let resolved = settings.url,
+                  resolved.lastPathComponent == "System Settings.app"
+            else { fatalError("Settings alias not recognized") }
+        }
+        for name in ["Terminal", "terminal.app", "Ｔｅｒｍｉｎａｌ", "Notes --help", "Safari -private",
+                     "../Mail", "file:///Applications/X.app", "https://example.invalid", "App; quit",
+                     "App\\Name", "App\nName", ""] {
+            precondition(!LiveApp.validName(name) && LiveApp.installed(name) == nil, "Unsafe app name")
+        }
+        let music = try request("open_app", ["app": "Music"], id: "installed")
+        guard case .openApp("installed", let requested)? = try wire.call(music),
+              let destination = requested.url,
+              Bundle(url: destination)?.bundleIdentifier?.lowercased() == "com.apple.music",
+              LiveApp.installed("music.app") == destination,
+              let missing = LiveApp(rawValue: "Scubadive Missing Fixture " + UUID().uuidString),
+              LiveApp.destination(missing) == nil
+        else { fatalError("Installed app lookup must use a complete, unambiguous name") }
+        let browser = try request("open_browser", [:], id: "browser")
+        guard case .openBrowser("browser")? = try wire.call(browser),
+              let registered = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.invalid/")!),
+              let resolved = LiveApp.destination(nil), resolved.isFileURL,
+              resolved.standardizedFileURL == registered.standardizedFileURL
+        else { fatalError("Default HTTPS application unavailable or routed incorrectly") }
+
+        for name in ["Browser", "Web Browser", "my browser", "default browser", "My   Default Web Browser"] {
+            guard case .openBrowser? = try wire.call(request("open_app", ["app": name], id: name))
+            else { fatalError("Generic browser requests must bypass installed app search") }
+        }
+        let named = try request("open_app", ["app": "Dia"], id: "named")
+        guard case .openApp(_, let explicit)? = try wire.call(named), explicit.rawValue == "Dia"
+        else { fatalError("Preserve explicitly named browsers") }
+        precondition(LiveApp.isPasswords(URL(fileURLWithPath: "/System/Applications/Passwords.app")))
+        precondition(!LiveApp.isPasswords(resolved))
+        try checkApprovals()
+        try LiveDesktop.selfTest()
+        print("PASS \(names.count) system apps, default browser, approval policy and synthetic desktop events")
+    }
+}

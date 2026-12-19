@@ -1,0 +1,41 @@
+# Check Mac computer use
+
+Start with `./scripts/test-live-routing.sh` on macOS 14 or later. This checks installed app resolution, approval preferences, Canvas round trips, action parsing and synthetic keyboard and pointer events. It does not launch a target app or send input.
+
+Run `./scripts/test-live-input.sh` in a logged-in Mac session for native and WebKit input checks. It uses a hidden window and a local document. See the [library comparison](computer-use-research.md) for what these checks cover.
+
+## Check the installed app without starting Live
+
+1. Open Scubadive from the Dock. Verify Home appears and responds to a sidebar click. Toggle ocean sound twice.
+2. In **Settings → Shortcuts**, select **Automatic**. On a notched Mac check for a single notch launcher and no menu bar icon. On an external display check for one floating mask and a menu bar icon. Return to the MacBook and verify that the mask moves away.
+3. Switch through **Menu bar only**, **Bubble only** and **App only** twice. Open the corresponding menu or Dock icon each time. Check that the app remains responsive.
+4. Choose **Hands-free** on Home, quit and reopen. Check that it is still selected. Repeat with **Ask every time**.
+5. Choose **Talk & read** and reopen the app. Check the selection persists. Preview the pointer in Settings. It should glide to the target, pulse and disappear without moving the system cursor.
+
+## Assess a Live session
+
+Live uses a paid API project. Use a test desktop with two harmless browser tabs, an empty text document, and a Finder folder containing sample subfolders called Trips and Receipts. Close personal windows and silence notifications. Use the primary display for the test. Stop if the target changes unexpectedly.
+
+| Say or type | Check the result |
+| --- | --- |
+| “Open my browser.” | Try with the default browser closed, behind another window and already active. The registered browser comes forward without a prompt in Hands-free. Repeat with “Go to my browser.” |
+| “Search for ocean currents.” | In Hands-free, check browser focus, query and Return without a review. Move the mouse before a click. Check that the pointer yields, waits for quiet and uses the new view. |
+| “Next tab. Now go back one tab.” | Each change lands on the expected test tab. No duplicate switch. |
+| “Scroll down a page, then back up.” | With nested scroll areas, the intended pane moves in the expected direction. The sidebar stays still. |
+| “Open the details of this network.” | The intended Details pane opens. No toggle changes and no password is exposed. |
+| “Press left, up, right, down, down.” | With a test page focused, the recorder sees exactly five down/up pairs. Try again while switching to another app. No remaining keys should reach the new app. |
+| “Left, right, right.” | On the focused 2048 board in Hands-free voice mode, check for three ordered keys and no typed text, delegated replay or new screenshot. Inspect the “Voice arrow queue” timing in diagnostics. It measures local processing after transcript arrival, excluding recognition. Repeat with a text field focused and verify the local shortcut stays inactive. |
+| “Play three moves and stop.” | On a user-provided arrow-controlled game, check that Live observes the updated board before deciding each move and stops at three. |
+| “Open Mac settings and find Displays.” | The correct pane opens. No setting changes. |
+| “Use Spotlight to find Music.” | The query is the application name. No file or web suggestion opens. |
+| “Go back to the previous app.” | The switch completes and Command is released. |
+| “Find my travel folder.” | Live uses the visible folder names. If uncertain it asks before opening unrelated files. |
+| “Type two lines about the sea here.” | The exact text appears once in the intended editor. Check that replacing a selection prompts in Guided and runs directly in Hands-free. |
+| “Right-click this folder.” | The context menu opens. No menu item is selected. |
+| “Circle a fish.” | With the [ocean image](../web/shots/spot-the-fish.png) visible, a temporary annotation points at a fish without editing the image. |
+| “Put a packing list on Canvas.” | On an iPhone call, check that both devices show the list. Toggle Transcript and Canvas independently. |
+| “Find Receipts in Finder.” | During navigation, click into Trips and scroll for three seconds. Live should yield, then use a new screenshot to continue. No old click should land inside Trips. |
+| “What is on my screen?” in Talk & read | Only the written reply appears. Enable the speaker and ask again. Your mic stays on. End Live and restart to verify silent replies return. |
+| “Stop.” | The assistant stops speaking. Use End Live to cancel pending actions and close the call. |
+
+Repeat with **Ask every time** and **Hands-free**. Record successful results, wrong targets, duplicate inputs, questions, approval prompts and time to completion. Keep wrong targets separate from refusals. An approval for a different action, a repeat after decline, or any input after End Live fails the run. Review **History → Activity** for the order of tool calls and decisions.

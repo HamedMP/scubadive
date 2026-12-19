@@ -1,5 +1,7 @@
 import AppKit
+import Carbon.HIToolbox
 import ScreenCaptureKit
+import QuartzCore
 
 /// One screenshot authorizes coordinate mapping for at most one approved batch.
 /// The caller presents preview(_:) and retains the same actions for execute(_:).
@@ -16,6 +18,274 @@ import ScreenCaptureKit
         let pixelsWide: Int
         let pixelsHigh: Int
         let front: pid_t
+
+        func appKitPoint(_ target: CGPoint) -> CGPoint {
+            // Quartz starts at the top left of the primary display. AppKit
+            // uses the bottom left, also in points, even on Retina displays.
+            CGPoint(x: target.x, y: bounds.height - target.y)
+        }
+    }
+
+    private enum PointerSpeed: String {
+        case slow, normal, fast
+
+        static var selected: Self {
+            Self(rawValue: UserDefaults.standard.string(forKey: "livePointerSpeed") ?? "") ?? .normal
+        }
+
+        // Keep speed independent from double-click timing and the 20s safety deadline.
+        var glide: TimeInterval {
+            switch self { case .slow: return 0.46; case .normal: return 0.26; case .fast: return 0.14 }
+        }
+        var hold: TimeInterval {
+            switch self { case .slow: return 0.50; case .normal: return 0.34; case .fast: return 0.20 }
+        }
+        var dragStep: Duration {
+            switch self { case .slow: return .milliseconds(15); case .normal: return .milliseconds(10); case .fast: return .milliseconds(6) }
+        }
+    }
+
+    /// The panel is visual feedback only. Its tip tracks the approved Quartz
+    /// location without dragging the system cursor through intermediate apps.
+    @MainActor private final class Pointer: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+        private let arrow = CAShapeLayer()
+        private let halo = CAShapeLayer()
+        private let hotspot = CGPoint(x: 58, y: 58)
+        private var position: CGPoint?
+        private var dismissal: Task<Void, Never>?
+        private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        let speed = PointerSpeed.selected
+
+        static func make() -> Pointer {
+            let rect = CGRect(x: 0, y: 0, width: 116, height: 116)
+            let panel = Pointer(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.configure(rect)
+            return panel
+        }
+
+        private func configure(_ rect: CGRect) {
+            animationBehavior = .none
+            ignoresMouseEvents = true
+            isOpaque = false
+            backgroundColor = .clear
+            hasShadow = false
+            hidesOnDeactivate = false
+            isReleasedWhenClosed = false
+            isExcludedFromWindowsMenu = true
+            sharingType = .readOnly
+            level = .statusBar
+            collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+            let view = NSView(frame: rect)
+            view.wantsLayer = true
+            contentView = view
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            let mint = NSColor(srgbRed: 0.18, green: 0.96, blue: 0.79, alpha: 1).cgColor
+            let ink = NSColor(srgbRed: 0.01, green: 0.17, blue: 0.22, alpha: 1).cgColor
+            for shape in [halo, arrow] {
+                shape.bounds = rect.offsetBy(dx: -hotspot.x, dy: -hotspot.y)
+                shape.position = hotspot
+                shape.shadowColor = ink
+                shape.shadowOpacity = 0.85
+                shape.shadowOffset = CGSize(width: 0, height: -1)
+                shape.shadowRadius = 2
+                shape.lineJoin = .round
+                view.layer?.addSublayer(shape)
+            }
+            halo.path = CGPath(ellipseIn: CGRect(x: -7, y: -7, width: 14, height: 14), transform: nil)
+            halo.fillColor = nil
+            halo.strokeColor = mint
+            halo.lineWidth = 1.6
+            halo.opacity = 0
+
+            // A mint cursor with its tip anchored to the event coordinate.
+            let path = CGMutablePath()
+            path.move(to: .zero)
+            path.addLine(to: CGPoint(x: 3, y: -19))
+            path.addLine(to: CGPoint(x: 8, y: -12))
+            path.addLine(to: CGPoint(x: 17, y: -11))
+            path.closeSubpath()
+            arrow.path = path
+            arrow.fillColor = mint
+            arrow.strokeColor = ink
+            arrow.lineWidth = 1.25
+            arrow.shadowPath = path
+            arrow.shadowRadius = 1.25
+        }
+
+        func retireWhenIdle() {
+            dismissal?.cancel()
+            guard isVisible else { return }
+            dismissal = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    guard let self else { return }
+                    let start = CACurrentMediaTime()
+                    while !reduced {
+                        try Task.checkCancellation()
+                        let t = (CACurrentMediaTime() - start) / 0.18
+                        if t >= 1 { break }
+                        alphaValue = 1 - t * t * (3 - 2 * t)
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    try Task.checkCancellation()
+                    // Retain the tip so the next glide starts at the last target.
+                    orderOut(nil)
+                    alphaValue = 1
+                } catch { return }
+            }
+        }
+
+        func hide() {
+            dismissal?.cancel()
+            dismissal = nil
+            orderOut(nil)
+            alphaValue = 1
+            position = nil
+            halo.removeAllAnimations()
+        }
+
+        static func orientation(at point: CGPoint, in bounds: CGRect) -> CGAffineTransform {
+            // Keep the arrow visible when pointing near a screen edge.
+            CGAffineTransform(scaleX: point.x > bounds.maxX - 21 ? -1 : 1,
+                              y: point.y < bounds.minY + 23 ? -1 : 1)
+        }
+
+        func place(_ point: CGPoint, in bounds: CGRect) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            let transform = Self.orientation(at: point, in: bounds)
+            arrow.setAffineTransform(transform)
+            setFrameOrigin(CGPoint(x: point.x - hotspot.x, y: point.y - hotspot.y))
+            if !isVisible { orderFrontRegardless() }
+            position = point
+            CATransaction.commit()
+        }
+
+        func approach(_ point: CGPoint, in bounds: CGRect, validate: () throws -> Void = {}) async throws {
+            try Task.checkCancellation()
+            dismissal?.cancel()
+            dismissal = nil
+            alphaValue = 1
+            let previous = position ?? NSEvent.mouseLocation
+            let start = bounds.contains(previous) ? previous : CGPoint(x: bounds.midX, y: bounds.midY)
+            let dx = point.x - start.x, dy = point.y - start.y
+            let distance = hypot(dx, dy)
+            if !reduced, distance > 1 {
+                let duration = speed.glide * min(1.35, 0.5 + sqrt(distance / 1400))
+                // Use elapsed time so a delayed frame never extends the flight.
+                let begin = CACurrentMediaTime()
+                while true {
+                    try Task.checkCancellation()
+                    try validate()
+                    let t = CGFloat((CACurrentMediaTime() - begin) / duration)
+                    if t >= 1 { break }
+                    let progress = t * t * (3 - 2 * t)
+                    place(CGPoint(x: start.x + dx * progress, y: start.y + dy * progress), in: bounds)
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+            }
+            try Task.checkCancellation()
+            place(point, in: bounds)
+        }
+
+        func pulse() {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1
+            fade.toValue = reduced ? 1 : 0
+            fade.duration = speed.hold
+            halo.add(fade, forKey: "flash")
+            guard !reduced else { return }
+            let ripple = CABasicAnimation(keyPath: "transform.scale")
+            ripple.fromValue = 0.45
+            ripple.toValue = 1.8
+            ripple.duration = fade.duration
+            ripple.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            halo.add(ripple, forKey: "ripple")
+        }
+    }
+
+    private static var previewing = false
+
+    /// Settings demo. No capture, accessibility access or event dispatch.
+    static func previewPointer() async {
+        let start = NSEvent.mouseLocation
+        guard !previewing, !Task.isCancelled,
+              let bounds = NSScreen.screens.first(where: { $0.frame.contains(start) })?.frame else { return }
+        previewing = true
+        let cursor = Pointer.make()
+        defer { cursor.hide(); previewing = false }
+        let target = CGPoint(x: start.x + (start.x > bounds.midX ? -180 : 180),
+                             y: start.y + (start.y > bounds.midY ? -95 : 95))
+        do {
+            try await cursor.approach(target, in: bounds)
+            cursor.pulse()
+            cursor.retireWhenIdle()
+            try await Task.sleep(for: .seconds(1.3))
+        } catch { return }
+    }
+
+    struct Takeover: Error {}
+
+    // Keep only timing and a revision. No key values, mouse coordinates or
+    // window contents are recorded by the monitor.
+    struct Activity {
+        private(set) var revision: UInt64 = 0
+        private var resumeAt: ContinuousClock.Instant = .now
+
+        mutating func record(source: pid_t, now: ContinuousClock.Instant = .now) {
+            guard source != getpid() else { return }
+            revision &+= 1
+            resumeAt = now.advanced(by: .milliseconds(1400))
+        }
+
+        func waiting(at now: ContinuousClock.Instant, buttons: Int) -> Bool {
+            buttons != 0 || now < resumeAt
+        }
+    }
+
+    private var monitor: Any?
+    private var localMotionMonitor: Any?
+    private(set) var activity = Activity()
+    var userBusy: Bool {
+        activity.waiting(at: .now, buttons: monitor == nil ? 0 : NSEvent.pressedMouseButtons)
+    }
+    var interrupted: Bool { frame.map { $0.revision != activity.revision } ?? false }
+
+    func watchInput(includeMotion: Bool = false, _ yieldControl: @escaping @MainActor () -> Void) {
+        guard monitor == nil else { return }
+        // Global monitors exclude interactions with Scubadive's own UI,
+        // including the user accepting or declining an action.
+        var mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .leftMouseUp, .rightMouseUp, .otherMouseUp, .leftMouseDragged, .rightMouseDragged,
+            .otherMouseDragged, .scrollWheel, .keyDown]
+        // In review modes the user needs to move to the approval card.
+        // In Hands-free, even movement without a button yields the desktop.
+        let observe: (NSEvent) -> Void = { [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, self.monitor != nil else { return }
+                let pid = pid_t(truncatingIfNeeded: event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) ?? 0)
+                guard pid != getpid() else { return }
+                self.activity.record(source: pid)
+                if self.pointer?.isVisible == true { self.pointer?.hide() }
+                yieldControl()
+            }
+        }
+        if includeMotion { mask.insert(.mouseMoved) }
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: observe)
+        if includeMotion {
+            localMotionMonitor = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { event in
+                observe(event)
+                return event
+            }
+        }
     }
 
     private struct Frame {
@@ -23,6 +293,7 @@ import ScreenCaptureKit
         let width: Int
         let height: Int
         let taken: ContinuousClock.Instant
+        var revision: UInt64 = 0
         var expires: ContinuousClock.Instant { taken.advanced(by: .seconds(20)) }
 
         func relative(_ point: CGPoint) -> CGPoint {
@@ -43,15 +314,64 @@ import ScreenCaptureKit
         let points: [CGPoint?]
         let labels: String
         let expires: ContinuousClock.Instant
+
+        // Label the frozen model image. Coordinates arrive from the upper left,
+        // whereas AppKit's bitmap context starts at the lower left.
+        @MainActor func markedJPEG() -> Data? {
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: cg.width,
+                      pixelsHigh: cg.height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                      isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                  let context = NSGraphicsContext(bitmapImageRep: canvas) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            let bounds = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)
+            context.cgContext.draw(cg, in: bounds)
+            for (index, point) in points.enumerated() {
+                guard let point else { continue }
+                let x = point.x * bounds.width, y = (1 - point.y) * bounds.height
+                let ring = NSBezierPath(ovalIn: CGRect(x:x-9, y:y-9, width:18, height:18))
+                NSColor.white.setStroke()
+                ring.lineWidth = 6
+                ring.stroke()
+                NSColor.systemRed.setStroke()
+                ring.lineWidth = 3
+                ring.stroke()
+                let label = NSAttributedString(string: String(index + 1), attributes: [
+                    .foregroundColor: NSColor.white, .font: NSFont.boldSystemFont(ofSize: 16)])
+                let cx = x + (x > bounds.width - 36 ? -18 : 18)
+                let cy = y + (y > bounds.height - 36 ? -18 : 18)
+                NSColor.systemRed.setFill()
+                NSBezierPath(ovalIn: CGRect(x:cx-13, y:cy-13, width:26, height:26)).fill()
+                label.draw(at: CGPoint(x:cx-label.size().width/2, y:cy-label.size().height/2))
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            return canvas.representation(using: .jpeg, properties: [.compressionFactor: 0.8])
+        }
     }
 
+    private var pointer: Pointer?
+    private var handsFreeTargets: [Target]?
     private var jpeg: Data?
     private var frame: Frame?
     var expires: ContinuousClock.Instant? { frame?.expires }
+    var pixelSize: (width: Int, height: Int)? { frame.map { ($0.width, $0.height) } }
 
     func discard() {
+        handsFreeTargets = nil
         frame = nil
         jpeg = nil
+    }
+
+    // A snapshot expires after one batch. The visual pointer belongs to the call.
+    func endSession() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if let localMotionMonitor { NSEvent.removeMonitor(localMotionMonitor) }
+        localMotionMonitor = nil
+        discard()
+        pointer?.hide()
+        pointer = nil
     }
 
     private var busy = false
@@ -80,7 +400,8 @@ import ScreenCaptureKit
         return nil
     }
 
-    func screenshot(jpegLimit: Int) async throws -> Data {
+    func screenshot(jpegLimit: Int, forVideo: Bool = false,
+                    streamFrame: (@MainActor (CGDirectDisplayID) async throws -> CGImage?)? = nil) async throws -> Data {
         guard !busy else { throw Failure("The desktop is busy.") }
         busy = true
         defer { busy = false }
@@ -89,39 +410,28 @@ import ScreenCaptureKit
         guard CGPreflightScreenCaptureAccess() else {
             throw Failure("Allow Screen Recording for Scubadive in System Settings.")
         }
+        let revision = activity.revision
         let before = try Self.desktop()
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let display = content.displays.first(where: { $0.displayID == before.display }),
-              display.width > 0, display.height > 0 else { throw Failure("Primary display unavailable.") }
-        let own = content.applications.filter { $0.processID == getpid() }
-        // A menu-only app may have no entry in applications. In that case
-        // exclude its visible windows directly by their WindowServer IDs.
-        let filter: SCContentFilter
-        if own.isEmpty {
-            let ids = Set(NSApp.windows.map(\.windowNumber))
-            let windows = content.windows.filter {
-                $0.owningApplication?.processID == getpid() || ids.contains(Int($0.windowID))
-            }
-            filter = SCContentFilter(display: display, excludingWindows: windows)
-        } else {
-            filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
-        }
-        let config = SCStreamConfiguration()
-        config.width = min(1440, display.width)
-        config.height = max(1, config.width * display.height / display.width)
-        config.showsCursor = true
-        try Task.checkCancellation()
         let taken = ContinuousClock.now
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let image: CGImage
+        if !forVideo, let streamFrame, let fresh = try await streamFrame(before.display) {
+            image = fresh
+        } else {
+            try Task.checkCancellation()
+            image = try await Self.captureDisplay(before.display, forVideo: forVideo)
+        }
         try Task.checkCancellation()
         var scaled = image
         while true {
             try Task.checkCancellation()
             if let jpeg = Self.compress(scaled, limit: jpegLimit) {
-                guard try Self.desktop() == before else {
+                let after = try Self.desktop()
+                if forVideo, after.display == before.display { return jpeg }
+                guard forVideo || revision == activity.revision else { throw Takeover() }
+                guard after == before else {
                     throw Failure("The active app or display changed. Request a new screenshot.")
                 }
-                let snapshot = Frame(desktop: before, width: scaled.width, height: scaled.height, taken: taken)
+                let snapshot = Frame(desktop: before, width: scaled.width, height: scaled.height, taken: taken, revision: revision)
                 guard snapshot.expires > .now else { throw Failure("Screen capture timed out.") }
                 frame = snapshot
                 self.jpeg = jpeg
@@ -141,10 +451,36 @@ import ScreenCaptureKit
         }
     }
 
+    private static func captureDisplay(_ id: CGDirectDisplayID, forVideo: Bool) async throws -> CGImage {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == id }),
+              display.width > 0, display.height > 0 else { throw Failure("Primary display unavailable.") }
+        let own = content.applications.filter { $0.processID == getpid() }
+        // A menu-only app may have no entry in applications. In that case
+        // exclude its visible windows directly by their WindowServer IDs.
+        let filter: SCContentFilter
+        if own.isEmpty {
+            let ids = Set(NSApp.windows.map(\.windowNumber))
+            let windows = content.windows.filter {
+                $0.owningApplication?.processID == getpid() || ids.contains(Int($0.windowID))
+            }
+            filter = SCContentFilter(display: display, excludingWindows: windows)
+        } else {
+            filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
+        }
+        let config = SCStreamConfiguration()
+        config.width = min(forVideo ? 1152 : 1440, display.width)
+        config.height = max(1, config.width * display.height / display.width)
+        config.showsCursor = true
+        try Task.checkCancellation()
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
     private enum Input {
         case capture
         case click(CGMouseButton, Int)
         case move
+        case drag([CGPoint], CGMouseButton)
         case scroll(Int32, Int32)
         case key(CGKeyCode)
         case text(String)
@@ -155,6 +491,11 @@ import ScreenCaptureKit
         let label: String
         let point: CGPoint?
         let flags: CGEventFlags
+
+        var plainArrow: Bool {
+            guard case .key(let code) = input, flags.isEmpty else { return false }
+            return [kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow].contains(Int(code))
+        }
     }
 
     // Physical macOS virtual key codes, using US keyboard labels for shortcuts.
@@ -165,14 +506,81 @@ import ScreenCaptureKit
         "0":29, "]":30, "o":31, "u":32, "[":33, "i":34, "p":35, "enter":36,
         "l":37, "j":38, "'":39, "k":40, ";":41, "\\":42, ",":43, "/":44, "n":45,
         "m":46, ".":47, "tab":48, "space":49, "`":50, "backspace":51, "escape":53,
-        "home":115, "pageup":116, "delete":117, "end":119, "pagedown":121,
+        "keypaddecimal":65, "keypadmultiply":67, "keypadplus":69, "clear":71,
+        "keypaddivide":75, "keypadenter":76, "keypadminus":78, "keypadequals":81,
+        "keypad0":82, "keypad1":83, "keypad2":84, "keypad3":85, "keypad4":86,
+        "keypad5":87, "keypad6":88, "keypad7":89, "keypad8":91, "keypad9":92,
+        "f1":122, "f2":120, "f3":99, "f4":118, "f5":96, "f6":97, "f7":98,
+        "f8":100, "f9":101, "f10":109, "f11":103, "f12":111, "f13":105,
+        "f14":107, "f15":113, "f16":106, "f17":64, "f18":79, "f19":80, "f20":90,
+        "help":114, "home":115, "pageup":116, "delete":117, "end":119, "pagedown":121,
         "left":123, "right":124, "down":125, "up":126
     ]
+    private static let keyAliases = [
+        "arrow left":"left", "arrow right":"right", "arrow down":"down", "arrow up":"up",
+        "left arrow":"left", "right arrow":"right", "down arrow":"down", "up arrow":"up",
+        "arrowleft":"left", "arrowright":"right", "arrowdown":"down", "arrowup":"up",
+        "return":"enter", "esc":"escape", " ":"space", "spacebar":"space", "space bar":"space",
+        "forwarddelete":"delete", "del":"delete", "page up":"pageup", "page down":"pagedown",
+        "pgup":"pageup", "pgdn":"pagedown", "plus":"+", "minus":"-", "equal":"=", "equals":"=",
+        "comma":",", "period":".", "slash":"/", "backslash":"\\", "semicolon":";", "quote":"'",
+        "leftbracket":"[", "rightbracket":"]", "bracketleft":"[", "bracketright":"]",
+        "grave":"`", "backtick":"`", "↑":"up", "↓":"down", "←":"left", "→":"right",
+        "↩":"enter", "⌫":"backspace", "⌦":"delete", "⇥":"tab", "␣":"space"
+    ]
+    private static func keyName(_ input: String) -> String {
+        let lower = input.lowercased()
+        if let key = keyAliases[lower] { return key }
+        guard lower.contains("arrow") else { return lower }
+        let alias = lower.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
+        return keyAliases[alias] ?? lower
+    }
+
+    static func plainArrow(_ action: [String: Any]) -> Bool {
+        guard action.count == 2, action["type"] as? String == "keypress",
+              let keys = action["keys"] as? [String], keys.count == 1, keys[0].utf8.count <= 16 else { return false }
+        return ["left", "right", "up", "down"].contains(keyName(keys[0]))
+    }
+
+    private static let shifted = [
+        "~":"`", "!":"1", "@":"2", "#":"3", "$":"4", "%":"5", "^":"6", "&":"7",
+        "*":"8", "(":"9", ")":"0", "_":"-", "+":"=", "{":"[", "}":"]", "|":"\\",
+        ":":";", "\"":"'", "<":",", ">":".", "?":"/"
+    ]
+
+    // Accept both ["cmd", "k"] and common chord spellings such as ["⌘K"]
+    // and ["Command + Shift + K"]. A chord always contains one ordinary key.
+    private static func expandedKeys(_ keys: [String]) -> [String] {
+        guard keys.count == 1, var chord = keys.first, chord.utf8.count <= 64 else { return keys }
+        var result = [String]()
+        while let first = chord.first, "⌘⌥⌃⇧".contains(first) {
+            result.append(String(chord.removeFirst()))
+        }
+        if chord.count > 1, chord.contains("+") {
+            let plus = chord.hasSuffix("++")
+            if plus { chord.removeLast(2) }
+            result += chord.components(separatedBy: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+            if plus { result.append("+") }
+        } else if !chord.isEmpty { result.append(chord) }
+        return result
+    }
+
+    // Only the Spotlight and application switcher chords use session events.
+    // Even browser tab switches remain bound to the captured foreground PID.
+    private static func sessionShortcut(_ code: CGKeyCode, _ flags: CGEventFlags) -> Bool {
+        if code == CGKeyCode(kVK_Space) { return flags == .maskCommand }
+        return code == CGKeyCode(kVK_Tab) && (flags == .maskCommand || flags == [.maskCommand,.maskShift])
+    }
+
+    private static func browserTab(_ code: CGKeyCode, _ flags: CGEventFlags) -> Bool {
+        if code == CGKeyCode(kVK_Tab) { return flags == .maskControl || flags == [.maskControl,.maskShift] }
+        return flags == [.maskCommand,.maskShift] && (code == codes["["] || code == codes["]"])
+    }
 
     private static func parse(_ actions: [[String: Any]], frame: Frame?) throws -> [Command] {
         let invalid = Failure("Unsupported or invalid desktop action. Request a smaller, supported batch.")
         guard (1...8).contains(actions.count) else { throw invalid }
-        var textBytes = 0
+        var textBytes = 0, dragSteps = 0, dragPoints = 0
         return try actions.map { action in
             guard let kind = action["type"] as? String, kind.utf8.count <= 16 else { throw invalid }
             func fields(_ names: String...) throws {
@@ -183,8 +591,8 @@ import ScreenCaptureKit
                 return Command(input: .capture, label: "Capture primary screen", point: nil, flags: [])
             }
             guard let frame else { throw Failure("Request a screenshot before sending input.") }
-            func number(_ key: String, _ range: ClosedRange<Int>) throws -> Int {
-                guard let value = action[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
+            func number(_ key: String, _ range: ClosedRange<Int>, in source: [String: Any]? = nil) throws -> Int {
+                guard let value = (source ?? action)[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
                       let n = Int(exactly: value.doubleValue), range.contains(n) else { throw invalid }
                 return n
             }
@@ -192,22 +600,28 @@ import ScreenCaptureKit
             var labels = [String]()
             var key: (String, CGKeyCode)?
             if let raw = action["keys"], !(raw is NSNull) {
-                guard let keys = raw as? [String], keys.count <= 5 else { throw invalid }
+                guard let names = raw as? [String], names.count <= 5 else { throw invalid }
+                let keys = kind == "keypress" ? expandedKeys(names) : names
+                guard keys.count <= 5 else { throw invalid }
                 for name in keys {
                     guard name.utf8.count <= 16 else { throw invalid }
                     let lower = name.lowercased()
                     let flag: CGEventFlags
                     let label: String
                     switch lower {
-                    case "cmd", "command", "meta", "super": flag = .maskCommand; label = "Command"
-                    case "ctrl", "control": flag = .maskControl; label = "Control"
-                    case "alt", "option": flag = .maskAlternate; label = "Option"
-                    case "shift": flag = .maskShift; label = "Shift"
+                    case "cmd", "command", "meta", "super", "⌘": flag = .maskCommand; label = "Command"
+                    case "ctrl", "control", "⌃": flag = .maskControl; label = "Control"
+                    case "alt", "option", "opt", "⌥": flag = .maskAlternate; label = "Option"
+                    case "shift", "⇧": flag = .maskShift; label = "Shift"
+                    case "fn", "function": flag = .maskSecondaryFn; label = "Fn"
                     default:
-                        let aliases = ["arrowleft":"left", "arrowright":"right", "arrowdown":"down",
-                                       "arrowup":"up", "return":"enter", "esc":"escape", " ":"space"]
-                        let normalized = aliases[lower] ?? lower
+                        let symbol = keyName(lower)
+                        let normalized = shifted[symbol] ?? symbol
                         guard kind == "keypress", key == nil, let code = codes[normalized] else { throw invalid }
+                        if shifted[symbol] != nil, !flags.contains(.maskShift) {
+                            flags.insert(.maskShift)
+                            labels.append("Shift")
+                        }
                         key = (normalized, code)
                         continue
                     }
@@ -220,7 +634,9 @@ import ScreenCaptureKit
             if kind == "keypress" {
                 try fields("keys")
                 guard let key else { throw invalid }
-                return Command(input: .key(key.1), label: "Press " + prefix + key.0,
+                let global = sessionShortcut(key.1, flags)
+                guard !global || actions.count == 1 else { throw invalid }
+                return Command(input: .key(key.1), label: "Press " + prefix + key.0 + (global ? " (system shortcut)" : ""),
                                point: nil, flags: flags)
             }
             if kind == "type" {
@@ -233,6 +649,36 @@ import ScreenCaptureKit
                 textBytes += text.utf8.count
                 return Command(input: .text(text), label: "Type " + text.debugDescription,
                                point: nil, flags: [])
+            }
+            if kind == "drag" || kind == "middle_drag" {
+                try fields("path", "keys")
+                guard let path = action["path"] as? [[String: Any]],
+                      (2...64).contains(path.count), dragPoints + path.count <= 64 else { throw invalid }
+                dragPoints += path.count
+                var points: [CGPoint] = []
+                var coordinates: [String] = []
+                for item in path {
+                    guard item.count == 2 else { throw invalid }
+                    let x = try number("x", 0...(frame.width - 1), in: item)
+                    let y = try number("y", 0...(frame.height - 1), in: item)
+                    let target = frame.location(x, y)
+                    coordinates.append("(\(x), \(y))")
+                    if let start = points.last {
+                        let dx = target.x - start.x, dy = target.y - start.y
+                        let steps = Int(ceil(hypot(dx, dy) / 8))
+                        guard steps > 0, dragSteps + steps <= 512 else { throw invalid }
+                        dragSteps += steps
+                        for step in 1..<steps {
+                            let t = CGFloat(step) / CGFloat(steps)
+                            points.append(CGPoint(x: start.x + t * dx, y: start.y + t * dy))
+                        }
+                    }
+                    points.append(target)
+                }
+                let middle = kind == "middle_drag"
+                return Command(input: .drag(points, middle ? .center : .left),
+                               label: prefix + (middle ? "Middle drag " : "Left drag ") + coordinates.joined(separator: " → "),
+                               point: points.first, flags: flags)
             }
             let x = try number("x", 0...(frame.width - 1))
             let y = try number("y", 0...(frame.height - 1))
@@ -269,6 +715,40 @@ import ScreenCaptureKit
         commands.enumerated().map { "\($0.offset + 1). " + $0.element.label }.joined(separator: "\n")
     }
 
+    // Bake the approved trajectory into the frozen image for both Mac and
+    // iPhone. The existing numbered marker denotes the start, the ring the end.
+    private static func markDrags(_ commands: [Command], frame: Frame, image: NSImage) throws -> NSImage {
+        let paths = commands.compactMap { command -> [CGPoint]? in
+            if case .drag(let points, _) = command.input { return points }
+            return nil
+        }
+        guard !paths.isEmpty else { return image }
+        let failure = Failure("Couldn’t draw the drag path for approval.")
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw failure }
+        let bounds = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)
+        ctx.draw(cg, in: bounds)
+        ctx.setLineJoin(.round)
+        for path in paths {
+            let line = path.map { point -> CGPoint in
+                let p = frame.relative(point)
+                return CGPoint(x: p.x * bounds.width, y: (1 - p.y) * bounds.height)
+            }
+            guard let end = line.last else { throw failure }
+            for (color, width) in [(NSColor.white, CGFloat(7)), (NSColor.systemRed, CGFloat(3))] {
+                ctx.setStrokeColor(color.cgColor)
+                ctx.setLineWidth(width)
+                ctx.addLines(between: line)
+                ctx.strokePath()
+                ctx.strokeEllipse(in: CGRect(x: end.x - 8, y: end.y - 8, width: 16, height: 16))
+            }
+        }
+        guard let result = ctx.makeImage() else { throw failure }
+        return NSImage(cgImage: result, size: image.size)
+    }
+
     func preview(_ actions: [[String: Any]]) throws -> Preview? {
         let commands = try Self.parse(actions, frame: frame)
         guard actions.contains(where: { $0["type"] as? String != "screenshot" }) else { return nil }
@@ -277,14 +757,17 @@ import ScreenCaptureKit
             throw Failure("The screenshot expired. Request a new screenshot.")
         }
         self.jpeg = nil
-        return Preview(image: image, points: commands.map { $0.point.map(frame.relative) },
+        return Preview(image: try Self.markDrags(commands, frame: frame, image: image),
+                       points: commands.map { $0.point.map(frame.relative) },
                        labels: Self.numbered(commands), expires: frame.expires)
     }
 
-    private static func check(_ frame: Frame) throws {
+    private func check(_ frame: Frame) throws {
+        guard frame.revision == activity.revision else { throw Takeover() }
         try Task.checkCancellation()
+        guard !IsSecureEventInputEnabled() else { throw Failure("Leave secure input before continuing.") }
         guard frame.expires > .now,
-              try desktop() == frame.desktop, frame.desktop.front != getpid(),
+              try Self.desktop() == frame.desktop, frame.desktop.front != getpid(),
               NSApp.keyWindow == nil else {
             throw Failure("The screenshot expired or focus changed. Request a new screenshot.")
         }
@@ -293,98 +776,955 @@ import ScreenCaptureKit
         }
     }
 
-    func execute(_ actions: [[String: Any]]) async throws {
+    func draw(_ note: LiveAnnotation) throws {
+        guard let frame, jpeg != nil, !busy else { throw Failure("No current snapshot.") }
+        try check(frame)
+        try note.draw(width: frame.width, height: frame.height)
+    }
+
+    func execute(_ actions: [[String: Any]], localDirections: Bool = false) async throws {
         guard !busy else { throw Failure("The desktop is busy.") }
         let commands = try Self.parse(actions, frame: frame)
         guard let current = frame else { return } // Screenshot only, captured by the caller.
+        let targets = handsFreeTargets
         discard()
+        if let targets, targets.map(\.label) != commands.map(\.label) { throw Failure("The requested input changed.") }
         busy = true
         defer { busy = false }
-        for command in commands {
+        for (index, command) in commands.enumerated() {
             if case .capture = command.input { continue }
-            try Self.check(current)
-            try await Self.post(command, frame: current)
-            try await Task.sleep(for: .milliseconds(90))
+            try check(current)
+            try await post(command, frame: current, target: targets?[index])
+            // The halo animates independently. Only pace intermediate events.
+            if index < commands.count - 1 {
+                try await Task.sleep(for: .milliseconds(command.plainArrow ? (localDirections ? 55 : 85) : 100))
+            }
         }
     }
 
-    private static func post(_ command: Command, frame: Frame) async throws {
+    private enum Route: Equatable {
+        case application(pid_t), session, mouse
+    }
+
+    // Both halves of a press use the exact approved modifiers. Construct both
+    // before delivering either, with no suspension between down and up.
+    private static func emitPress(_ command: Command, pid: pid_t, sessionAuthorized: Bool,
+                                  held: CGEventFlags, secure: Bool,
+                                  to sink: (CGEvent, Route) -> Void) throws {
         let failure = Failure("Couldn’t create a desktop input event.")
-        func press(_ code: CGKeyCode, text: String? = nil) throws {
+        switch command.input {
+        case .key(let code):
+            var route = Route.application(pid)
+            if sessionShortcut(code, command.flags) {
+                let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]
+                guard sessionAuthorized, !secure, held.intersection(modifiers).isEmpty else {
+                    throw Failure("Release the modifier keys and leave secure input before trying the system shortcut.")
+                }
+                route = .session
+            }
             guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { throw failure }
+            if route == .session, code == CGKeyCode(kVK_Tab) {
+                // macOS commits the app selection on Command release. Emit
+                // a balanced pair even if the foreground app changes on Tab.
+                let modifier = CGKeyCode(kVK_Command)
+                guard let begin = CGEvent(keyboardEventSource: nil, virtualKey: modifier, keyDown: true),
+                      let end = CGEvent(keyboardEventSource: nil, virtualKey: modifier, keyDown: false) else { throw failure }
+                begin.type = .flagsChanged
+                end.type = .flagsChanged
+                begin.flags = .maskCommand
+                end.flags = []
+                down.flags = command.flags
+                up.flags = command.flags
+                for event in [begin, down, up, end] { sink(event, route) }
+                return
+            }
             for event in [down, up] {
                 event.flags = command.flags
-                if let text {
-                    let units = Array(text.utf16)
-                    event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                sink(event, route)
+            }
+        case .scroll(let x, let y):
+            guard let point = command.point,
+                  let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                      wheelCount: 2, wheel1: -y, wheel2: -x, wheel3: 0) else { throw failure }
+            event.flags = command.flags
+            event.location = point
+            sink(event, .mouse)
+        case .click(let button, let count):
+            guard let point = command.point else { throw failure }
+            for i in 1...count {
+                guard let down = CGEvent(mouseEventSource: nil,
+                                         mouseType: button == .left ? .leftMouseDown : .rightMouseDown,
+                                         mouseCursorPosition: point, mouseButton: button),
+                      let up = CGEvent(mouseEventSource: nil,
+                                       mouseType: button == .left ? .leftMouseUp : .rightMouseUp,
+                                       mouseCursorPosition: point, mouseButton: button) else { throw failure }
+                for event in [down, up] {
+                    event.flags = command.flags
+                    event.setIntegerValueField(.mouseEventClickState, value: Int64(i))
+                    sink(event, .mouse)
                 }
-                // Never send text to another process if focus changes mid-event.
-                event.postToPid(frame.desktop.front)
+            }
+        default: throw failure
+        }
+    }
+
+    private enum DragPhase { case down, move, up }
+
+    private static func dragEvent(_ phase: DragPhase, button: CGMouseButton, point: CGPoint,
+                                  flags: CGEventFlags) throws -> CGEvent {
+        let middle = button == .center
+        let type: CGEventType
+        switch phase {
+        case .down: type = middle ? .otherMouseDown : .leftMouseDown
+        case .move: type = middle ? .otherMouseDragged : .leftMouseDragged
+        case .up: type = middle ? .otherMouseUp : .leftMouseUp
+        }
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
+                                  mouseCursorPosition: point, mouseButton: button)
+        else { throw Failure("Couldn’t create a drag event.") }
+        event.flags = flags
+        return event
+    }
+
+    private func post(_ command: Command, frame: Frame, target: Target?) async throws {
+        let failure = Failure("Couldn’t create a desktop input event.")
+        func verify() throws {
+            guard let target else { return }
+            guard let current = Self.resolve(command, frame: frame),
+                  CFEqual(current.window, target.window), CFEqual(current.element, target.element),
+                  current.info == target.info else { throw Failure("The action target changed. Request a fresh view.") }
+            try check(frame)
+        }
+        func press() throws {
+            // A reviewed command or a revalidated local Hands-free target.
+            // Global shortcuts must still pass the secure input and held-key checks.
+            let authorized = target.map { Self.permits(command, on: $0.info) } ?? true
+            try Self.emitPress(command, pid: frame.desktop.front, sessionAuthorized: authorized,
+                               held: CGEventSource.flagsState(.combinedSessionState), secure: IsSecureEventInputEnabled()) {
+                event, route in
+                switch route {
+                case .application(let pid): event.postToPid(pid)
+                case .session: event.post(tap: .cgSessionEventTap)
+                case .mouse: event.post(tap: .cghidEventTap)
+                }
             }
         }
         switch command.input {
         case .capture: return
-        case .key(let code): try press(code)
+        case .key:
+            try verify()
+            try press()
         case .text(let text):
+            if let target {
+                try verify()
+                guard AXUIElementSetAttributeValue(target.element, kAXSelectedTextAttribute as CFString,
+                                                   text as CFString) == .success else {
+                    throw Failure("Text insertion unverified. Check the field before trying again.")
+                }
+                return
+            }
             for character in text {
                 try check(frame)
-                try press(0, text: String(character))
+                guard let down = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
+                      let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) else { throw failure }
+                let units = Array(String(character).utf16)
+                for event in [down, up] {
+                    event.flags = []
+                    event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                    event.postToPid(frame.desktop.front)
+                }
                 try await Task.sleep(for: .milliseconds(5))
             }
-        case .move, .click, .scroll:
+        case .move, .click, .scroll, .drag:
             guard let point = command.point else { throw failure }
-            // Own windows are absent from the model's screenshot.
-            let local = CGPoint(x: point.x, y: frame.desktop.bounds.height - point.y)
-            guard !NSApp.windows.contains(where: { $0.isVisible && !$0.ignoresMouseEvents && $0.frame.contains(local) })
-            else { throw Failure("Move the Scubadive window away from the target first.") }
-            func mouse(_ type: CGEventType, _ button: CGMouseButton) throws -> CGEvent {
-                guard let event = CGEvent(mouseEventSource: nil, mouseType: type,
-                                          mouseCursorPosition: point, mouseButton: button) else { throw failure }
-                event.flags = command.flags
-                return event
+            // Own windows are absent from the model's screenshot. A four-point
+            // margin covers the gaps between consecutive eight-point samples.
+            func checkTarget(_ target: CGPoint, margin: CGFloat = 0) throws {
+                let local = frame.desktop.appKitPoint(target)
+                guard !NSApp.windows.contains(where: {
+                    $0.isVisible && !$0.ignoresMouseEvents && $0.frame.insetBy(dx: -margin, dy: -margin).contains(local)
+                }) else { throw Failure("Move the Scubadive window away from the target first.") }
             }
+            try checkTarget(point)
+            let cursor = pointer ?? Pointer.make()
+            pointer = cursor
+            defer { cursor.retireWhenIdle() }
+            try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds) {
+                guard frame.revision == activity.revision else { throw Takeover() }
+            }
+            // Revalidate after the visual glide, before dispatching any input.
+            try check(frame)
+            try checkTarget(point)
+            try verify()
             switch command.input {
-            case .click(let button, let count):
-                for i in 1...count {
-                    let down = try mouse(button == .left ? .leftMouseDown : .rightMouseDown, button)
-                    let up = try mouse(button == .left ? .leftMouseUp : .rightMouseUp, button)
-                    for event in [down, up] {
-                        event.setIntegerValueField(.mouseEventClickState, value: Int64(i))
-                        event.post(tap: .cghidEventTap)
-                    }
+            case .drag(let points, let button):
+                for target in points { try checkTarget(target, margin: 4) }
+                let down = try Self.dragEvent(.down, button: button, point: point, flags: command.flags)
+                let up = try Self.dragEvent(.up, button: button, point: point, flags: command.flags)
+                try check(frame)
+                guard !CGEventSource.buttonState(.combinedSessionState, button: .left),
+                      !CGEventSource.buttonState(.combinedSessionState, button: .center),
+                      !CGEventSource.buttonState(.combinedSessionState, button: .right) else {
+                    throw Failure("Release the mouse button before dragging.")
                 }
-            case .move: try mouse(.mouseMoved, .left).post(tap: .cghidEventTap)
+                if button == .left, let target, let origin = target.info.windowOrigin, let end = points.last {
+                    // Follow the drag visually, then move the verified window directly.
+                    // Never replay an uncertain AX operation as a physical drag.
+                    cursor.pulse()
+                    for step in points.dropFirst() {
+                        try await Task.sleep(for: cursor.speed.dragStep)
+                        try check(frame)
+                        cursor.place(frame.desktop.appKitPoint(step), in: frame.desktop.bounds)
+                    }
+                    try verify()
+                    try checkTarget(end, margin: 4)
+                    var destination = CGPoint(x: origin.x + end.x - point.x, y: origin.y + end.y - point.y)
+                    guard !CGEventSource.buttonState(.combinedSessionState, button: .left),
+                          let position = AXValueCreate(.cgPoint, &destination),
+                          AXUIElementSetAttributeValue(target.window, kAXPositionAttribute as CFString, position) == .success
+                    else { throw Failure("Couldn’t verify the window move. Check its position.") }
+                    cursor.pulse()
+                    return
+                }
+                down.post(tap: .cghidEventTap)
+                cursor.pulse()
+                // Cancellation, expiry or focus loss must release at the last
+                // checked position, never jump ahead to the intended drop.
+                defer { up.post(tap: .cghidEventTap) }
+                for target in points.dropFirst() {
+                    try await Task.sleep(for: cursor.speed.dragStep)
+                    try check(frame)
+                    try checkTarget(target, margin: 4)
+                    let drag = try Self.dragEvent(.move, button: button, point: target, flags: command.flags)
+                    up.location = target
+                    drag.post(tap: .cghidEventTap)
+                    cursor.place(frame.desktop.appKitPoint(target), in: frame.desktop.bounds)
+                }
+                cursor.pulse()
+            case .click(_, let count):
+                if let target, count == 1, target.canPress {
+                    cursor.pulse()
+                    guard AXUIElementPerformAction(target.element, kAXPressAction as CFString) == .success else {
+                        throw Failure("Couldn’t verify the click. Check the target before trying again.")
+                    }
+                    return
+                }
+                try press()
+                cursor.pulse()
+            case .move: break // The overlay moved. Leave the user’s pointer alone.
             case .scroll(let x, let y):
                 guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                                           wheelCount: 2, wheel1: -y, wheel2: -x, wheel3: 0) else { throw failure }
                 event.flags = command.flags
                 event.location = point
                 event.post(tap: .cghidEventTap)
+                cursor.pulse()
             default: break
             }
         }
     }
 
+    // A caller can explicitly request arrow keys on the focused web page.
+    // Only the foreground AX web surface can supply this keyboard-only target.
+    // Coordinates and arbitrary shortcuts always need the numbered screenshot.
+    func prepareWebArrows(_ actions: [[String: Any]],
+                          gamePage: ((String, URL) -> Bool)? = nil) -> String? {
+        // A fresh voice move has its own new focus check. A stale snapshot
+        // from before the user took over must not block it after quiet.
+        guard !busy, !userBusy, gamePage != nil || !interrupted,
+              let current = try? Self.desktop() else { return nil }
+        let keyboard = Frame(desktop: current, width: current.pixelsWide, height: current.pixelsHigh,
+                             taken: .now, revision: activity.revision)
+        guard let commands = try? Self.parse(actions, frame: keyboard), let first = commands.first,
+              commands.allSatisfy({ $0.plainArrow }), (try? check(keyboard)) != nil,
+              let target = Self.resolve(first, frame: keyboard), target.info.browser,
+              target.info.arrowSurface, let scheme = target.info.source?.scheme,
+              ["https", "http"].contains(scheme) else { return nil }
+        if let gamePage {
+            var title: CFTypeRef?
+            _ = AXUIElementCopyAttributeValue(target.window, kAXTitleAttribute as CFString, &title)
+            guard let page = target.info.source, gamePage(title as? String ?? "", page) else { return nil }
+        }
+        discard()
+        frame = keyboard
+        handsFreeTargets = Array(repeating: target, count: commands.count)
+        return Self.numbered(commands)
+    }
+
+    // Called only for a locally enabled session, after preview validated the whole batch.
+    // Saved targets are one-shot and tied to the same snapshot as execute().
+    func permitsHandsFree(_ actions: [[String: Any]]) -> Bool {
+        handsFreeTargets = nil
+        guard let frame, jpeg == nil, (try? check(frame)) != nil,
+              let commands = try? Self.parse(actions, frame: frame) else { return false }
+        if commands.allSatisfy({ $0.plainArrow }), let first = commands.first,
+           let target = Self.resolve(first, frame: frame), target.info.arrowSurface {
+            // Every step re-resolves the same window and element in post().
+            handsFreeTargets = Array(repeating: target, count: commands.count)
+            return true
+        }
+        var targets = [Target]()
+        for (index, command) in commands.enumerated() {
+            // A click or keyboard command can change the next target. Require a fresh image.
+            if index < commands.count - 1 {
+                guard case .move = command.input else { return false }
+            }
+            guard let target = Self.resolve(command, frame: frame) else { return false }
+            targets.append(target)
+        }
+        handsFreeTargets = targets
+        return true
+    }
+
+    private struct Target {
+        let window: AXUIElement
+        let element: AXUIElement
+        let info: Control
+        let label: String
+        let canPress: Bool
+    }
+
+    // Model-provided titles and claims about the target are never consulted.
+    private struct Control: Equatable {
+        let app: String
+        let role: String
+        let subrole: String
+        let title: String
+        var source: URL?
+        var destination: URL?
+        var insertionPoint: Int?
+        var windowOrigin: CGPoint?
+        var defaultBrowser = false
+        var viewportBounds: CGRect?
+        var finderFolder: URL?
+        var navigationRow = false
+
+        var photoshop: Bool { app == "com.adobe.Photoshop" }
+        var blender: Bool { app == "org.blenderfoundation.blender" }
+        var canvas: Bool {
+            guard ["AXGroup", "AXScrollArea", "AXImage", "AXCanvas"].contains(role) else { return false }
+            if photoshop { return ["canvas", "document canvas", "image canvas", "document view"].contains(title) }
+            return blender && ["3d viewport", "3d view", "viewport"].contains(title)
+        }
+        var browser: Bool {
+            defaultBrowser || ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
+             "org.mozilla.firefox", "com.brave.Browser"].contains(app)
+        }
+        var arrowSurface: Bool {
+            if browser { return ["AXWebArea", "AXGroup", "AXCanvas", "AXImage", "AXScrollArea"].contains(role) }
+            return role == "AXCanvas" || (ordinary && ["AXList","AXOutline","AXTable","AXWindow"].contains(role))
+        }
+        var details: Bool {
+            guard settings || ordinary else { return false }
+            if role == "AXDisclosureTriangle" { return true }
+            guard role == "AXButton", subrole.isEmpty else { return false }
+            let name = title.trimmingCharacters(in: CharacterSet(charactersIn: " .…"))
+            return ["details","show details","more details","info","show info","more info"].contains(name)
+        }
+        var editor: Bool {
+            ["com.apple.TextEdit", "com.apple.Stickies", "com.metaclassy.byword", "pro.writer.mac"].contains(app)
+        }
+        var ordinary: Bool {
+            browser || editor || ["com.apple.finder","com.apple.Notes","com.apple.Preview","com.apple.iCal",
+                "com.apple.reminders","com.apple.Maps","com.apple.calculator","com.apple.iWork.Pages"].contains(app)
+        }
+        var finder: Bool { app == "com.apple.finder" }
+        var settings: Bool { app == "com.apple.systempreferences" }
+        var search: Bool { role == "AXTextField" && subrole == "AXSearchField" }
+    }
+
+    // Restrict unattended links to same-site reading/navigation destinations.
+    // A link can still have a script handler, so keep forms and unfamiliar routes in review.
+    static func isReadingLink(_ label: String, from page: URL?, to link: URL?) -> Bool {
+        guard let page, let link, page.scheme == "https", link.scheme == "https",
+              let host = link.host, host == page.host, link.port == nil, page.port == nil,
+              page.user == nil, page.password == nil, link.user == nil, link.password == nil,
+              link.query == nil, link.fragment == nil, !link.absoluteString.contains("%"),
+              host.range(of: #"^([a-z0-9-]+\.)+[a-z]{2,}$"#, options: .regularExpression) != nil,
+              ![".local",".internal",".localhost",".lan",".home"].contains(where: host.hasSuffix),
+              label.utf8.count <= 100, label.range(of: #"^[a-z0-9][a-z0-9 .?!,'-]*$"#, options: .regularExpression) != nil
+        else { return false }
+        let sections = ["docs","guides","about","help","faq","blog","articles","learn","wiki","news","reference"]
+        if link.path == "/" { return ["home", "homepage"].contains(label) }
+        guard let section = link.path.split(separator: "/").first, sections.contains(String(section)),
+              link.path.range(of: #"^/[a-zA-Z0-9/_-]+$"#, options: .regularExpression) != nil else { return false }
+        let combined = label + " " + link.path.lowercased()
+        return !["delete", "remove", "submit", "sign", "login", "logout", "send", "buy", "pay", "order",
+                 "checkout", "approve", "authorize", "confirm", "cancel", "unsubscribe", "install", "download",
+                 "upload", "publish", "share", "reset", "password", "token", "connect", "invite", "accept",
+                 "transfer", "purchase", "subscribe", "enable", "disable", "save"].contains(where: combined.contains)
+    }
+
+    private static func permits(_ command: Command, on control: Control) -> Bool {
+        guard control.subrole != "AXSecureTextField" else { return false }
+        if case .key(let key) = command.input {
+            if sessionShortcut(key, command.flags) { return true }
+            if browserTab(key, command.flags) { return control.browser }
+        }
+        if control.app == "com.apple.dock" {
+            guard case .click(.left, 1) = command.input, command.flags.isEmpty else { return false }
+            return control.role == "AXDockItem" && control.subrole == "AXApplicationDockItem"
+                && control.defaultBrowser
+        }
+        // Never confirm the top Spotlight result with Return. It might be
+        // a document, web suggestion, shortcut or command instead of an app.
+        if control.app == "com.apple.Spotlight" {
+            guard control.search, command.flags.isEmpty else { return false }
+            switch command.input {
+            case .text(let name): return LiveApp.validName(name)
+            case .key(let key): return key == codes["escape"]
+            default: return false
+            }
+        }
+        if command.plainArrow && control.arrowSurface { return true }
+        if case .click(.left, 1) = command.input, command.flags.isEmpty, control.details { return true }
+        if control.settings {
+            switch command.input {
+            case .key(let key): return command.flags == .maskCommand && key == codes["f"]
+            case .text(let text): return control.search && LiveWriting.valid(text)
+            case .click(.left, 1): return command.flags.isEmpty && (control.search || control.navigationRow)
+            default: return false
+            }
+        }
+        if control.photoshop || control.blender {
+            // Creative apps may expose one opaque drawing surface. Only
+            // navigate a positively identified canvas, never infer that a
+            // blank window or text field is the viewport. No drawing or saves.
+            if control.photoshop, case .key(let key) = command.input,
+               control.canvas || control.role == "AXWindow" {
+                if command.flags == .maskCommand { return ["0","1","=","-"].contains { codes[$0] == key } }
+                if command.flags == [.maskCommand,.maskShift] { return key == codes["="] }
+            }
+            guard control.canvas else { return false }
+            switch command.input {
+            case .move, .scroll: return command.flags.isEmpty
+            case .click(let button, let count):
+                return button == .right && count == 1 && command.flags.isEmpty
+            case .drag(_, let button):
+                return control.blender && button == .center &&
+                    (command.flags.isEmpty || command.flags == .maskShift || command.flags == .maskControl)
+            case .key(let key):
+                if control.photoshop {
+                    // Hand, zoom, move and marquee tools. Applying edits stays in review.
+                    return command.flags.isEmpty && ["h","z","v","m"].contains { codes[$0] == key }
+                }
+                let orbit = ["keypad2","keypad4","keypad6","keypad8"]
+                if command.flags == .maskControl { return orbit.contains { codes[$0] == key } }
+                let navigation = orbit + ["keypad1","keypad3","keypad5","keypad7","keypadplus","keypadminus","home"]
+                return command.flags.isEmpty && navigation.contains { codes[$0] == key }
+            default: return false
+            }
+        }
+        guard control.ordinary else { return false }
+        let role = control.role
+        if case .key(let key) = command.input {
+            if control.finder {
+                if command.flags == [.maskCommand, .maskShift] {
+                    // Home, Desktop, Documents, Applications, Utilities and Computer.
+                    return ["h","d","o","a","u","c"].contains { codes[$0] == key }
+                }
+                if command.flags == [.maskCommand, .maskAlternate] { return key == codes["l"] } // Downloads
+                if command.flags == .maskCommand {
+                    return ["n","t","f","up","[","]","1","2","3","4"].contains { codes[$0] == key }
+                }
+            }
+            if command.flags == .maskCommand {
+                let keys = control.browser ? ["l","t","f","[","]"] : control.editor ? ["f","n"] : ["f"]
+                return keys.contains { codes[$0] == key }
+            }
+            return command.flags.isEmpty && ["tab","left","right","up","down","pageup","pagedown","home","end"]
+                .contains { codes[$0] == key }
+        }
+        guard command.flags.isEmpty else { return false }
+        switch command.input {
+        case .move, .scroll: return true
+        case .drag(_, let button): return button == .left && ["AXWindow","AXSplitter","AXScrollBar"].contains(role)
+        case .text(let text):
+            return LiveWriting.valid(text) && ((control.editor && role == "AXTextArea") ||
+                (role == "AXTextField" && control.subrole == "AXSearchField"))
+        case .click(let button, let count):
+            if control.finder {
+                if button == .left && count == 2 { return control.finderFolder != nil }
+                if count == 1 && control.navigationRow {
+                    return true
+                }
+            }
+            guard button == .left else { return false }
+            if role == "AXTextField" || role == "AXTextArea" { return true }
+            guard count == 1 else { return false }
+            if role == "AXLink" {
+                return control.browser && isReadingLink(control.title, from: control.source, to: control.destination)
+            }
+            if role == "AXRadioButton", control.subrole == "AXTabButton" { return true }
+            if ["AXCell","AXRow","AXOutlineRow"].contains(role) {
+                return ["com.apple.finder","com.apple.Notes","com.apple.Preview"].contains(control.app)
+            }
+            guard role == "AXButton", control.subrole.isEmpty else { return false }
+            return ["back","forward","previous","next","show sidebar","hide sidebar","new tab","search",
+                    "today","day","week","month","year","zoom in","zoom out"].contains(control.title)
+        default: return false
+        }
+    }
+
+    // Never use a filename, icon or model guess as evidence that double-click
+    // opens a folder. Finder packages, aliases and links may execute code.
+    private static func localFolder(_ url: URL) -> URL? {
+        guard url.isFileURL, url.host?.isEmpty != false, url.query == nil, url.fragment == nil,
+              let info = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey,
+                  .isSymbolicLinkKey, .isAliasFileKey, .volumeIsLocalKey]),
+              info.isDirectory == true, info.isPackage == false, info.isSymbolicLink == false,
+              info.isAliasFile == false, info.volumeIsLocal == true else { return nil }
+        return url.standardizedFileURL
+    }
+
+    private static func resolve(_ command: Command, frame: Frame) -> Target? {
+        let pid = frame.desktop.front
+        guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier == pid, app.isActive, let id = app.bundleIdentifier else { return nil }
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        func read(_ item: AXUIElement, _ name: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            return AXUIElementCopyAttributeValue(item, name as CFString, &value) == .success ? value : nil
+        }
+        func child(_ owner: AXUIElement, _ name: String) -> AXUIElement? {
+            guard let raw = read(owner, name), CFGetTypeID(raw) == AXUIElementGetTypeID() else { return nil }
+            return (raw as! AXUIElement)
+        }
+        // A system shortcut targets the active session, even on an empty
+        // Finder desktop with no standard window or focused UI element.
+        if case .key(let key) = command.input, sessionShortcut(key, command.flags) {
+            let focus = child(root, kAXFocusedUIElementAttribute) ?? root
+            guard read(focus, "AXProtectedContent") as? Bool != true else { return nil }
+            let info = Control(app: id, role: "AXApplication",
+                               subrole: read(focus, kAXSubroleAttribute) as? String ?? "", title: "")
+            guard permits(command, on: info) else { return nil }
+            return Target(window: root, element: focus, info: info, label: command.label, canPress: false)
+        }
+        // The Dock owns its items, even while a different app has focus.
+        // Match the actual file URL and re-resolve it after the glide. Use
+        // AXPress only, so a moving Dock cannot redirect a physical click.
+        if case .click(.left, 1) = command.input, command.flags.isEmpty, let point = command.point {
+            var hit: AXUIElement?
+            var owner: pid_t = 0
+            if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x),
+                                                Float(point.y), &hit) == .success, let hit,
+               AXUIElementGetPid(hit, &owner) == .success, owner != pid {
+                var actions: CFArray?
+                guard NSRunningApplication(processIdentifier: owner)?.bundleIdentifier == "com.apple.dock",
+                      let url = read(hit, "AXURL") as? URL, url.isFileURL,
+                      let handler = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.invalid")!),
+                      url.standardizedFileURL == handler.standardizedFileURL,
+                      let role = read(hit, kAXRoleAttribute) as? String,
+                      let subrole = read(hit, kAXSubroleAttribute) as? String,
+                      AXUIElementCopyActionNames(hit, &actions) == .success,
+                      (actions as? [String])?.contains(kAXPressAction) == true else { return nil }
+                let info = Control(app: "com.apple.dock", role: role, subrole: subrole, title: "",
+                                   destination: url, defaultBrowser: true)
+                guard permits(command, on: info) else { return nil }
+                return Target(window: hit, element: hit, info: info, label: command.label, canPress: true)
+            }
+        }
+        guard let window = child(root, kAXFocusedWindowAttribute),
+              id == "com.apple.Spotlight" || read(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
+              read(window, kAXModalAttribute) as? Bool != true else { return nil }
+        let element: AXUIElement
+        if let point = command.point {
+            var hit: AXUIElement?
+            guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x),
+                                                   Float(point.y), &hit) == .success, let hit else { return nil }
+            element = hit
+        } else {
+            guard let focused = child(root, kAXFocusedUIElementAttribute) else { return nil }
+            element = focused
+        }
+        AXUIElementSetMessagingTimeout(element, 0.15)
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(element, &owner) == .success, owner == pid,
+              let role = read(element, kAXRoleAttribute) as? String,
+              read(element, kAXEnabledAttribute) as? Bool != false,
+              CFEqual(element, window) || child(element, kAXWindowAttribute).map({ CFEqual($0, window) }) == true
+        else { return nil }
+        var subrole = ""
+        for name in [kAXSubroleAttribute, "AXProtectedContent"] {
+            var value: CFTypeRef?
+            let result = AXUIElementCopyAttributeValue(element, name as CFString, &value)
+            if result == .attributeUnsupported || result == .noValue { continue }
+            guard result == .success else { return nil }
+            if name == kAXSubroleAttribute, let name = value as? String { subrole = name }
+            else if name != "AXProtectedContent" || value as? Bool != false { return nil }
+        }
+        if role == "AXRadioButton", subrole.isEmpty, let group = child(element, kAXParentAttribute),
+           read(group, kAXRoleAttribute) as? String == "AXTabGroup" { subrole = "AXTabButton" }
+        let title = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { read(element, $0) as? String }
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+            .first(where: { !$0.isEmpty }) ?? ""
+        var info = Control(app: id, role: role, subrole: subrole, title: title)
+        if info.finder || info.settings, case .click(_, let count) = command.input {
+            // AX often returns a row's icon or text. Only walk through passive
+            // descendants, never through an embedded button, switch or checkbox.
+            var item = element
+            var row = false
+            for _ in 0..<8 {
+                guard let kind = read(item, kAXRoleAttribute) as? String else { break }
+                if ["AXOutline", "AXList", "AXTable"].contains(kind) {
+                    info.navigationRow = row && (info.finder || kind == "AXOutline"
+                        || read(item, kAXSubroleAttribute) as? String == "AXSidebar")
+                    break
+                }
+                guard ["AXStaticText","AXImage","AXGroup","AXCell","AXRow","AXOutlineRow"].contains(kind)
+                else { break }
+                if ["AXRow","AXOutlineRow"].contains(kind) { row = true }
+                if info.finder, count == 2, let url = read(item, "AXURL") as? URL {
+                    info.finderFolder = localFolder(url)
+                    // Never let an ancestor's folder URL authorize a different item.
+                    break
+                }
+                guard let parent = child(item, kAXParentAttribute) else { break }
+                item = parent
+            }
+        }
+        // Apply the same native toolbar and web-content boundaries to the
+        // registered default browser, including browsers outside the known list.
+        if !info.browser,
+           let bundle = app.bundleURL, let handler = NSWorkspace.shared.urlForApplication(
+              toOpen: URL(string: "https://example.invalid")!) {
+            info.defaultBrowser = bundle.standardizedFileURL == handler.standardizedFileURL
+        }
+        if info.browser {
+            // A web page can imitate a native toolbar button or search field.
+            var node = element
+            for _ in 0..<32 {
+                if CFEqual(node, window) { break }
+                guard let current = read(node, kAXRoleAttribute) as? String else { return nil }
+                if current == "AXWebArea" {
+                    switch command.input {
+                    case .move, .scroll: break
+                    case .key where command.plainArrow && info.arrowSurface:
+                        if info.source == nil {
+                            let url = read(node, "AXURL")
+                            info.source = (url as? URL) ?? (url as? String).flatMap(URL.init(string:))
+                        }
+                    case .key(let key) where command.flags == .maskCommand || browserTab(key, command.flags): break
+                    case .click where role == "AXLink" && info.source == nil:
+                        guard let source = read(node, "AXURL") as? URL else { return nil }
+                        info.source = source
+                        info.destination = read(element, "AXURL") as? URL
+                    default: return nil
+                    }
+                }
+                guard let parent = child(node, kAXParentAttribute) else { return nil }
+                node = parent
+            }
+            guard CFEqual(node, window) else { return nil }
+        }
+        guard permits(command, on: info) else { return nil }
+        if case .drag(let points, .center) = command.input {
+            guard let position = read(element, kAXPositionAttribute), let size = read(element, kAXSizeAttribute),
+                  CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+            var origin = CGPoint.zero
+            var extent = CGSize.zero
+            guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+                  AXValueGetValue(size as! AXValue, .cgSize, &extent), extent.width > 8, extent.height > 8 else { return nil }
+            let bounds = CGRect(origin: origin, size: extent).insetBy(dx: 4, dy: 4)
+            guard points.allSatisfy({ bounds.contains($0) }) else { return nil }
+            info.viewportBounds = bounds
+        }
+        if case .text = command.input {
+            guard read(element, kAXFocusedAttribute) as? Bool == true,
+                  let value = read(element, kAXSelectedTextRangeAttribute),
+                  CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+            var range = CFRange(location: 0, length: 0)
+            var writable: DarwinBoolean = false
+            guard AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0, range.length == 0,
+                  AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success,
+                  writable.boolValue else { return nil }
+            info.insertionPoint = range.location
+        }
+        if case .drag(_, .left) = command.input, role == "AXWindow" {
+            guard let point = command.point, let value = read(window, kAXPositionAttribute),
+                  CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
+            var origin = CGPoint.zero
+            var writable: DarwinBoolean = false
+            guard AXValueGetValue(value as! AXValue, .cgPoint, &origin),
+                  (0...26).contains(point.y - origin.y),
+                  AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &writable) == .success,
+                  writable.boolValue else { return nil }
+            info.windowOrigin = origin
+        }
+        var actions: CFArray?
+        let press = ["AXButton", "AXLink", "AXRadioButton", "AXDisclosureTriangle"].contains(role)
+        if press {
+            guard AXUIElementCopyActionNames(element, &actions) == .success,
+                  (actions as? [String])?.contains(kAXPressAction) == true else { return nil }
+        }
+        return Target(window: window, element: element, info: info, label: command.label, canPress: press)
+    }
+
+    // Exercise the same parser and event builder as production. The only sink
+    // here is a local array. No permissions, input posting or real apps.
+    private static func checkPressEvents(_ frame: Frame) throws {
+        let pid = frame.desktop.front
+        let app = Route.application(pid)
+        func key(_ names: [String]) -> [String: Any] { ["type":"keypress", "keys":names] }
+        func events(_ action: [String: Any], reviewed: Bool = true, held: CGEventFlags = [],
+                    secure: Bool = false) throws -> [(CGEvent, Route)] {
+            let command = try parse([action], frame: frame)[0]
+            var result: [(CGEvent, Route)] = []
+            try emitPress(command, pid: pid, sessionAuthorized: reviewed, held: held, secure: secure) {
+                result.append(($0, $1))
+            }
+            return result
+        }
+        let cases: [([String], Int64, CGEventFlags, Route)] = [
+            (["cmd","K"], 40, .maskCommand, app),
+            (["⌘K"], 40, .maskCommand, app),
+            (["Command + Shift + K"], 40, [.maskCommand,.maskShift], app),
+            (["cmd","space"], 49, .maskCommand, .session),
+            (["⌘Spacebar"], 49, .maskCommand, .session),
+            (["ctrl","space"], 49, .maskControl, app),
+            (["ctrl","tab"], 48, .maskControl, app),
+            (["ctrl","shift","tab"], 48, [.maskControl,.maskShift], app),
+            (["cmd","shift","["], 33, [.maskCommand,.maskShift], app),
+            (["cmd","shift","]"], 30, [.maskCommand,.maskShift], app),
+            (["option","arrowleft"], 123, .maskAlternate, app),
+            (["meta","+"], 24, [.maskCommand,.maskShift], app),
+            (["⌘⇧/"], 44, [.maskCommand,.maskShift], app),
+            (["fn","F12"], 111, .maskSecondaryFn, app),
+            (["F1"], 122, [], app), (["F20"], 90, [], app),
+            (["return"], 36, [], app), (["keypadenter"], 76, [], app)
+        ]
+        for (names, code, flags, route) in cases {
+            let pair = try events(key(names))
+            guard pair.count == 2, pair[0].0.type == .keyDown, pair[1].0.type == .keyUp,
+                  pair.allSatisfy({ event, path in
+                      path == route && event.flags == flags && event.getIntegerValueField(.keyboardEventKeycode) == code
+                  }) else { throw Failure("Incorrect key event pair for " + names.joined(separator: " + ")) }
+        }
+        let spotlight = key(["cmd", "space"])
+        for chord in [["cmd","tab"], ["cmd","shift","tab"]] {
+            let shortcut = key(chord)
+            let switcher = try events(shortcut)
+            let modifiers: CGEventFlags = chord.count == 2 ? .maskCommand : [.maskCommand,.maskShift]
+            guard switcher.allSatisfy({ $0.1 == .session }),
+                  switcher.map({ $0.0.type }) == [.flagsChanged,.keyDown,.keyUp,.flagsChanged],
+                  switcher.map({ $0.0.flags }) == [.maskCommand,modifiers,modifiers,[]],
+                  switcher.map({ $0.0.getIntegerValueField(.keyboardEventKeycode) }) == [55,48,48,55],
+                  (try? events(shortcut, reviewed: false)) == nil,
+                  (try? events(shortcut, held: .maskShift)) == nil,
+                  (try? events(shortcut, secure: true)) == nil,
+                  (try? parse([shortcut, spotlight], frame: frame)) == nil
+            else { throw Failure("Application switcher modifier or review validation failed.") }
+        }
+        let context: [String: Any] = ["type":"click","button":"right","keys":["option"],"x":20,"y":30]
+        let right = try events(context)
+        let double = try events(["type":"double_click","x":20,"y":30])
+        guard right.count == 2, right[0].0.type == .rightMouseDown, right[1].0.type == .rightMouseUp,
+              right.allSatisfy({ event, path in
+                  path == .mouse && event.location == CGPoint(x: 40, y: 60) && event.flags == .maskAlternate &&
+                  event.getIntegerValueField(.mouseEventButtonNumber) == 1 &&
+                  event.getIntegerValueField(.mouseEventClickState) == 1
+              }),
+              double.map({ $0.0.type }) == [.leftMouseDown,.leftMouseUp,.leftMouseDown,.leftMouseUp],
+              double.map({ $0.0.getIntegerValueField(.mouseEventClickState) }) == [1,1,2,2],
+              (try? events(spotlight, reviewed: false)) == nil,
+              (try? events(spotlight, held: .maskControl)) == nil,
+              (try? events(spotlight, secure: true)) == nil,
+              (try? parse([spotlight, context], frame: frame)) == nil,
+              (try? events(key(["F21"]))) == nil, (try? events(key(["cmd+command+k"]))) == nil
+        else { throw Failure("Mouse event or system shortcut validation failed.") }
+    }
+
     static func selfTest() throws {
         let mock = Desktop(display: 1, bounds: CGRect(x: 0, y: 0, width: 2880, height: 1800),
                            pixelsWide: 5760, pixelsHigh: 3600, front: 123)
+        for x in [mock.bounds.minX, mock.bounds.maxX] {
+            for y in [mock.bounds.minY, mock.bounds.maxY] {
+                let transform = Pointer.orientation(at: CGPoint(x: x, y: y), in: mock.bounds)
+                let center = CGPoint(x: 7, y: -10).applying(transform)
+                guard CGPoint.zero.applying(transform) == .zero,
+                      mock.bounds.insetBy(dx: 6, dy: 9).contains(CGPoint(x: x + center.x, y: y + center.y))
+                else { throw Failure("Pointer outside the display.") }
+            }
+        }
         let frame = Frame(desktop: mock, width: 1440, height: 900, taken: .now)
+        try checkPressEvents(frame)
         let click: [String: Any] = ["type": "click", "x": 20, "y": 30, "button": "left"]
         let valid = try parse([click, ["type":"keypress", "keys":["CMD","a"]],
                               ["type":"type", "text":"Hello"], ["type":"screenshot"]], frame: frame)
+        func eligible(_ action: [String: Any], _ role: String, _ subrole: String = "",
+                      app: String = "com.apple.TextEdit", title: String = "", handler: Bool = false) -> Bool {
+            guard let input = try? parse([action], frame: frame).first else { return false }
+            return permits(input, on: Control(app: app, role: role, subrole: subrole, title: title, defaultBrowser: handler))
+        }
+        let dock = "com.apple.dock"
+        guard eligible(click, "AXDockItem", "AXApplicationDockItem", app: dock, handler: true),
+              !eligible(click, "AXDockItem", "AXApplicationDockItem", app: dock),
+              !eligible(click, "AXDockItem", "AXDocumentDockItem", app: dock, handler: true),
+              !eligible(["type":"click","button":"right","x":20,"y":30], "AXDockItem", "AXApplicationDockItem", app: dock, handler: true),
+              eligible(click, "AXRadioButton", "AXTabButton", app: "org.example.custom", handler: true),
+              !eligible(click, "AXButton", app: "org.example.custom", title: "submit", handler: true)
+        else { throw Failure("Default browser and Dock policy failed.") }
+        for keys in [["ctrl","tab"],["ctrl","shift","tab"],["cmd","shift","["],["cmd","shift","]"]] {
+            let tab: [String: Any] = ["type":"keypress","keys":keys]
+            guard eligible(tab, "AXWebArea", app: "com.apple.Safari"),
+                  eligible(tab, "AXWindow", app: "org.example.custom", handler: true),
+                  !eligible(tab, "AXWindow", app: "org.example.custom"),
+                  !eligible(tab, "AXTextField", "AXSecureTextField", app: "com.apple.Safari"),
+                  eligible(["type":"keypress","keys":["cmd","tab"]], "AXWindow", app: "com.apple.Safari"),
+                  !eligible(["type":"keypress","keys":["cmd","s"]], "AXWindow", app: "org.example.custom", handler: true)
+            else { throw Failure("Browser tab action policy failed.") }
+        }
+        let type: [String: Any] = ["type":"type", "text":"Draft"]
+        func key(_ names: String...) -> [String: Any] { ["type":"keypress", "keys":names] }
+        let finder = "com.apple.finder"
+        let settings = "com.apple.systempreferences"
+        let spotlight = "com.apple.Spotlight"
+        guard eligible(click, "AXButton", app: settings, title: "details…"),
+              eligible(click, "AXButton", app: settings, title: "details..."),
+              eligible(click, "AXDisclosureTriangle", app: settings),
+              !eligible(click, "AXButton", app: settings, title: "delete details"),
+              !eligible(click, "AXButton", "AXCloseButton", app: settings, title: "details"),
+              !eligible(click, "AXSwitch", app: settings, title: "details"),
+              eligible(key("Down Arrow"), "AXWebArea", app: "org.example.custom", handler: true),
+              eligible(key("ArrowUp"), "AXCanvas", app: "org.example.custom"),
+              !eligible(key("ArrowLeft"), "AXSecureTextField", "AXSecureTextField", app: "com.apple.Safari"),
+              !eligible(key("cmd","up"), "AXWebArea", app: "com.apple.Safari")
+        else { throw Failure("Details or arrow navigation policy failed.") }
+        for chord in [key("cmd","tab"), key("cmd","shift","tab"), key("cmd","space")] {
+            guard eligible(chord, "AXWindow", app: "org.example.custom"),
+                  !eligible(chord, "AXTextField", "AXSecureTextField")
+            else { throw Failure("System shortcut policy failed.") }
+        }
+        for chord in [key("cmd","shift","h"), key("cmd","shift","o"), key("cmd","shift","d"),
+                      key("cmd","option","l"), key("cmd","up"), key("cmd","2")] {
+            guard eligible(chord, "AXOutline", app: finder),
+                  !eligible(chord, "AXWindow", app: settings)
+            else { throw Failure("Finder shortcut policy failed.") }
+        }
+        let double = try parse([["type":"double_click","x":20,"y":30]], frame: frame)[0]
+        var folder = Control(app: finder, role: "AXRow", subrole: "", title: "Work")
+        var sidebar = Control(app: settings, role: "AXStaticText", subrole: "", title: "Displays")
+        guard !permits(double, on: folder), !permits(valid[0], on: sidebar),
+              localFolder(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")) == nil,
+              localFolder(URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app/Contents/Info.plist")) == nil
+        else { throw Failure("Unverified folder or sidebar target.") }
+        folder.finderFolder = localFolder(URL(fileURLWithPath: "/System/Library"))
+        sidebar.navigationRow = true
+        guard permits(double, on: folder), permits(valid[0], on: sidebar),
+              !permits(double, on: sidebar), !eligible(click, "AXCheckBox", app: settings),
+              !eligible(click, "AXButton", app: settings, title: "allow"),
+              eligible(key("cmd","f"), "AXWindow", app: settings),
+              eligible(type, "AXTextField", "AXSearchField", app: settings),
+              eligible(type, "AXTextField", "AXSearchField", app: spotlight),
+              !eligible(key("enter"), "AXTextField", "AXSearchField", app: spotlight),
+              !eligible(key("cmd","delete"), "AXRow", app: finder),
+              !eligible(key("cmd","o"), "AXRow", app: finder),
+              eligible(key("cmd","l"), "AXWebArea", app: "org.example.custom", handler: true),
+              !eligible(key("cmd","l"), "AXWebArea", app: "org.example.custom")
+        else { throw Failure("Hands-free navigation policy failed.") }
+        guard eligible(click, "AXTextArea"), eligible(click, "AXRadioButton", "AXTabButton", app: "com.apple.Safari"),
+              eligible(type, "AXTextArea"), eligible(type, "AXTextField", "AXSearchField"),
+              !eligible(type, "AXTextField", "AXSecureTextField"),
+              !eligible(type, "AXTextArea", app: "com.apple.Terminal"),
+              !eligible(type, "AXTextArea", app: "com.apple.Notes"),
+              !eligible(click, "AXButton", title: "send"), !eligible(click, "AXButton", title: "buy"),
+              !eligible(click, "AXButton", title: "allow"), !eligible(click, "AXUnknown"),
+              eligible(["type":"keypress", "keys":["tab"]], "AXTextArea"),
+              !eligible(["type":"keypress", "keys":["return"]], "AXTextArea"),
+              !eligible(["type":"keypress", "keys":["cmd","v"]], "AXTextArea"),
+              !eligible(["type":"keypress", "keys":["cmd","delete"]], "AXTextArea"),
+              !LiveDesktop().permitsHandsFree([click]) else { throw Failure("Hands-free action policy failed.") }
+        let now = ContinuousClock.now
+        var activity = Activity()
+        activity.record(source: getpid(), now: now)
+        guard activity.revision == 0 else { throw Failure("Live interrupted its own input.") }
+        activity.record(source: 0, now: now)
+        activity.record(source: 0, now: now.advanced(by: .seconds(1)))
+        guard activity.revision == 2,
+              activity.waiting(at: now.advanced(by: .seconds(2)), buttons: 0),
+              activity.waiting(at: now.advanced(by: .seconds(3)), buttons: 1),
+              !activity.waiting(at: now.advanced(by: .seconds(3)), buttons: 0)
+        else { throw Failure("Manual takeover timing failed.") }
+        var stale = frame
+        stale.revision = 42
+        do {
+            try LiveDesktop().check(stale)
+            throw Failure("Stale target survived manual input.")
+        } catch is Takeover {}
         let expired = Frame(desktop: mock, width: 1440, height: 900, taken: .now.advanced(by: .seconds(-21)))
-        guard (try? check(expired)) == nil,
+        guard (try? LiveDesktop().check(expired)) == nil,
               frame.taken.duration(to: frame.expires) == .seconds(20),
               frame.relative(frame.location(720, 450)) == CGPoint(x: 0.5, y: 0.5),
               numbered(valid).hasPrefix("1. Left click at (20, 30)\n2. Press Command + a\n"),
               valid.first?.point == CGPoint(x: 40, y: 60),
+              mock.appKitPoint(frame.location(20, 30)) == CGPoint(x: 40, y: 1740),
+              mock.appKitPoint(frame.location(1439, 899)) == CGPoint(x: 2878, y: 2),
               valid.map(\.label) == ["Left click at (20, 30)", "Press Command + a", "Type \"Hello\"", "Capture primary screen"],
               (try? parse([click], frame: nil)) == nil,
               (try? parse(Array(repeating: click, count: 9), frame: frame)) == nil else {
             throw Failure("Desktop command validation failed.")
         }
+        let drag: [String: Any] = ["type":"drag", "keys":["shift"],
+                                   "path":[["x":10, "y":20], ["x":30, "y":20], ["x":30, "y":22]]]
+        let parsed = try parse([drag], frame: frame)
+        var plainDrag = drag
+        plainDrag["keys"] = [String]()
+        guard eligible(plainDrag, "AXSplitter"), !eligible(plainDrag, "AXCell"),
+              !eligible(drag, "AXWindow") else { throw Failure("Hands-free drag policy failed.") }
+        let blender = "org.blenderfoundation.blender"
+        let photoshop = "com.adobe.Photoshop"
+        let right: [String: Any] = ["type":"click","button":"right","keys":[String](),"x":20,"y":30]
+        var pan = drag
+        pan["type"] = "middle_drag"
+        let plan = try parse([pan], frame: frame)[0]
+        guard case .drag(_, .center) = plan.input, plan.label.hasPrefix("Shift + Middle drag "),
+              eligible(pan, "AXGroup", app: blender, title: "3d viewport"),
+              eligible(right, "AXGroup", app: blender, title: "3d viewport"),
+              eligible(right, "AXImage", app: photoshop, title: "canvas"),
+              !eligible(right, "AXButton", app: photoshop, title: "save"),
+              !eligible(pan, "AXWindow", app: blender), !eligible(pan, "AXSplitter"),
+              !eligible(plainDrag, "AXGroup", app: blender, title: "3d viewport"),
+              !eligible(plainDrag, "AXImage", app: photoshop, title: "canvas"),
+              eligible(["type":"keypress","keys":["h"]], "AXGroup", app: photoshop, title: "canvas"),
+              eligible(["type":"keypress","keys":["cmd","+"]], "AXWindow", app: photoshop),
+              eligible(["type":"keypress","keys":["ctrl","keypad4"]], "AXGroup", app: blender, title: "3d viewport"),
+              !eligible(["type":"keypress","keys":["h"]], "AXTextField", app: photoshop, title: "canvas"),
+              !eligible(["type":"keypress","keys":["cmd","s"]], "AXImage", app: photoshop, title: "canvas"),
+              !eligible(["type":"keypress","keys":["x"]], "AXGroup", app: blender, title: "3d viewport")
+        else { throw Failure("Creative tool or viewport action policy failed.") }
+        let phases: [DragPhase] = [.down, .move, .up]
+        let middle = try phases.map { try dragEvent($0, button: .center, point: .zero, flags: plan.flags) }
+        guard middle.map(\.type) == [.otherMouseDown, .otherMouseDragged, .otherMouseUp],
+              middle.allSatisfy({ $0.flags == .maskShift && $0.getIntegerValueField(.mouseEventButtonNumber) == 2 })
+        else { throw Failure("Middle button pan events failed.") }
+        guard case .drag(let points, .left) = parsed[0].input,
+              points.count == 7, points[0] == CGPoint(x:20, y:40),
+              points[5] == CGPoint(x:60, y:40), points[6] == CGPoint(x:60, y:44),
+              parsed[0].point == points[0], parsed[0].flags == .maskShift,
+              numbered(parsed) == "1. Shift + Left drag (10, 20) → (30, 20) → (30, 22)",
+              (try? parse([drag], frame: nil)) == nil else { throw Failure("Invalid drag mapping.") }
+        // Exercise both preview paths with a synthetic image and no input or capture.
+        let driver = LiveDesktop()
+        guard let bitmap = CGContext(data: nil, width: frame.width, height: frame.height,
+                                     bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                     bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let image = bitmap.makeImage() else { throw Failure("Missing drag preview fixture.") }
+        driver.frame = frame
+        driver.jpeg = compress(image, limit: 512 * 1024)
+        guard let marked = try driver.preview([drag]), marked.labels == numbered(parsed),
+              marked.points == [frame.relative(points[0])], marked.markedJPEG() != nil else {
+            throw Failure("Invalid drag preview.")
+        }
+        let start = ["x":0, "y":0]
         let invalid: [[String: Any]] = [
+            ["type":"drag", "path":[start]], ["type":"drag", "path":[start, start]],
+            ["type":"drag", "path":[start, ["x":1440, "y":1]]],
+            ["type":"drag", "path":[start, ["x":1, "y":900]]],
+            ["type":"drag", "path":[start, ["x":1439, "y":899], start]],
+            ["type":"drag", "path":[start, ["x":1, "y":1, "z":2]]],
+            ["type":"drag", "path":[start, ["x":1, "y":1]], "button":"right"],
             ["type":"move", "x":1440, "y":0], ["type":"move", "x":false, "y":2],
             ["type":"move", "x":2.5, "y":0], ["type":"move", "x":0, "y":-1],
             ["type":"keypress", "keys":["command","a","b"]], ["type":"shell"],

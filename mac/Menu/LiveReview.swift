@@ -3,48 +3,88 @@ import SwiftUI
 struct LiveReview: View {
     let request: LiveSession.Review
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(request.title).font(.headline)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let preview = request.preview {
-                        Image(nsImage: preview.image)
-                            .resizable().scaledToFit()
-                            .overlay { ActionMarkers(points: preview.points) }
-                            .frame(maxHeight: 360)
-                            .accessibilityLabel("Screen snapshot. Targets are listed below.")
-                            .privacySensitive()
-                    }
-                    Text(verbatim: request.detail)
-                        .monospaced().fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private static let mint = Color(red: 0.39, green: 0.94, blue: 0.85)
+    private static let ink = Color(red: 0.03, green: 0.12, blue: 0.17)
+
+    // Measure the actual wrapped content once per request. A long draft or a
+    // short display scrolls inside the card while the decisions stay in reach.
+    @MainActor func size(in visible: CGSize) -> CGSize {
+        let width = min(424, visible.width - 24)
+        let limit = max(180, min(440, visible.height - 190))
+        let height = NSHostingController(rootView: self)
+            .sizeThatFits(in: CGSize(width: width, height: limit)).height
+        return CGSize(width: width, height: min(limit, ceil(height)))
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: request.title)
+                .font(.system(size: 15, weight: .semibold))
+                .accessibilityAddTraits(.isHeader)
+            if let preview = request.preview {
+                Image(nsImage: preview.image)
+                    .resizable().scaledToFit()
+                    .overlay { ActionMarkers(points: preview.points) }
+                    .frame(maxWidth: .infinity, maxHeight: 260)
+                    .accessibilityLabel("Screen snapshot. Targets are listed below.")
             }
-            .id(request.id)
-            HStack {
-                Button("Decline") { LiveSession.shared.decide(request.id, allow: false) }
-                Spacer()
-                if let expires = request.preview?.expires {
-                    TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-                        let remaining = ContinuousClock.now.duration(to: expires)
-                        HStack {
-                            Text("\(max(0, remaining.components.seconds + 1))s left")
-                                .foregroundStyle(.secondary).monospacedDigit()
-                            Button(request.approve) { LiveSession.shared.decide(request.id, allow: true) }
-                                .buttonStyle(.borderedProminent)
-                                .disabled(remaining <= .zero)
-                        }
-                    }
-                } else {
-                    Button(request.approve) { LiveSession.shared.decide(request.id, allow: true) }
-                        .buttonStyle(.borderedProminent)
+            Text(verbatim: request.detail)
+                .font(.system(size: 13))
+                .foregroundStyle(.white.opacity(0.84))
+                .lineSpacing(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .privacySensitive()
+    }
+
+    private func decisions(expires: ContinuousClock.Instant?) -> some View {
+        let remaining = expires.map { ContinuousClock.now.duration(to: $0) }
+        let expired = remaining.map { $0 <= .zero } ?? false
+        return HStack(spacing: 8) {
+            if let remaining {
+                Text(expired ? "Expired" : "\(remaining.components.seconds + 1)s left")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.75))
+            }
+            Spacer(minLength: 0)
+            Button { LiveSession.shared.decide(request.id, allow: false) } label: {
+                Text("Decline").padding(.horizontal, 16).frame(height: 32)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }
+            Button { LiveSession.shared.decide(request.id, allow: true) } label: {
+                Text(verbatim: request.approve).padding(.horizontal, 16).frame(height: 32)
+                    .foregroundStyle(Self.ink)
+                    .background(Self.mint, in: Capsule())
+            }
+            .disabled(expired)
+            .opacity(expired ? 0.5 : 1)
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+        VStack(spacing: 12) {
+            ViewThatFits(in: .vertical) {
+                details
+                ScrollView { details }
+            }
+            if let expires = request.preview?.expires {
+                TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                    decisions(expires: expires)
                 }
+            } else {
+                decisions(expires: nil)
             }
         }
-        .padding(18)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.13)))
+        .padding(16)
+        .foregroundStyle(.white)
+        .background(Self.ink.opacity(0.84), in: shape)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.24)))
+        .environment(\.colorScheme, .dark)
     }
 }
 

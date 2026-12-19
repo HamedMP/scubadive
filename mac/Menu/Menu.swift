@@ -1,4 +1,8 @@
 import SwiftUI
+import Combine
+#if canImport(ScubadiveAccount)
+import ScubadiveAccount
+#endif
 
 // Use the same mask outline as the favicon, drawn at menu bar scale.
 // Template images follow macOS tint changes and selection highlighting.
@@ -55,9 +59,58 @@ enum DiveMask {
 }
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem?
+    private let popover = NSPopover()
+    private var statusObserver: AnyCancellable?
+
+    // The full app and Dock icon outlive the optional menu item. Keeping the
+    // item out of the SwiftUI scene graph avoids rebuilding the main menu
+    // when the active display changes or the status item is absent.
+    private func observeMenu() {
+        let session = Session.shared
+        let live = LiveSession.shared
+        statusObserver = Publishers.CombineLatest4(LiveHUD.shared.$menuVisible, session.$online,
+                                                   session.$disconnected, live.$phase)
+            .sink { [weak self] visible, online, disconnected, phase in
+                guard let self else { return }
+                guard visible || session.dryRun else {
+                    if let item = self.statusItem {
+                        self.popover.close()
+                        NSStatusBar.system.removeStatusItem(item)
+                        self.statusItem = nil
+                    }
+                    return
+                }
+                if self.statusItem == nil {
+                    self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                    self.statusItem?.button?.target = self
+                    self.statusItem?.button?.action = #selector(self.toggleMenu(_:))
+                }
+                let paired = online || phase != .idle
+                self.statusItem?.button?.image = paired ? DiveMask.paired : DiveMask.idle
+                self.statusItem?.button?.setAccessibilityLabel(phase != .idle ? "Scubadive Live" :
+                    paired ? "Scubadive, phone paired" : disconnected ? "Scubadive, disconnected" :
+                    "Scubadive, waiting for phone")
+            }
+    }
+
+    @objc private func toggleMenu(_ sender: NSStatusBarButton) {
+        if popover.isShown { popover.performClose(nil); return }
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: ControlPanel(session: .shared, live: .shared))
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Launch with open -n -W --args --check-setup so permissions are
         // evaluated under the app identity, independently of a terminal.
+        if CommandLine.arguments.contains("--check-live-access") {
+            // Diagnostics must never prompt, fetch a key, or start a session.
+            print("Accessibility", AXIsProcessTrusted(), "Screen Recording", CGPreflightScreenCaptureAccess())
+            print("Saved project key", LiveKeychain.presence == .saved,
+                  "Phone control", UserDefaults.standard.bool(forKey: PhoneLive.automaticPreference))
+            exit(0)
+        }
         if CommandLine.arguments.contains("--check-setup") {
             guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else { exit(1) }
             let check = Process()
@@ -80,9 +133,17 @@ enum DiveMask {
         distributed.addObserver(self, selector: #selector(resumeDesktop),
                                 name: .init("com.apple.screenIsUnlocked"), object: nil)
         if !Session.shared.dryRun {
+            #if canImport(ScubadiveAccount)
+            if let key = Bundle.main.object(forInfoDictionaryKey: "CLERK_PUBLISHABLE_KEY") as? String {
+                AccountControls.configure(key: key)
+            }
+            #endif
             NSApp.setActivationPolicy(.regular)
+            Session.shared.configurePhoneLive = { LiveSession.shared.configurePhone($0) }
             LiveShortcuts.shared.start()
+            LiveHUD.shared.resume()
         }
+        observeMenu()
         Session.shared.resumeDesktop()
         if !Session.shared.dryRun && !CommandLine.arguments.contains("--background") {
             ScubadiveHome.shared.show()
@@ -98,6 +159,7 @@ enum DiveMask {
     }
 
     @objc private func suspendDesktop(_ note: Notification) {
+        LiveHUD.shared.suspend()
         LiveShortcuts.shared.suspend()
         ScubadiveHome.shared.suspend()
         LiveWorkspace.shared.clear()
@@ -106,12 +168,16 @@ enum DiveMask {
 
     @objc private func resumeDesktop(_ note: Notification) {
         Session.shared.resumeDesktop()
-        if !Session.shared.dryRun { LiveShortcuts.shared.resume() }
+        if !Session.shared.dryRun {
+            LiveShortcuts.shared.resume()
+            LiveHUD.shared.resume()
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        LiveHUD.shared.suspend()
         ScubadiveHome.shared.suspend()
         return Session.shared.quit()
     }
@@ -120,21 +186,11 @@ enum DiveMask {
 @main @MainActor
 struct MenuApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) private var delegate
-    @StateObject private var session = Session.shared
-
-    @StateObject private var live = LiveSession.shared
-
     var body: some Scene {
-        let paired = session.online || live.phase != .idle
-        MenuBarExtra {
-            ControlPanel(session: session, live: live)
-        } label: {
-            Image(nsImage: paired ? DiveMask.paired : DiveMask.idle)
-                .renderingMode(.template)
-                .accessibilityLabel(live.phase != .idle ? "Scubadive Live" : paired ? "Scubadive, phone paired" :
-                    session.disconnected ? "Scubadive, disconnected" : "Scubadive, waiting for phone")
+        Settings {
+            LiveSettings(live: .shared, access: ScubadiveHome.shared.access)
+                .frame(width: 620, height: 560)
         }
-        .menuBarExtraStyle(.window)
         .commands {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { ScubadiveHome.shared.show(.settings) }
@@ -144,10 +200,11 @@ struct MenuApp: App {
     }
 }
 
-@MainActor private struct ControlPanel: View {
+@MainActor struct ControlPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var live: LiveSession
     @State private var quickControls = false
+    @AppStorage(LivePlacement.key) private var placement = LivePlacement.notch
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -173,10 +230,13 @@ struct MenuApp: App {
             }
             if !session.dryRun {
                 HStack {
-                    Button { ScubadiveHome.shared.startLive() } label: {
-                        Label(live.phase == .idle ? "Start Live" : "Back to bubble", systemImage: "waveform")
+                    if live.phase == .idle || placement != .menuBar {
+                        Button { ScubadiveHome.shared.startLive() } label: {
+                            Label(live.phase == .idle ? (ScubadiveHome.shared.access.ready ? "Start Live" : "Set up Live") :
+                                  "Back to Live", systemImage: "waveform")
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
                     Button { LiveWorkspace.shared.show() } label: {
                         Label("Canvas", systemImage: "pencil.and.scribble")
                     }
@@ -184,10 +244,33 @@ struct MenuApp: App {
                         Button("End Live", role: .destructive) { live.stop() }
                     }
                 }
+                if live.phase != .idle {
+                    if !live.fromPhone {
+                        LiveModePicker(live: live)
+                        if !live.textMode {
+                            HStack {
+                                Button(live.muted ? "Unmute mic" : "Mute mic") { live.toggleMute() }
+                                    .disabled(live.phase != .talking || live.changingMic)
+                                Button(live.quietReplies ? "Unmute replies" : "Mute replies") { live.quietReplies.toggle() }
+                            }
+                        }
+                    }
+                    if live.allowDesktop && live.phase != .closing {
+                        Label(live.handsFree ? "Sharing screen · Hands-free" : live.phase == .talking ? "Sharing primary screen" : "Starting video…", systemImage: "display")
+                    }
+                }
                 if live.phase == .talking && live.allowBrowsing {
                     Button("Show workspace browser") { LiveWorkspace.shared.showBrowser() }
                 }
-                if live.phase == .idle { Text("Live uses your paid OpenAI project.").font(.caption) }
+                if live.phase == .idle {
+                    Toggle("Share primary screen and allow actions", isOn: $live.sharePreference)
+                    LiveApprovalPicker(live: live)
+                    Text("Live uses your paid OpenAI project.").font(.caption)
+                }
+                HStack {
+                    Button("History") { ScubadiveHome.shared.show(.history) }
+                    Button("Settings…") { ScubadiveHome.shared.show(.settings) }
+                }.buttonStyle(.link)
             }
             Divider()
             if session.dryRun || (session.busy && session.phase != .paired) {
@@ -203,7 +286,7 @@ struct MenuApp: App {
                 }
                 .buttonStyle(.plain)
                 if session.screen && session.phase == .paired && !quickControls {
-                    Label("Sharing the entire primary screen", systemImage: "display").foregroundStyle(.orange)
+                    Label("Sharing the entire primary screen", systemImage: "display")
                     Button("Stop sharing") { session.toggleScreen() }.disabled(session.changingScreen)
                 }
                 DisclosureGroup("Phone controls", isExpanded: $quickControls) {

@@ -4,9 +4,15 @@ Use an iPhone running iOS 17 or later as the microphone for a paired laptop or f
 
 ## Scubadive Live
 
-Choose **Scubadive Live** on the welcome or disconnected screen. If you’re connected, mute your phone’s laptop feed first, then choose **Skydive** or **Options** → **Scubadive Live**. This hides the viewer and keeps your laptop paired and connected. The iPhone needs no OpenAI API key.
+The app opens on Live. [Set up a trusted Mac](../docs/pages/phone-live.md) using build 17 or newer. Tap **Start Live** to see the primary display and talk to your Mac. Review each proposed input on the phone. Your API key stays on the Mac. Choose **Skydive** to use the phone as a laptop mic instead.
 
-- **Paired Mac** is the default when connected through website pairing. Use the [Mac alpha.6 app](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6). In **Settings → Live** on the Mac, save your project API key once with **Save in Keychain**. Choose **Allow one phone call** for each call. The Mac receives your connection details and optional hint, then requests a call billed to its OpenAI project. Browser receivers, older hosts and direct Tailscale or private HTTPS connections can’t authorize calls.
+On iPhone preview build 16, open the **•••** menu during a call to show or hide **Transcript** and **Canvas**. Expand the transcript to read the last 24 turns. With Mac preview build 26, the phone can also show the latest list, draft or sketch created by Live. This is a read-only view of the generated page. Local Mac edits are separate. The phone clears conversation text and Canvas when the call ends. Action requests remain visible even if you hide both. Check the marked preview before allowing a click.
+
+With iPhone build 16 and Mac build 27, use the call menu to show or hide **Transcript** and **Canvas**. Expand the transcript to read up to 24 recent turns. The phone mirrors lists and drawings created by Live during that call. Local edits on the Mac stay on the Mac. The phone clears its in-memory copy when the call ends.
+
+### Separate camera calls
+
+- **Paired Mac** can authorize a phone camera call. Use the [Mac alpha.6 app](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6). In **Settings → Live** on the Mac, save your project API key once with **Save in Keychain**. Choose **Allow one phone call** for each call. The Mac receives your connection details and optional hint, then requests a call billed to its OpenAI project. Browser receivers, older hosts and direct Tailscale or private HTTPS connections can’t authorize calls.
 - **Hosted preview** is unavailable on the public service. The experimental flow requires a short-lived, single-use Scubadive invite from a preview host. Use exactly 64 lowercase hexadecimal characters. Keep it private. The app clears the field when you start and sends the invite, connection details and optional hint to `https://scubadive.dev/api/live`. The host pays for the session. If the preview is unavailable or the invite has expired, contact the host.
 
 Tap **Start Live** to make one setup request. The app never retries automatically or switches hosts. Use a host you trust, since it sets up the media connection. Voice and optional rear-camera video travel directly to OpenAI over a separate WebRTC connection. Live cannot control the laptop. The call uses GPT-Live 1.2 with Responses delegation. Check [OpenAI pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2) before starting. Muting disables outgoing voice while billing continues. Choose **Share camera** to start video and stop sharing separately from muting.
@@ -26,6 +32,12 @@ xcodebuild -project ios/Scubadive.xcodeproj -scheme Scubadive \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   build
 ```
+
+## Optional development account
+
+Set the Xcode build setting `CLERK_PUBLISHABLE_KEY` to the development publishable key to show **Sign in or create an account** in Live settings. Set `CLERK_FRONTEND_HOST` to the hostname of your Clerk frontend without a scheme or path. Set `CLERK_ENTITLEMENTS` to `Scubadive/Scubadive.entitlements` only with the matching associated domain and provisioning profile. For a different Clerk app, provide a matching local entitlements file. Never add server secrets to Xcode.
+
+Leave the settings empty for a build without sign-in. Pairing and Live authorization still work independently. Signing in does not grant trial time.
 
 ## Pair
 

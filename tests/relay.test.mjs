@@ -1,0 +1,235 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+
+// Use the real host and message parser with synthetic channels, no SDP or network.
+async function relay() {
+  const bundle = await build({
+    entryPoints:["web/transport/index.ts"], bundle:true, format:"esm", write:false,
+    plugins:[{name:"synthetic-rtc", setup(builder) {
+      builder.onLoad({filter:/[/\\]rtc\.ts$/},()=>({
+        contents:"export const createLink = callbacks => {captured = callbacks; return {rotate(){},close(){}}}"
+      }));
+    }}],
+    banner:{js:"export let captured; const document = {getElementById: () => ({})};"}
+  });
+  const mod = await import("data:text/javascript;base64,"+Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+  return {hostBridge(...args) { mod.hostBridge(...args); return mod.captured; }};
+}
+
+const invite = "ab".repeat(32);
+const key = "ef".repeat(32);
+const live = {sdp:"v=0\r\n",hint:"",ts:"1797600000",mac:"cd".repeat(32)};
+function connect(host) {
+  const replies=[];
+  const channel={readyState:"open",send(data){replies.push(JSON.parse(data))}};
+  const images=[];
+  host.onOpen(channel,{bufferedAmount:0, send(data){images.push(data)}});
+  return {replies, images, request:(id,fields={})=>channel.onmessage({data:JSON.stringify({id,key,path:"/live",live,...fields})})};
+}
+
+test("only a paired native relay can request a Live exchange",async t=>{
+  const {hostBridge}=await relay();
+  const delivered=[], offers=[];
+  const host=hostBridge(invite, async path=>{
+    delivered.push(path);
+    return Response.json({key,screen:false});
+  },undefined,false,async offer=>{offers.push(offer);return "v=0 answer"});
+  t.after(()=>host.onClose());
+  const {replies,request}=connect(host);
+  await request(1,{key:invite});
+  await request(2,{key:invite,path:"/pair",code:"000001"});
+  await request(3,{key:invite});
+  await request(4,{key:"ff".repeat(32)});
+  await request(5,{live:{...live,mac:null}});
+  assert.deepEqual(offers,[]);
+  await request(6,{live:{...live,trusted:true,disconnect:true}});
+  assert.deepEqual(offers,[live]);
+  assert.deepEqual(delivered,["/pair"]);
+  assert.deepEqual(replies.map(r=>r.id),[2,6]);
+  assert.deepEqual(replies[1],{id:6,status:200,live:{sdp:"v=0 answer"}});
+
+  const browser=hostBridge(key, async path=>delivered.push(path),undefined,true);
+  t.after(()=>browser.onClose());
+  const ordinary=connect(browser);
+  await ordinary.request(7);
+  assert.deepEqual(ordinary.replies,[{id:7,status:403}]);
+  assert.deepEqual(delivered,["/pair"]);
+});
+
+for (const path of ["/disconnect","/end","connection loss"]) {
+  test("native relay discards pending Live answers on "+path,async t=>{
+    const {hostBridge}=await relay();
+    const pending=Promise.withResolvers();
+    let calls=0,stops=0;
+    const host=hostBridge(key,async ()=>new Response(null,{status:204}),()=>stops++,true,
+      ()=>{calls++;return pending.promise});
+    t.after(()=>host.onClose());
+    const {request,replies}=connect(host);
+    const first=request(1);
+    await request(2);
+    assert.deepEqual(replies,[{id:2,status:403}]);
+    if(path==="connection loss")host.onClose();
+    else await request(3,{path,turn:1});
+    assert.equal(stops,1);
+    pending.resolve("v=0 answer");
+    await first;
+    await request(4);
+    assert.equal(calls,1);
+    assert.ok(!replies.some(r=>r.live));
+  });
+}
+
+const mac = {...live,mode:"mac"};
+const review = {nonce:"dbd9a83b-492e-452a-b497-dd5a1811ffb1",text:"Allow once?\n1. Click",preview:true};
+const preview = {path:"/live/preview",nonce:review.nonce};
+const approve = {path:"/live/decision",nonce:review.nonce,approved:true};
+const jpeg = "/9j/2Q==";
+
+test("Mac review, preview and decision stay on the originating authenticated channel",async t=>{
+  const {hostBridge}=await relay();
+  const native=[], http=[];
+  const host=hostBridge(key, async path=>http.push(path),undefined,true,async ()=>"v=0 answer", async command=>{
+    native.push(command);
+    if(command.path==="/live/review")return {status:200,review:{...review,ignored:true}};
+    if(command.path==="/live/preview" || command.path==="/live/frame")return {status:200,jpeg};
+    return {status:204};
+  });
+  t.after(()=>host.onClose());
+  const {request,replies,images}=connect(host);
+  await request(1,{path:"/live/review"});
+  await request(2); // Voice-only offer.
+  await request(3,{path:"/live/frame"});
+  await request(4,{live:mac});
+  await request(5,{path:"/live/review",key:invite});
+  assert.deepEqual(native,[]);
+  await request(6,{path:"/live/review"});
+  assert.deepEqual(replies.at(-1),{id:6,status:200,review});
+  await request(7,{...preview,nonce:"a".repeat(32)});
+  await request(8,approve);
+  assert.deepEqual(native,[{path:"/live/review"}]);
+  await request(9,{path:"/live/frame"});
+  await request(10,approve); // Regular frames cannot substitute for the annotated preview.
+  assert.equal(replies.at(-1).status,409);
+  await request(11,preview);
+  assert.deepEqual(images.map(image=>new DataView(image.buffer).getUint32(0)),[9,11]);
+  assert.deepEqual(images[1].slice(8),Uint8Array.of(255,216,255,217));
+  await request(12,{...approve,actions:"untrusted"});
+  assert.deepEqual(replies.at(-1),{id:12,status:204});
+  await request(13,approve);
+  assert.equal(replies.at(-1).status,409);
+  assert.deepEqual(native,[{path:"/live/review"},{path:"/live/frame"},preview,approve]);
+  host.onClose();
+  const next=connect(host);
+  await next.request(14,{path:"/live/review"});
+  assert.equal(next.replies.at(-1).status,403);
+  assert.deepEqual(http,[]);
+});
+
+test("Mac review can be declined without an image, and ending fences late frames",async t=>{
+  const {hostBridge}=await relay();
+  const pending=Promise.withResolvers();
+  let next;
+  const host=hostBridge(key,undefined,undefined,true,async ()=>"v=0 answer", async command=>{
+    if(command.path==="/live/frame")return pending.promise;
+    if(command.path==="/live/review")return {status:200,review:next};
+    return {status:204};
+  });
+  t.after(()=>host.onClose());
+  const {request,replies,images}=connect(host);
+  await request(1,{live:mac});
+  await request(2,{path:"/live/review"});
+  assert.deepEqual(replies.at(-1),{id:2,status:200});
+  next={...review,text:"a".repeat(8193)};
+  await request(3,{path:"/live/review"});
+  assert.equal(replies.at(-1).status,503);
+  next=review;
+  await request(4,{path:"/live/review"});
+  await request(5,{...approve,approved:false});
+  assert.equal(replies.at(-1).status,204);
+  const frame=request(6,{path:"/live/frame"});
+  await request(7,{path:"/live/end"});
+  pending.resolve({status:200,jpeg});
+  await frame;
+  assert.deepEqual(images,[]);
+  await request(8,{path:"/live/frame"});
+  assert.equal(replies.at(-1).status,403);
+});
+
+test("failed Mac authorization and expired sessions cannot expose screenshots",async t=>{
+  const {hostBridge}=await relay();
+  let permitted=false, native=0;
+  const host=hostBridge(key,undefined,undefined,true,async ()=>permitted?"v=0 answer":"",async ()=>{
+    native++;
+    return {status:410,jpeg};
+  });
+  t.after(()=>host.onClose());
+  const {request,replies,images}=connect(host);
+  await request(1,{live:mac});
+  await request(2,{path:"/live/frame"});
+  assert.equal(native,0);
+  permitted=true;
+  await request(3,{live:mac});
+  await request(4,{path:"/live/frame"});
+  await request(5,{path:"/live/frame"});
+  assert.equal(native,1);
+  assert.deepEqual(replies.map(msg=>msg.status),[403,403,200,410,403]);
+  assert.deepEqual(images,[]);
+});
+
+const canvasID = "98A865F0-C1BE-403D-93DD-530E172469B6";
+const mark = {kind:"arrow",color:"teal",x:100,y:60,x2:0,y2:0,label:""};
+const canvas = {title:"Plan",text:"One\nTwo",style:"checklist",items:["Check"],drawing:[mark]};
+
+async function reviewPolls(t) {
+  const {hostBridge}=await relay();
+  let next, id=1;
+  const host=hostBridge(key,undefined,undefined,true,async ()=>"v=0 answer",async ()=>({status:200,...next}));
+  t.after(()=>host.onClose());
+  const {request,replies}=connect(host);
+  await request(id,{live:mac});
+  return async fields=>{
+    next=fields;
+    await request(++id,{path:"/live/review"});
+    const {id:received,...result}=replies.at(-1);
+    assert.equal(received,id);
+    return result;
+  };
+}
+
+test("Mac polls relay only known review labels and inert canvas fields", async t=>{
+  const poll=await reviewPolls(t);
+  const action={...review,approve:"Allow once"};
+  const result=await poll({review:{...action,approved:true},canvasID,
+    canvas:{...canvas,drawing:[{...mark,url:"hidden"}],secret:"hidden"},jpeg});
+  assert.deepEqual(result,{status:200,review:action,canvasID,canvas});
+  assert.deepEqual(await poll({review:{...review,approve:"Decline"}}),{status:200,review});
+  assert.deepEqual(await poll({canvasID,canvas}),{status:200,canvasID,canvas});
+  assert.deepEqual(await poll({}),{status:200});
+});
+
+test("Mac polls enforce native document bounds without dropping valid decisions",async t=>{
+  const poll=await reviewPolls(t);
+  const invalid=[
+    {title:" "},{text:"é".repeat(4097)},{items:[""]},{items:Array(25).fill("a")},
+    {items:Array(24).fill("a".repeat(640)),text:"a".repeat(2048)},
+    {style:"script"},{text:"",items:[],drawing:[]},{title:"abc\u202ed"},{drawing:Array(25).fill(mark)},
+    ...[{x:true},{x:1.2},{y:61},{x2:-1},{x2:100,y2:60},{kind:"path"},{kind:"box"},
+        {color:"unknown"},{label:"bad"},{kind:"label",x:0,y:0,x2:1,y2:1}]
+      .map(change=>({drawing:[{...mark,...change}]}))
+  ];
+  for (const change of invalid) {
+    assert.deepEqual(await poll({canvasID,canvas:{...canvas,...change}}),{status:503});
+  }
+  for(const change of [{canvas},{canvasID},{canvas,canvasID:"not-a-uuid"}])
+    assert.deepEqual(await poll(change),{status:503});
+  assert.deepEqual(await poll({review,canvasID,canvas:{...canvas,style:"invalid"}}),{status:200,review});
+});
+
+test("escaped review and canvas share one iPhone message budget, with priority for review",async t=>{
+  const poll=await reviewPolls(t);
+  const largeReview={...review,text:'"'.repeat(8192)};
+  const largeCanvas={...canvas,text:'"'.repeat(7800)};
+  assert.deepEqual(await poll({review:largeReview,canvasID,canvas:largeCanvas}),{status:200,review:largeReview});
+  assert.deepEqual(await poll({canvasID,canvas:largeCanvas}),{status:200,canvasID,canvas:largeCanvas});
+});

@@ -21,6 +21,7 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/Scubadive.icns"
 plutil -lint mac/Menu/Info.plist
 cp mac/Menu/Info.plist "$app/Contents/Info.plist"
 rm -f "$app/Contents/Resources/underwater-v1.jpg"
+cp mac/Menu/LiveMask.png "$app/Contents/Resources/LiveMask.png"
 cp mac/Menu/Ocean.jpg "$app/Contents/Resources/Ocean.jpg"
 framework=$(./mac/Menu/framework.sh)
 rtc="$app/Contents/Frameworks/WebRTC.framework"
@@ -31,7 +32,22 @@ ln -sfn A "$rtc/Versions/Current"
 ln -sfn Versions/Current/Resources "$rtc/Resources"
 ln -sfn Versions/Current/WebRTC "$rtc/WebRTC"
 codesign --force --sign - "$rtc"
-swiftc -F "$framework" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
+# Local-only builds can omit the account SDK and its resource bundles.
+# Never read or package server credentials.
+account_flags=()
+resources="$app/Contents/Resources"
+bundles=(Clerk_ClerkKit Clerk_ClerkKitUI Nuke_Nuke PhoneNumberKit_PhoneNumberKit)
+for name in "${bundles[@]}"; do rm -rf "$resources/$name.bundle"; done
+if [[ -n ${CLERK_PUBLISHABLE_KEY:-} ]]; then
+    [[ $CLERK_PUBLISHABLE_KEY =~ ^pk_(test|live)_[A-Za-z0-9_=-]+$ ]] || exit 1
+    plutil -insert CLERK_PUBLISHABLE_KEY -string "$CLERK_PUBLISHABLE_KEY" "$app/Contents/Info.plist"
+    swift build --package-path apple --scratch-path target/mac-account -c release \
+        --product ScubadiveAccount --disable-automatic-resolution -j 5
+    output="$PWD/target/mac-account/release"
+    for name in "${bundles[@]}"; do ditto "$output/$name.bundle" "$resources/$name.bundle"; done
+    account_flags=(-I "$output" -L "$output" -lScubadiveAccount)
+fi
+swiftc ${account_flags[@]+"${account_flags[@]}"} -F "$framework" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
     mac/AudioDevices.swift mac/Menu/*.swift -o "$bin/ScubadiveMenu"
 for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     cp "target/release/$tool" "$bin/$tool"

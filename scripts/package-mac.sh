@@ -28,6 +28,12 @@ if [[ -f "$rust_docs/COPYRIGHT-library.html" && -d "$rust_docs/licenses" ]]; the
     ditto --norsrc "$rust_docs/licenses" "$stage/notices/rust-stdlib/licenses"
 fi
 
+if [[ -n ${CLERK_PUBLISHABLE_KEY:-} ]]; then
+    for dependency in clerk-ios Nuke PhoneNumberKit; do
+        cp "target/mac-account/checkouts/$dependency/LICENSE" "$stage/notices/$dependency.txt"
+    done
+fi
+
 # Archive only the staged application and notices, never the build tree.
 # Verify the extracted payload so packaging errors also fail the build.
 ditto -c -k --norsrc "$stage" "$work/$archive"
@@ -51,7 +57,14 @@ done
     test "$(readlink Contents/Frameworks/WebRTC.framework/WebRTC)" = Versions/Current/WebRTC
     test "$(readlink Contents/Frameworks/WebRTC.framework/Resources)" = Versions/Current/Resources
     codesign --verify --strict Contents/Frameworks/WebRTC.framework
-    find . -type f | LC_ALL=C sort
+    if [[ -n ${CLERK_PUBLISHABLE_KEY:-} ]]; then
+        for name in Clerk_ClerkKit Clerk_ClerkKitUI Nuke_Nuke PhoneNumberKit_PhoneNumberKit; do
+            diff -r "$OLDPWD/target/mac-account/release/$name.bundle" "Contents/Resources/$name.bundle"
+        done
+        find . -type f | grep -Ev '^\./Contents/Resources/(Clerk_ClerkKit(UI)?|Nuke_Nuke|PhoneNumberKit_PhoneNumberKit)\.bundle/' | LC_ALL=C sort
+    else
+        find . -type f | LC_ALL=C sort
+    fi
 ) > "$work/files"
 diff -u - "$work/files" <<'LIST'
 ./Contents/Frameworks/WebRTC.framework/Versions/A/Resources/Info.plist
@@ -63,6 +76,7 @@ diff -u - "$work/files" <<'LIST'
 ./Contents/MacOS/ScubadiveMenu
 ./Contents/MacOS/ScubadiveScreen
 ./Contents/MacOS/scubadive
+./Contents/Resources/LiveMask.png
 ./Contents/Resources/Ocean.jpg
 ./Contents/Resources/Scubadive.icns
 ./Contents/_CodeSignature/CodeResources

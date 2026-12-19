@@ -35,3 +35,8 @@ desktop/__pycache__/
 desktop/dist/
 desktop/build/
 desktop/*.spec
+
+# Local Clerk CLI backups and Swift package build output
+.clerk/
+/apple/.build/
+/apple/.swiftpm/

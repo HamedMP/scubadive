@@ -30,6 +30,34 @@ import CoreImage
         var restoring = false
         var manuallyStopped = false
         session.remember = true // --self-test stores only in process memory
+        let nonce = UUID().uuidString
+        var sawPreview = false
+        var approved = false
+        session.configurePhoneLive = { phone in
+            phone.simulatedControl = { message in
+                switch message["path"] as? String {
+                case "/live/review":
+                    return ["status": 200, "review": ["nonce": nonce, "text": "Click example", "preview": true] as [String:Any]]
+                case "/live/frame", "/live/preview":
+                    let preview = message["path"] as? String == "/live/preview"
+                    if preview { sawPreview = true }
+                    let size = CGSize(width: preview ? 960 : 640, height: 360)
+                    let sample = NSImage(size: size)
+                    sample.lockFocus()
+                    NSColor.systemTeal.setFill()
+                    CGRect(origin: .zero, size: size).fill()
+                    sample.unlockFocus()
+                    let bitmap = NSBitmapImageRep(data: sample.tiffRepresentation!)!
+                    let data = bitmap.representation(using: .jpeg, properties: [:])!
+                    return ["status": 200, "jpeg": data.base64EncodedString()]
+                case "/live/decision":
+                    approved = message["nonce"] as? String == nonce && sawPreview && message["approved"] as? Bool == true
+                    return ["status": approved ? 204 : 403]
+                case "/live/end": return ["status": approved ? 204 : 409]
+                default: return ["status": 400]
+                }
+            }
+        }
         session.start()
         for _ in 0..<2200 {
             try? await Task.sleep(for:.milliseconds(100))

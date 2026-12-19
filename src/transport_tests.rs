@@ -306,6 +306,11 @@ async fn trusted_menu_distinguishes_an_outage_from_revocation() {
         app_control: false,
         menu_screen_control: false,
     });
+    // Phone Live is exclusively a native WebRTC relay operation. Even an
+    // approved bearer cannot submit an offer through the HTTP helper.
+    let offer = br#"{"sdp":"v=0","hint":""}"#;
+    assert_eq!(request(&app, "/live", &key, origin, offer).await.0, 400);
+    assert_eq!(request(&app, "/live", "wrong", origin, offer).await.0, 401);
     let ping = || request(&app, "/ping", &key, origin, &[]);
     let (status, response) = ping().await;
     assert_eq!(status, 204);

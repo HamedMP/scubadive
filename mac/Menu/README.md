@@ -4,9 +4,67 @@ The [Mac alpha.6 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1
 
 Launching Scubadive opens **Home**. Click its Dock icon to bring it back. The **Phone** tab and the dive mask menu both offer pairing controls. To start in the background, use `open Scubadive.app --args --background` when the app is closed. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
 
-Under **Settings → Shortcuts**, enable Control + Space to start from another app. Use Control + Option + Space instead if your Mac uses the first shortcut. During calls, Control + Option + M toggles mute and Control + Option + Escape ends Live.
+Under **Settings → Shortcuts**, enable Control + Space to start and stop Live from another app. Use Control + Option + Space instead if your Mac uses the first shortcut. During calls, Control + Option + M toggles mute and Control + Option + Escape ends Live.
 
 Saving the key never starts a call. Choose **Start Live** on Home or in Settings when ready for a paid call. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
+
+## Mac preview build 36
+
+Multi-step tasks can continue past twelve screenshots. If a single delegated task reaches 48 tool calls, the Mac pauses that task and keeps Live open. A new task has a fresh allowance. The ten-minute call limit still applies.
+
+## Mac preview build 35
+
+In **Settings → Assistant → Computer use**, choose **Backend model** and **Model speed** for the next call. GPT-6 Luna is the default. GPT-6.2 Sol and GPT-6.3 Astra require project access and may cost more. The selection applies to local calls and Mac control from a paired phone. GPT-Live 1.2 keeps listening while the selected model plans actions. [Compare timings in History](../../docs/live.md#troubleshoot-a-call).
+
+## Mac preview build 34
+
+Focus a 2048 game in your browser and start a Hands-free voice call with screen sharing. Say “Right, left, left.” The Mac sends arrow keys as [Live transcript fragments](https://developers.openai.com/api/docs/guides/live-delegation#react-to-transcript-fragments) arrive. This skips a delegated request and screenshot for each move. Speech recognition still depends on the network. Move the mouse to interrupt.
+
+For requests like “Could you slide it to the left?”, enable **Settings → Assistant → Quick decisions → Use OpenAI Decisions for game moves** before starting Live. This optional [Decisions trigger](https://developers.openai.com/api/docs/guides/decisions-voice#react-to-transcripts) evaluates speech throughout a local Hands-free screen call, requires Decisions access and may cost extra. It can suggest one direction at a time. The Mac checks the command and focused game before sending the key. Leave it off for plain directions.
+
+## Mac preview build 31
+
+In Hands-free, try “Press left, up, right, down” on a focused web page. Live can send up to eight named arrow keys together, checking the target at each step. If Live chooses a move based on the board, it should inspect the updated view before the next move. In builds 31–35 the desktop tool stops after 12 desktop requests. [Compare approaches and tests](../../docs/computer-use-research.md).
+
+## Mac preview build 30
+
+Choose **Talk & read** on Home to speak commands and see only written replies. The speaker button enables spoken audio for this call. To change transcript retention, use **History**.
+
+To take over a task, click, scroll, drag or type in another app. Live pauses desktop input until you release the mouse buttons and leave the controls idle for about 1.4 seconds. It gets a fresh screenshot before continuing. Use **End Live** to cancel the task.
+
+## Mac preview build 27
+
+**Automatic** in **Settings → Shortcuts → Placement** hides the menu bar icon on a notched display. On other displays the floating mask opens the same controls. Choose **Menu bar only**, **Bubble only** or **App only** to keep a fixed preference. Home has a separate speaker button for ambient ocean sound.
+
+**Mac actions** on Home and in **Settings → Assistant** persists between calls. **Ask every time** is the initial setting. **Routine actions** allows a limited set of tasks such as opening the default browser. **Guided** adds verified Finder folders and browser tabs. **Hands-free** skips desktop action reviews even for unfamiliar controls. Move the mouse to take over. End Live before leaving the Mac. Phone calls always use their own reviews. See the [computer use checks](../../docs/computer-use-tests.md).
+
+## Mac preview build 23
+
+Switch between Voice and Text with the floating mask or choose a mode before starting. Text keeps the mic and speaker silent. Screen sharing is independent. See [Assistant settings](../../docs/live.md#voice-and-text-on-mac-build-23-preview) for speed, review choices, instructions and local task memory.
+
+## Live controls in the build 21 preview
+
+Choose **Settings → Shortcuts → Placement** for the notch, menu bar or center bubble. **Settings → Live → Replies and captions** lets you silence the speaker and hide captions independently. To use voice commands quietly, mute spoken replies and leave captions on. This changes local playback only.
+
+A pointer follows approved clicks, drags and scrolling. It illustrates the actions on your desktop and uses the same screen as your regular pointer. You can take screenshots of Home, captions and Canvas. Check for private details before sharing them.
+
+## Screen sharing and History since preview build 19
+
+**Share primary screen and allow actions** is on by default for Live calls started on this Mac. With the required permissions, OpenAI receives video and requested snapshots of your primary display. The default asks before desktop input. Turn sharing off before a voice-only call. Scubadive remembers your choice. This preference is separate from sharing with a paired phone.
+
+**History** is on by default for new Mac Live calls. It includes calls that control your Mac from an iPhone, using events from the Mac’s sideband connection. It excludes phone-only calls and cannot recover earlier conversations.
+
+Open **History** to read available transcripts from both speakers and typed prompts. The timeline shows tool requests, approval decisions, results and errors. For screen-enabled calls it also shows foreground apps. App timestamps are approximate, and transcripts can miss words.
+
+The text stays on your Mac, separate from remembered locations. It may contain sensitive details even though History does not intentionally save raw audio, screenshots, video or API keys. After ending Live, open **History** and turn off **Save future sessions** to prevent new entries. Delete one call or clear all history to remove existing entries. See [Privacy](../../PRIVACY.md) for details.
+
+Diagnostic events stay on your Mac. **Copy diagnostics** puts a report on your clipboard without transcripts or app names. Review it before sharing.
+
+## Optional development account
+
+To include the Clerk sign-in sheet in **Settings → Live**, provide the development publishable key as `CLERK_PUBLISHABLE_KEY` to `mac/Menu/build.sh`. This compiles the Swift package in `apple/` and includes its resource bundles. Omit the setting to build without the account SDK. Never embed a Clerk secret in a client.
+
+Sign-in is separate from pairing, History and the OpenAI key. See the [Worker configuration](../../cloud/README.md) and [hosted trial plan](../../docs/hosted-trial-plan.md). Signing in does not grant credits.
 
 ## Build and test
 

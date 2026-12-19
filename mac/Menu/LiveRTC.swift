@@ -1,5 +1,8 @@
 import AppKit
 import AVFoundation
+import CryptoKit
+import CoreImage
+import CoreVideo
 import ScreenCaptureKit
 @preconcurrency import WebRTC
 
@@ -20,11 +23,45 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     let source: RTCVideoSource
     private let capturer: RTCVideoCapturer
     private let display: CGDirectDisplayID
-    private let failed: () -> Void
+    private let failed: (String) -> Void
     private let lock = NSLock()
     private var running = true
+    private var submitted = 0
+    // Keep at most one requested buffer and never pin the stream pool while idle.
+    private var lastSubmission: ContinuousClock.Instant?
+    private var requestedAfter: UInt64?
+    private var requestedPixels: (stamp: UInt64, pixels: CVPixelBuffer)?
 
-    init(display: CGDirectDisplayID, source: RTCVideoSource, failed: @escaping () -> Void) {
+    func requestFrame() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard running, let lastSubmission, ContinuousClock.now - lastSubmission < .milliseconds(225),
+              requestedAfter == nil else { return false }
+        requestedAfter = CVGetCurrentHostTime()
+        return true
+    }
+
+    func requestedFrame() -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let requestedPixels, requestedPixels.stamp <= CVGetCurrentHostTime() else { return nil }
+        return requestedPixels.pixels
+    }
+
+    func releaseFrame() {
+        lock.lock()
+        requestedPixels = nil
+        requestedAfter = nil
+        lock.unlock()
+    }
+
+    var frames: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return submitted
+    }
+
+    init(display: CGDirectDisplayID, source: RTCVideoSource, failed: @escaping (String) -> Void) {
         self.display = display
         self.source = source
         self.capturer = RTCVideoCapturer(delegate: source)
@@ -34,12 +71,23 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     func stop() {
         lock.lock()
         running = false
+        requestedPixels = nil
+        requestedAfter = nil
         lock.unlock()
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         stop()
-        failed()
+        failed("Screen sharing was interrupted.")
+    }
+
+    static func canCapture(_ display: CGDirectDisplayID) -> Bool {
+        guard CGMainDisplayID() == display, CGDisplayIsActive(display) != 0,
+              CGDisplayIsAsleep(display) == 0, CGPreflightScreenCaptureAccess(),
+              let user = CGSessionCopyCurrentDictionary() as? [String: Any],
+              user[kCGSessionOnConsoleKey] as? Bool == true,
+              user["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+        return true
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer,
@@ -48,22 +96,32 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
               let info = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
                 as? [[SCStreamFrameInfo: Any]],
               let status = info.first?[.status] as? Int,
-              SCFrameStatus(rawValue: status) == .complete,
-              let pixels = sample.imageBuffer else { return }
-        guard CGMainDisplayID() == display, CGDisplayIsActive(display) != 0,
-              CGDisplayIsAsleep(display) == 0, CGPreflightScreenCaptureAccess(),
-              let user = CGSessionCopyCurrentDictionary() as? [String: Any],
-              user[kCGSessionOnConsoleKey] as? Bool == true,
-              user["CGSSessionScreenIsLocked"] as? Bool != true else {
+              let state = SCFrameStatus(rawValue: status) else { return }
+        // An unchanged desktop can be idle indefinitely. Never resend cached
+        // pixels or mistake an idle sample for the first usable image.
+        if state == .idle || state == .started { return }
+        guard state == .complete, let pixels = sample.imageBuffer,
+              Self.canCapture(display) else {
             stop()
-            failed()
+            failed("Screen video stopped. Check the primary display and Screen Recording access.")
             return
         }
         let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pixels), rotation: ._0,
                                   timeStampNs: Int64(DispatchTime.now().uptimeNanoseconds))
         lock.lock()
         defer { lock.unlock() }
-        if running { source.capturer(capturer, didCapture: frame) }
+        if running {
+            source.capturer(capturer, didCapture: frame)
+            submitted += 1
+            lastSubmission = .now
+            // SCK displayTime and mach_absolute_time use the same host ticks.
+            // A queued sample delivered after the request may predate the action.
+            if let requestedAfter, requestedPixels == nil,
+               let stamp = info.first?[.displayTime] as? NSNumber,
+               stamp.uint64Value > requestedAfter {
+                requestedPixels = (stamp.uint64Value, pixels)
+            }
+        }
     }
 }
 
@@ -74,7 +132,14 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         var errorDescription: String? { reason }
     }
 
+    static let instantKey = "live.instantConnect"
+    private static let channelID: Int32 = 4
     private static let factory: RTCPeerConnectionFactory = {
+        // Field trials are process-wide. The bundled framework exposes SPED
+        // and SNAP. Don't force a DTLS version the build hasn't advertised.
+        if UserDefaults.standard.bool(forKey: instantKey) {
+            RTCInitFieldTrialDictionary(["WebRTC-IceHandshakeDtls": "Enabled", "WebRTC-Sctp-Snap": "Enabled"])
+        }
         RTCInitializeSSL()
         let encoder = RTCDefaultVideoEncoderFactory()
         if let h264 = RTCDefaultVideoEncoderFactory.supportedCodecs().first(where: { $0.name == "H264" }) {
@@ -93,31 +158,75 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     private var display: LiveDisplay?
     private var stream: SCStream?
     private var startStream: Task<Void, Never>?
+    private var screenWatch: Task<Void, Never>?
+    var diagnostic: ((String) -> Void)?
     private var primary: CGDirectDisplayID = 0
     private var messageLimit = 65_536
     var jpegLimit: Int { min(150 * 1024, (messageLimit - 2048) / 4 * 3) }
     private var started = false
     private var ending = false
     private var iceGrace: Task<Void, Never>?
+    // Reply volume is independent of the microphone and the system volume.
+    var quietReplies = false { didSet { applyOutputPolicy() } }
+    private func applyOutputPolicy() {
+        for receiver in peer?.receivers ?? [] {
+            guard let track = receiver.track as? RTCAudioTrack else { continue }
+            track.source.volume = quietReplies ? 0 : 1
+            track.isEnabled = !quietReplies && !ending
+        }
+    }
+    private lazy var imageContext = CIContext(options: [.cacheIntermediates: false])
+
+    // LiveDesktop checks the foreground app, display and input revision on
+    // both sides of this call. Wait at most one 8 fps interval plus jitter.
+    func freshFrame(_ id: CGDirectDisplayID) async throws -> CGImage? {
+        guard videoReady, !ending, id == primary, let output = display,
+              output.requestFrame() else { return nil }
+        defer { output.releaseFrame() }
+        let deadline = ContinuousClock.now.advanced(by: .milliseconds(175))
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            guard display === output, !ending else { throw CancellationError() }
+            if let pixels = output.requestedFrame() {
+                let image = CIImage(cvPixelBuffer: pixels)
+                guard let frame = imageContext.createCGImage(image, from: image.extent) else { return nil }
+                diagnostic?("Tool image from WebRTC screen stream")
+                return frame
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        diagnostic?("No fresh stream frame · using screen capture")
+        return nil
+    }
+
+    private var videoReady = false
     private var muted = false
     private var onEvent: (@MainActor ([String: Any]) -> Void)?
     private var onFailure: (@MainActor (String) -> Void)?
 
-    func connect(key: String, session: [String: Any],
-                 onEvent: @escaping @MainActor ([String: Any]) -> Void,
-                 onFailure: @escaping @MainActor (String) -> Void) async throws {
-        guard peer == nil else { throw Failure("A Live connection is already open.") }
-        guard CGPreflightScreenCaptureAccess(), AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        else { throw Failure("Allow microphone and screen recording access for Scubadive.") }
-        primary = CGMainDisplayID()
+    private var prepared: Task<RTCSessionDescription, Error>?
+    private var configuration: Data?
+    private var project: SHA256.Digest?
+    private var expiresAt: TimeInterval = 0
+
+    // Before Start we only negotiate an offer. No local media tracks, ICE
+    // activation or session events until the user actually starts the call.
+    func prepare(key: String, session: [String: Any]) {
+        guard peer == nil, prepared == nil,
+              let data = try? JSONSerialization.data(withJSONObject: session, options: .sortedKeys) else { return }
+        configuration = data
+        project = SHA256.hash(data: Data(key.utf8))
+        prepared = Task { try await self.negotiate(key: key, session: session, instant: true) }
+    }
+
+    private func negotiate(key: String, session: [String: Any], instant: Bool) async throws -> RTCSessionDescription {
+        try Task.checkCancellation()
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
         guard let pc = Self.factory.peerConnection(with: config, constraints: constraints, delegate: self)
         else { throw Failure("Couldn’t create a WebRTC connection.") }
         peer = pc
-        self.onEvent = onEvent
-        self.onFailure = onFailure
         do {
             // Reserve media directions without opening the microphone or
             // capturing the screen. The native audio device plays the reply.
@@ -125,11 +234,17 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             audio.direction = .sendRecv
             let screen = RTCRtpTransceiverInit()
             screen.direction = .sendOnly
+            let channelOptions = RTCDataChannelConfiguration()
+            if instant {
+                channelOptions.isNegotiated = true
+                channelOptions.channelId = Self.channelID
+            }
             guard let voice = pc.addTransceiver(of: .audio, init: audio),
                   let visual = pc.addTransceiver(of: .video, init: screen),
-                  let channel = pc.dataChannel(forLabel: "oai-events", configuration: RTCDataChannelConfiguration())
+                  let channel = pc.dataChannel(forLabel: "oai-events", configuration: channelOptions)
             else { throw Failure("WebRTC can’t negotiate audio and video.") }
             audioSender = voice.sender
+            applyOutputPolicy()
             videoSender = visual.sender
             events = channel
             channel.delegate = self
@@ -153,7 +268,54 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             try check(pc)
             guard pc.iceGatheringState == .complete, let sdp = pc.localDescription?.sdp,
                   sdp.contains("H264/90000") else { throw Failure("Couldn’t prepare a Live video offer.") }
-            let answer = try await exchange(key: key, session: session, sdp: sdp)
+            let answer = try await exchange(key: key, session: session, sdp: sdp, instant: instant)
+            try check(pc)
+            return answer
+        } catch {
+            if peer === pc { close() }
+            throw error
+        }
+    }
+
+    func connect(key: String, session: [String: Any],
+                 onEvent: @escaping @MainActor ([String: Any]) -> Void,
+                 onFailure: @escaping @MainActor (String) -> Void) async throws {
+        guard CGPreflightScreenCaptureAccess(), muted || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        else { throw Failure("Allow microphone and screen recording access for Scubadive.") }
+        primary = CGMainDisplayID()
+        let inputMuted = muted
+        var ticket: RTCSessionDescription?
+        if let pending = prepared {
+            prepared = nil
+            let current = try JSONSerialization.data(withJSONObject: session, options: .sortedKeys)
+            if configuration == current, project == SHA256.hash(data: Data(key.utf8)),
+               let answer = try? await pending.value, peer != nil,
+               expiresAt > Date().timeIntervalSince1970 + 5 {
+                ticket = answer
+            } else {
+                pending.cancel()
+                close()
+                muted = inputMuted
+            }
+            project = nil
+            configuration = nil
+        }
+        try Task.checkCancellation()
+        // Fallback is safe only before applying an answer. Never create a
+        // second session after the first connection might have activated.
+        let answer: RTCSessionDescription
+        if let ticket {
+            diagnostic?("Instant Connect · prepared answer · channel 4")
+            answer = ticket
+        } else {
+            guard peer == nil else { throw Failure("A Live connection is already open.") }
+            diagnostic?("WebRTC · standard connection")
+            answer = try await negotiate(key: key, session: session, instant: false)
+        }
+        guard let pc = peer else { throw CancellationError() }
+        self.onEvent = onEvent
+        self.onFailure = onFailure
+        do {
             messageLimit = try LiveProtocol.messageLimit(answer.sdp)
             try check(pc)
             try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, Error>) in
@@ -162,6 +324,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             }
             try check(pc)
+            applyOutputPolicy()
         } catch {
             if peer === pc { close() }
             throw error
@@ -173,7 +336,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         guard peer === pc, !ending else { throw CancellationError() }
     }
 
-    private func exchange(key: String, session: [String: Any], sdp: String) async throws -> RTCSessionDescription {
+    private func exchange(key: String, session: [String: Any], sdp: String, instant: Bool) async throws -> RTCSessionDescription {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -185,7 +348,9 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             client.invalidateAndCancel()
             if network === client { network = nil }
         }
-        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/live/sessions")!)
+        let endpoint = instant ? "connections" : "sessions"
+        var request = URLRequest(url: URL(string: "https://api.openai.com/v1/live/" + endpoint)!)
+        if instant { request.timeoutInterval = 6 }
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -194,9 +359,9 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             audio.removeValue(forKey: "format")
             live["audio"] = audio
         }
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "session": live, "transport": ["type": "webrtc", "sdp": sdp]
-        ] as [String: Any])
+        var transport: [String: Any] = ["type": "webrtc", "sdp": sdp]
+        if instant { transport["dcid"] = Self.channelID }
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["session": live, "transport": transport])
         let (data, response) = try await client.data(for: request)
         switch (response as? HTTPURLResponse)?.statusCode {
         case 200, 201: break
@@ -212,17 +377,90 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
               !section.hasPrefix("video 0 "), section.contains("h264/90000"),
               section.contains("a=recvonly") || section.contains("a=sendrecv")
         else { throw Failure("The Live service didn’t accept H.264 screen video.") }
+        if instant {
+            guard let expiration = reply["expires_at"] as? TimeInterval, expiration > Date().timeIntervalSince1970 + 5,
+                  let id = reply["id"] as? String, !id.isEmpty else { throw Failure("Invalid Live ticket.") }
+            expiresAt = expiration
+        }
         return RTCSessionDescription(type: .answer, sdp: answer)
     }
 
-    private func startMedia() {
+    // Counters describe the local encoder and sender, not what the remote
+    // service received or understood. Never log SDP, frame contents or IDs.
+    private static func counters(_ pc: RTCPeerConnection, sender: RTCRtpSender) async -> (encoded: Int64, sent: Int64, bytes: Int64, packets: Int64) {
+        await withCheckedContinuation { reply in
+            pc.statistics(for: sender) { report in
+                let outbound = report.statistics.values.filter { $0.type == "outbound-rtp" }
+                func sum(_ field: String) -> Int64 {
+                    outbound.reduce(0) { $0 + (($1.values[field] as? NSNumber)?.int64Value ?? 0) }
+                }
+                reply.resume(returning: (sum("framesEncoded"), sum("framesSent"), sum("bytesSent"), sum("packetsSent")))
+            }
+        }
+    }
+
+    private func startMedia(_ event: [String: Any]) {
         guard let pc = peer, !started, !ending else { return }
         started = true
-        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        let track = Self.factory.audioTrack(with: Self.factory.audioSource(with: constraints), trackId: "microphone")
-        track.isEnabled = !muted
-        mic = track
-        audioSender?.track = track
+        diagnostic?("Video negotiated. Waiting for the first primary display frame.")
+        screenWatch = Task { [weak self, weak pc] in
+            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
+            var nextReport = ContinuousClock.now
+            var progress = LiveVideo.Progress()
+            while let self, let pc, self.peer === pc, !self.ending, !Task.isCancelled {
+                guard LiveDisplay.canCapture(self.primary) else {
+                    self.fail("Screen sharing stopped. Unlock your Mac and check display access.")
+                    return
+                }
+                let frames = self.display?.frames ?? 0
+                if frames == 0 {
+                    guard ContinuousClock.now < deadline else {
+                        self.fail("No screen frames arrived. Check Screen Recording access and reopen Scubadive.")
+                        return
+                    }
+                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    continue
+                }
+                guard let sender = self.videoSender, sender.track?.isEnabled == true else {
+                    self.fail("The Live video track is unavailable.")
+                    return
+                }
+                let (encoded, sent, bytes, _) = await Self.counters(pc, sender: sender)
+                guard self.peer === pc, !self.ending, !Task.isCancelled else { return }
+                if ContinuousClock.now >= nextReport || !self.videoReady && sent > 0 {
+                    self.diagnostic?("Video submitted=\(frames) framesEncoded=\(encoded) framesSent=\(sent) bytesSent=\(bytes)")
+                    if let audio = self.audioSender, audio.track?.isEnabled == true {
+                        let stats = await Self.counters(pc, sender: audio)
+                        guard self.peer === pc, !self.ending, !Task.isCancelled else { return }
+                        self.diagnostic?("Microphone packetsSent=\(stats.packets) bytesSent=\(stats.bytes)")
+                    }
+                    nextReport = .now.advanced(by: .seconds(sent > 0 ? 15 : 2))
+                }
+                let stalled = progress.stalled(submitted: frames, sent: sent)
+                if sent == 0 || bytes == 0 {
+                    guard ContinuousClock.now < deadline else {
+                        self.fail("Screen capture started, but no video was sent. Try again or switch to voice only.")
+                        return
+                    }
+                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                    continue
+                }
+                if stalled {
+                    self.fail("Screen video stopped sending. Check your connection and start Live again.")
+                    return
+                }
+                if !self.videoReady {
+                    self.videoReady = true
+                    self.setMuted(self.muted)
+                    guard self.peer === pc else { return }
+                    self.applyOutputPolicy()
+                    self.diagnostic?("First screen frame sent by WebRTC.")
+                    self.onEvent?(event)
+                    nextReport = .now.advanced(by: .seconds(2))
+                }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+        }
         startStream = Task {
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -242,19 +480,20 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                     filter = SCContentFilter(display: screen, excludingApplications: own, exceptingWindows: [])
                 }
                 let config = SCStreamConfiguration()
-                let scale = min(1.0, 1440.0 / Double(max(screen.width, screen.height)))
-                config.width = max(2, Int(Double(screen.width) * scale) / 2 * 2)
-                config.height = max(2, Int(Double(screen.height) * scale) / 2 * 2)
-                config.minimumFrameInterval = CMTime(value: 1, timescale: 4)
+                let size = LiveVideo.size(width: screen.width, height: screen.height)
+                config.width = size.width
+                config.height = size.height
+                self.diagnostic?("Video size \(size.width)×\(size.height)")
+                config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
                 config.queueDepth = 3
                 config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 config.showsCursor = true
                 config.capturesAudio = false
-                let source = Self.factory.videoSource()
-                let output = LiveDisplay(display: primary, source: source) { [weak self = self, weak pc = pc] in
+                let source = Self.factory.videoSource(forScreenCast: true)
+                let output = LiveDisplay(display: primary, source: source) { [weak self = self, weak pc = pc] reason in
                     DispatchQueue.main.async {
                         guard let self, let pc, self.peer === pc, !self.ending else { return }
-                        self.fail("Screen sharing was interrupted.")
+                        self.fail(reason)
                     }
                 }
                 let capture = SCStream(filter: filter, configuration: config, delegate: output)
@@ -262,6 +501,10 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 let track = Self.factory.videoTrack(with: source, trackId: "primary")
                 video = track
                 videoSender?.track = track
+                guard videoSender?.track?.isEnabled == true else {
+                    fail("WebRTC couldn’t attach the screen video track.")
+                    return
+                }
                 display = output
                 stream = capture
                 try await capture.startCapture()
@@ -275,7 +518,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     private func receive(_ data: Data) {
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return }
-        if type == "session.started" { startMedia() }
+        if type == "session.started" { startMedia(event); return }
         if type == "session.closed" { stopMedia() }
         onEvent?(event)
     }
@@ -292,11 +535,35 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func setMuted(_ value: Bool) {
         muted = value
-        mic?.isEnabled = !value && !ending
+        if value || ending {
+            mic?.isEnabled = false
+            audioSender?.track = nil
+            mic = nil
+            return
+        }
+        // A text-only call never attaches the microphone. Wait for the
+        // first transmitted frame and an explicit switch back to voice.
+        guard videoReady, mic == nil else { return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
+            fail("Allow microphone access before switching to voice.")
+            return
+        }
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+        let track = Self.factory.audioTrack(with: Self.factory.audioSource(with: constraints), trackId: "microphone")
+        mic = track
+        audioSender?.track = track
+        if audioSender?.track == nil { fail("WebRTC couldn’t attach the microphone track.") }
     }
 
     private func stopMedia() {
+        if started && !ending {
+            diagnostic?("Screen video stopped. Frames submitted=\(display?.frames ?? 0)")
+        }
         ending = true
+        applyOutputPolicy()
+        videoReady = false
+        screenWatch?.cancel()
+        screenWatch = nil
         startStream?.cancel()
         startStream = nil
         mic?.isEnabled = false
@@ -315,11 +582,17 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func fail(_ reason: String) {
         let notify = onFailure
+        diagnostic?(reason)
         close()
         notify?(reason)
     }
 
     func close() {
+        prepared?.cancel()
+        prepared = nil
+        configuration = nil
+        project = nil
+        expiresAt = 0
         iceGrace?.cancel()
         stopMedia()
         onEvent = nil
@@ -377,7 +650,16 @@ extension LiveRTC: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
-    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {
+        Task { @MainActor [weak self] in
+            if self?.peer === pc { self?.applyOutputPolicy() }
+        }
+    }
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams: [RTCMediaStream]) {
+        Task { @MainActor [weak self] in
+            if self?.peer === pc { self?.applyOutputPolicy() }
+        }
+    }
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
     nonisolated func peerConnectionShouldNegotiate(_ pc: RTCPeerConnection) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}

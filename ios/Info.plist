@@ -10,6 +10,7 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>CLERK_PUBLISHABLE_KEY</key><string>$(CLERK_PUBLISHABLE_KEY)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSCameraUsageDescription</key><string>Scan a pairing code locally or share your rear camera with OpenAI when you choose Share camera in Live.</string>
     <key>NSMicrophoneUsageDescription</key><string>Send your voice to your paired laptop when you unmute, or directly to OpenAI when you start a Live call.</string>

@@ -97,20 +97,52 @@ private final class LiveInput {
     private static let limit = 60 * 24_000
     private static let speaker = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
 
+    private(set) var usingFallback = false
+    var quietReplies = false {
+        didSet {
+            if quietReplies { player?.stop() }
+        }
+    }
+
     var muted = false {
         didSet { input?.setMuted(muted) }
     }
 
     func start(onPacket: @escaping @MainActor (Data) -> Void,
-               onError: @escaping @MainActor () -> Void) throws {
+               onError: @escaping @MainActor () -> Void) async throws {
         stop()
-        guard AudioDevices.canPlayRecording, let uid = AudioDevices.currentInput else {
-            throw LiveAudioError.unavailable
+        guard AudioDevices.canPlayRecording, let uid = AudioDevices.currentInput,
+              let speaker = AudioDevices.currentOutput else { throw LiveAudioError.unavailable }
+        let processing = uid == AudioDevices.builtInUID
+        usingFallback = false
+        // A failed VoiceProcessingIO unit can leave its graph unusable. Retry
+        // once on a fresh audio graph, without changing either device.
+        for voice in processing ? [true, false] : [false] {
+            try Task.checkCancellation()
+            guard AudioDevices.currentInput == uid, AudioDevices.currentOutput == speaker else {
+                throw LiveAudioError.unavailable
+            }
+            do {
+                try open(voice: voice, uid: uid, speaker: speaker, onPacket: onPacket, onError: onError)
+                usingFallback = processing && !voice
+                return
+            } catch {
+                stop()
+                if !voice { throw error }
+                // Core Audio tears down the failed aggregate device asynchronously.
+                // Reopening immediately can fail with !dev even on built-in audio.
+                try await Task.sleep(for: .milliseconds(450))
+            }
         }
+        throw LiveAudioError.unavailable
+    }
+
+    private func open(voice: Bool, uid: String, speaker: String,
+                      onPacket: @escaping @MainActor (Data) -> Void,
+                      onError: @escaping @MainActor () -> Void) throws {
         let engine = AVAudioEngine()
         let node = engine.inputNode
-        // Keep virtual and external microphones on their existing routes.
-        if uid == AudioDevices.builtInUID { try? node.setVoiceProcessingEnabled(true) }
+        if voice { try node.setVoiceProcessingEnabled(true) }
         let output = engine.outputNode.outputFormat(forBus: 0)
         guard output.channelCount > 0, output.sampleRate > 0 else { throw LiveAudioError.unavailable }
         let input = try LiveInput(node.outputFormat(forBus: 0))
@@ -134,7 +166,7 @@ private final class LiveInput {
                 self.fail()
             }
         }
-        guard AudioDevices.currentInput == uid, AudioDevices.canPlayRecording, engine.isRunning else {
+        guard AudioDevices.currentInput == uid, AudioDevices.currentOutput == speaker, engine.isRunning else {
             stop()
             throw LiveAudioError.unavailable
         }
@@ -165,7 +197,7 @@ private final class LiveInput {
     }
 
     func play(_ data: Data) {
-        guard let player, !data.isEmpty else { return }
+        guard !quietReplies, let player, !data.isEmpty else { return }
         let frames = data.count / 2
         // Live can deliver an utterance faster than playback. Shed excess
         // backlog without reporting a hardware route failure.

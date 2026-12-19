@@ -10,6 +10,7 @@ const screenshots = {
   "/docs/pairing":"phone",
   "/docs/live":"settings",
   "/docs/canvas":"canvas",
+  "/docs/screen":"annotated-fish",
 };
 const browser = await chromium.launch({executablePath:process.env.CHROMIUM});
 try {

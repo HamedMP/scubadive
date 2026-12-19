@@ -109,6 +109,14 @@ struct LiveCanvas: Hashable, Sendable {
                           drawing: try marks.map(parseMark))
     }
 
+    var phoneDocument: [String: Any] {
+        let marks: [JSON] = drawing.map {
+            ["kind": $0.kind.rawValue, "color": $0.color.rawValue, "label": $0.label,
+             "x": $0.x, "y": $0.y, "x2": $0.x2, "y2": $0.y2]
+        }
+        return ["title": title, "text": text, "style": style.rawValue, "items": items, "drawing": marks]
+    }
+
     static var example: LiveCanvas {
         LiveCanvas(title: "Saturday at the market", text: "", style: .checklist,
                    items: ["A loaf of sourdough", "Ripe peaches", "A bunch of mint",
@@ -467,5 +475,253 @@ private struct CanvasPage: View {
         .foregroundStyle(ink)
         .padding(8)
         .environment(\.colorScheme, .light)
+    }
+}
+
+// The overlay only receives geometry. It never captures, stores or redraws
+// pixels from the user's screen. LiveDesktop and LiveRTC exclude our windows.
+@MainActor struct LiveAnnotation {
+    private typealias JSON = [String: Any]
+    private enum Invalid: Error { case mark, display }
+    private enum Kind: String, CaseIterable { case ring, arrow, label, path }
+    private struct Mark {
+        let kind: Kind
+        let points: [CGPoint]
+        let label: String
+    }
+    let frameID: Int
+    private let marks: [Mark]
+    var isEmpty: Bool { marks.isEmpty }
+    private static var overlay: Panel?
+    private static var timer: Task<Void, Never>?
+
+    static var tool: [String: Any] {
+        let coord: JSON = ["type": "integer", "minimum": 0, "maximum": 16383]
+        let point: JSON = ["type": "object", "required": ["x", "y"], "additionalProperties": false,
+                           "properties": ["x": coord, "y": coord]]
+        let fields: JSON = [
+            "kind": ["type": "string", "enum": Kind.allCases.map(\.rawValue)] as JSON,
+            "points": ["type": "array", "items": point, "minItems": 1, "maxItems": 32] as JSON,
+            "label": ["type": "string"]
+        ]
+        let mark: JSON = ["type": "object", "required": ["kind", "points", "label"],
+                          "properties": fields, "additionalProperties": false]
+        let parameters: JSON = [
+            "frame_id": ["type": "integer", "minimum": 1, "maximum": LiveProtocol.maxFrameID],
+            "marks": ["type": "array", "items": mark, "maxItems": 6] as JSON
+        ]
+        return [
+            "type": "function", "name": "annotate_screen", "strict": true,
+            "description": """
+            Point out an object on the Mac for ten seconds without clicking. Use the latest screenshot             frame_id and its pixel coordinates from top left. Ring needs top-left and bottom-right corners,             arrow starts at point one and points to point two, label takes one point, path takes 2–32.             Use a short object name or "" for no label. Never draw instructions or simulated UI. [] clears.
+            """,
+            "parameters": ["type": "object", "required": ["frame_id", "marks"],
+                           "properties": parameters, "additionalProperties": false] as JSON
+        ]
+    }
+
+    static func parse(_ args: String) throws -> LiveAnnotation {
+        func integer(_ value: Any?) throws -> Int {
+            guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
+                  let v = Int(exactly: n.doubleValue), (0...16383).contains(v) else { throw Invalid.mark }
+            return v
+        }
+        guard args.utf8.count <= 16384,
+              let raw = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? JSON,
+              raw.count == 2, let list = raw["marks"] as? [JSON], list.count <= 6 else { throw Invalid.mark }
+        let id = try integer(raw["frame_id"])
+        guard (1...LiveProtocol.maxFrameID).contains(id) else { throw Invalid.mark }
+        let marks = try list.map { item -> Mark in
+            guard item.count == 3, let kind = Kind(rawValue: item["kind"] as? String ?? ""),
+                  let label = item["label"] as? String, label.utf8.count <= 64,
+                  label == label.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
+                  let data = item["points"] as? [JSON], (1...32).contains(data.count) else { throw Invalid.mark }
+            let points = try data.map { json -> CGPoint in
+                guard json.count == 2 else { throw Invalid.mark }
+                return try CGPoint(x: integer(json["x"]), y: integer(json["y"]))
+            }
+            switch kind {
+            case .label:
+                guard points.count == 1, !label.isEmpty else { throw Invalid.mark }
+            case .ring:
+                guard points.count == 2, points[0].x < points[1].x, points[0].y < points[1].y else { throw Invalid.mark }
+            case .arrow, .path:
+                guard (kind == .arrow ? points.count == 2 : points.count >= 2),
+                      !zip(points, points.dropFirst()).contains(where: { $0.0 == $0.1 }) else { throw Invalid.mark }
+            }
+            return Mark(kind: kind, points: points, label: label)
+        }
+        return LiveAnnotation(frameID: id, marks: marks)
+    }
+
+    // Work in flipped view coordinates so scaling also works for a reduced JPEG
+    // and when another display is positioned above the primary display.
+    private func mapped(width: Int, height: Int, size: CGSize) throws -> [Mark] {
+        guard width > 0, height > 0, size.width > 0, size.height > 0 else { throw Invalid.display }
+        let w = CGFloat(width), h = CGFloat(height)
+        return try marks.map { mark in
+            let points = try mark.points.map { p -> CGPoint in
+                guard p.x < w, p.y < h else { throw Invalid.mark }
+                return CGPoint(x: p.x * size.width / w, y: p.y * size.height / h)
+            }
+            return Mark(kind: mark.kind, points: points, label: mark.label)
+        }
+    }
+
+    static func clear() {
+        timer?.cancel()
+        timer = nil
+        overlay?.orderOut(nil)
+        overlay = nil
+    }
+
+    func draw(width: Int, height: Int) throws {
+        if isEmpty { Self.clear(); return }
+        guard let screen = NSScreen.screens.first(where: {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == CGMainDisplayID()
+        }) else { throw Invalid.display }
+        let rect = screen.frame
+        let geometry = try mapped(width: width, height: height, size: rect.size)
+        Self.clear()
+        let panel = Panel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = true
+        panel.isExcludedFromWindowsMenu = true
+        panel.isReleasedWhenClosed = false
+        panel.level = .floating
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.animationBehavior = .none
+        let ink = InkView(frame: CGRect(origin: .zero, size: rect.size))
+        ink.marks = geometry
+        panel.contentView = ink
+        panel.setFrame(rect, display: false)
+        Self.overlay = panel
+        panel.observeChanges()
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if animate { panel.alphaValue = 0 }
+        panel.orderFrontRegardless()
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                panel.animator().alphaValue = 1
+            }
+        }
+        Self.timer = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            if !Task.isCancelled { Self.clear() }
+        }
+    }
+
+    private final class Panel: NSPanel {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+        func observeChanges() {
+            NotificationCenter.default.addObserver(self, selector: #selector(resetMarks),
+                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+                NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(resetMarks), name: name, object: nil)
+            }
+        }
+        @objc private func resetMarks() {
+            if LiveAnnotation.overlay === self { LiveAnnotation.clear() }
+        }
+    }
+
+    private final class InkView: NSView {
+        var marks: [Mark] = []
+        override var isFlipped: Bool { true }
+        private let mint = NSColor(srgbRed: 0.24, green: 0.99, blue: 0.84, alpha: 1)
+        private let navy = NSColor(srgbRed: 0.01, green: 0.12, blue: 0.17, alpha: 0.92)
+
+        override func draw(_ dirtyRect: NSRect) {
+            for mark in marks {
+                let p = mark.points[0]
+                var path = NSBezierPath()
+                switch mark.kind {
+                case .ring:
+                    let q = mark.points[1]
+                    let box = CGRect(x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y)
+                    path = NSBezierPath(ovalIn: box.insetBy(dx: -4, dy: -4))
+                case .label:
+                    path = NSBezierPath(ovalIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+                case .arrow, .path:
+                    path.move(to: p)
+                    for q in mark.points.dropFirst() { path.line(to: q) }
+                    if mark.kind == .arrow {
+                        let q = mark.points[1]
+                        let angle = atan2(q.y - p.y, q.x - p.x)
+                        let length = min(19, hypot(q.x - p.x, q.y - p.y) * 0.45)
+                        for offset: CGFloat in [-0.48, 0.48] {
+                            path.move(to: q)
+                            path.line(to: CGPoint(x: q.x - length * cos(angle + offset),
+                                                  y: q.y - length * sin(angle + offset)))
+                        }
+                    }
+                }
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                navy.setStroke()
+                path.lineWidth = 6.5
+                path.stroke()
+                mint.setStroke()
+                path.lineWidth = 3.5
+                path.stroke()
+                if !mark.label.isEmpty { caption(mark.label, near: path.bounds) }
+            }
+        }
+
+        private func caption(_ text: String, near target: CGRect) {
+            let words = NSAttributedString(string: text, attributes: [
+                .foregroundColor: navy, .font: NSFont.systemFont(ofSize: 14, weight: .semibold)])
+            let size = words.size()
+            let width = min(size.width + 26, bounds.width - 16), height = size.height + 12
+            let x = min(max(8, target.midX - width / 2), bounds.width - width - 8)
+            let top = target.minY - height - 10
+            let y = top > 8 ? top : min(target.maxY + 10, bounds.height - height - 8)
+            let chip = CGRect(x: x, y: y, width: width, height: height)
+            let shape = NSBezierPath(roundedRect: chip, xRadius: height / 2, yRadius: height / 2)
+            NSColor.white.setFill()
+            shape.fill()
+            navy.setStroke()
+            shape.lineWidth = 1.5
+            shape.stroke()
+            words.draw(in: chip.insetBy(dx: 12, dy: 5))
+        }
+    }
+
+    // Protocol and geometry tests do not create a window or access a display.
+    static func selfTest() throws {
+        func input(_ marks: [JSON], id: Any = 1) throws -> String {
+            String(decoding: try JSONSerialization.data(withJSONObject: ["frame_id": id, "marks": marks] as JSON), as: UTF8.self)
+        }
+        let start = ["x": 40, "y": 30], end = ["x": 400, "y": 300]
+        let ring: JSON = ["kind": "ring", "points": [start, end], "label": "Fish"]
+        let marks: [JSON] = [ring, ["kind": "path", "points": [start, end, start], "label": ""],
+                             ["kind": "label", "points": [end], "label": "Sea"],
+                             ["kind": "arrow", "points": [end, start], "label": ""]]
+        let note = try parse(input(marks))
+        let size = CGSize(width: 1600, height: 900)
+        let scaled = try note.mapped(width: 800, height: 600, size: size)
+        guard JSONSerialization.isValidJSONObject(tool), note.frameID == 1, scaled.count == 4,
+              scaled[0].points == [CGPoint(x: 80, y: 45), CGPoint(x: 800, y: 450)],
+              (try? note.mapped(width: 400, height: 600, size: size)) == nil,
+              (try? note.mapped(width: 800, height: 300, size: size)) == nil,
+              try parse(input([])).isEmpty else { throw Invalid.mark }
+        for id: Any in [true, 0, LiveProtocol.maxFrameID + 1, 1.1] {
+            if (try? parse(input(marks, id: id))) != nil { throw Invalid.mark }
+        }
+        for change: JSON in [["label": "Bad\nlabel"], ["label": String(repeating: "a", count: 65)],
+                             ["url": "invalid"], ["kind": "button"], ["points": [start]],
+                             ["points": [end, start]], ["points": [["x": true, "y": 2] as JSON, end]],
+                             ["kind": "path", "points": [start, start]]] {
+            let item = ring.merging(change) { _, value in value }
+            if (try? parse(input([item]))) != nil { throw Invalid.mark }
+        }
+        if (try? parse(input(Array(repeating: ring, count: 7)))) != nil { throw Invalid.mark }
     }
 }

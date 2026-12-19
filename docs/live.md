@@ -8,9 +8,11 @@ Check [model pricing](https://developers.openai.com/api/docs/models/gpt-live-1.2
 
 On Mac, launch [Scubadive](../mac/Menu/README.md) from the Dock. Choose **Getting started** in Home to check permissions and find the iPhone setup guide. The guide never starts a call or asks for your key.
 
-In **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive automatically reuses the saved key. Saving it or reopening the app never starts a call. On Windows and Linux, enter a key for one request or choose a saved key. Review screen sharing, browsing and remembered locations. Leave these off for a voice-only call. Choose **Start Live**. On Mac, starting from Home or Settings takes you straight to the call controls once configured. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
+In **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive automatically reuses the saved key. Saving it or reopening the app never starts a call. On Windows and Linux, enter a key for one request or choose a saved key. Review screen sharing, browsing and remembered locations. Turn these off for a voice-only call. Choose **Start Live**. On Mac, starting from Home or Settings takes you straight to the call controls once configured. Headphones help prevent echo. Try “Tell me what you can help me with in one sentence.”
 
-On Mac, **Settings → Shortcuts** lets you opt in to starting Live with **Control + Space** or **Control + Option + Space** from another app. Starting this way can turn on your microphone, use your sharing settings and incur charges. During a call, **Control + Option + M** toggles mute and **Control + Option + Escape** ends Live.
+**Mac build 19 preview.** Calls started on the Mac share the primary screen by default. With the required permissions, OpenAI receives live video and can request snapshots. Hide private windows and notifications before starting. Review is on by default. Build 23 offers optional routine actions below. For voice only, turn off **Share primary screen and allow actions** before you start. Scubadive remembers your choice. This setting is separate from sharing with a paired phone.
+
+On Mac, **Settings → Shortcuts** lets you opt in to starting and stopping Live with **Control + Space** or **Control + Option + Space** from another app. Starting this way can turn on your microphone, use your sharing settings and incur charges. During a call, **Control + Option + M** toggles mute and **Control + Option + Escape** ends Live.
 
 | Platform | API key storage |
 | --- | --- |
@@ -20,7 +22,45 @@ On Mac, **Settings → Shortcuts** lets you opt in to starting Live with **Contr
 
 Windows and Linux offer **Use saved key** at startup and **Forget saved key…** with confirmation. A failed save or load prevents the call from starting. Uncheck Remember to use an unsaved key. Removing a local copy does not revoke a key at OpenAI. Keep keys out of QR codes, build files and location hints.
 
-## Start on iPhone with a Mac authorization
+### Voice and text on Mac (build 23 preview)
+
+In preview build 30, choose **Talk & read** to give voice commands and see only written replies. The speaker button can enable audio for this call. The next Talk & read call starts silent. Hiding your words leaves History unchanged.
+
+When you take over in another app, Live pauses desktop input. After about 1.4 seconds without clicks, scrolling, dragging or typing, it refreshes the screen before continuing. Use **End Live** to stop. If you ask for a saved Wi-Fi password, the Mac can offer to end Live and open Passwords so you can finish privately.
+
+Choose **Voice** or **Text** on Home before starting. Click the floating dive mask above the controls to switch during a Mac call. Scubadive remembers your last choice. **Text** silences replies and keeps your mic off. It shows the latest exchange below the input, even when voice captions are off. Press Return to send and Escape to release the keyboard. In voice mode, click the speaker to keep voice input and silence the model. The microphone button mutes your own voice.
+
+Text mode uses the same paid Live session. It does not turn off screen sharing or prevent OpenAI from generating audio. End the call with the stop button or **Control + Option + Escape**.
+
+Under **Settings → Assistant** you can change the following.
+
+- **Backend model** (Mac preview build 35) chooses GPT-6 Luna, GPT-6.2 Sol or GPT-6.3 Astra for the next call on this Mac, including Mac control from a paired iPhone. Luna is the default. Check project access and pricing before switching. GPT-Live 1.2 continues to handle voice and video. Phone-only calls use Luna.
+- **Model speed** adjusts reasoning effort on the next call for delegated tasks. Fast uses low effort, Default leaves the API default unchanged, and Deliberate uses high effort. [OpenAI's delegation guide](https://developers.openai.com/api/docs/guides/live-delegation#reduce-backend-latency) explains the latency trade-off.
+- **Mouse speed** sets the pace of pointer movements. Preview the mint arrow without sending input or starting a call. A native app launch has no click target, so it shows no cursor animation.
+- **Mac actions** remembers your choice between calls. Choose **Ask every time**, **Routine actions**, **Guided** or **Hands-free**. Routine actions cover browser and built-in app launches, pointer movement, scrolling and plain insertion in TextEdit. Phone calls keep their own reviews.
+- **Custom instructions** apply to calls started on the Mac. They are stored in local preferences and sent to OpenAI at startup. Keep them brief and leave out secrets. Instructions cannot change access permissions.
+
+In Mac preview build 32, **Guided** keeps the previous Hands-free behavior. It recognizes common navigation and draft fields and reviews unfamiliar targets. **Hands-free** is a separate choice. On screen-enabled Mac calls it runs clicks, typing, replacements, shortcuts, launches and workspace visits without action cards. Wrong input can change data or submit a form. Stay at the Mac. Move the mouse to pause, or press the enabled start shortcut again to end Live. Phone reviews, private handoffs and saved memory have separate controls. Run `./scripts/test-live-routing.sh` on macOS to check approval rules and synthetic events without starting a call.
+
+The mint pointer glides and fades about a second after its last action. Pointing alone leaves your cursor in place. Some clicks and drags use the system pointer.
+
+### Try a Mac task
+
+Hover over the camera cutout and choose **Start Live**, or use the Live page. Disable the light trackpad tap in **Settings → Shortcuts**. A voice-only call checks your selected audio devices before connecting. If Apple voice processing fails, Scubadive retries once on the same devices without echo cancellation. Use headphones if you hear echo.
+
+For computer use, check that **Share primary screen and allow actions** is on before starting. Hide private windows first. You can try these requests in an empty TextEdit document.
+
+- “Write two sentences about the ocean here.” Review the proposed text and app, then choose **Insert text**. A selection will be replaced. If the editor, selection or text changes during review, the edit is cancelled.
+- “Draw a wave on Canvas.” This creates a separate drawing.
+- “Drag that shape to the right.” Check the path over the screenshot before approving. Stopping a drag releases the mouse at its current position.
+
+Multiline insertion requires a supported native document exposing an editable text area to macOS Accessibility. The limit is 6,000 UTF-8 bytes per edit. Scubadive compares document contents locally to check the change. Check the document before retrying an unverified edit. Short single-line typing in other apps uses the separate computer action preview.
+
+## Control your Mac from iPhone
+
+Follow [phone setup](pages/phone-live.md). Starting with Mac build 17 and iPhone build 14, the phone handles microphone audio and forwards the primary display feed over WebRTC. The Mac uses the [sideband WebSocket](https://developers.openai.com/api/reference/resources/live/sideband-websocket) for tool calls and screenshot results. Neither the OpenAI API key nor authority to send tool results is delegated to the phone. Approvals travel over the authenticated pairing link. This mode currently targets one Mac at a time.
+
+## Start a camera conversation with Mac alpha.6
 
 1. Build the [iPhone app](../ios/README.md) and install Mac alpha.6 with a separate virtual microphone driver. [Pair](guide.md) through the Mac’s WebRTC website pairing option. Stay connected, mute the phone-to-laptop feed and bring the iPhone app to the foreground. Private HTTPS, Tailscale and the browser receiver cannot authorize Live.
 2. On the Mac, open **Settings → Live** in Scubadive. If you haven’t saved a project key yet, choose **Save in Keychain** after entering it. Choose **Allow one phone call**. Keep the app running. Cancel an unused grant there if needed.
@@ -37,12 +77,12 @@ During Live on a MacBook with a display notch, hover over the notch to reveal th
 
 ## What you can ask for
 
-- **Open the default browser.** Even with sharing off, ask “Open my browser.” Review the local prompt for each launch. The `open_browser` function takes no arguments. macOS activates the registered browser app, which may restore existing tabs. Windows and Linux request `about:blank` in a recognized default browser. Custom handlers and some sandboxed installations are unsupported. A launch request cannot verify which page appeared.
+- **Open the default browser.** Even with sharing off, ask “Open my browser.” By default, review the local prompt for each launch. The `open_browser` function takes no arguments. macOS activates the registered browser app, which may restore existing tabs. Windows and Linux request `about:blank` in a recognized default browser. Custom handlers and some sandboxed installations are unsupported. A launch request cannot verify which page appeared.
 - **Mac canvas.** Ask for a checklist, short note or simple diagram. Live can display and update this panel without granting desktop control. Hide it to keep it out of the way. The transparent canvas can stay open after a call. Choose **Aa** to write or the pen to sketch. Your local edits stay on this Mac and last until you replace or close the canvas. Copy the text or drawing before asking Live for another canvas. Use × to clear it.
 - **Mac background reader.** Enable **Browse in a separate Scubadive window** before starting. Approve each requested public HTTPS address, or enter an address yourself. This gives Live access to the page title and bounded text excerpts, including pages you open there. Read and scroll requests need no additional approval. The reader uses an ephemeral, separate window and sends no keyboard or pointer input to your other apps. It fetches HTML up to 2 MB, rejects redirects and omits forms, scripts and external resources. Sign-ins, interactive sites and JavaScript-rendered pages may not work. Use the final public URL directly. Ending Live closes it.
-- **Desktop input.** Enable **Share primary screen and allow actions** on Mac or **Share primary screen and review actions** on Windows or Linux X11. Grant required OS permissions. Close sensitive windows, silence notifications and focus a scratch document. Ask “Type hello in this blank document.” Check the screenshot, numbered targets and exact input before choosing **Allow once**. Declining a desktop input request stops the session.
+- **Desktop input.** Enable **Share primary screen and allow actions** on Mac or **Share primary screen and review actions** on Windows or Linux X11. Grant required OS permissions. Close sensitive windows, silence notifications and focus a scratch document. Ask “Type hello in this blank document.” Check the screenshot, numbered targets and exact input before choosing **Allow once**. On Mac preview build 22, declining cancels the proposed input and lets you continue the call. Earlier builds, Windows and Linux end the call on declined desktop input.
 
-**Stay nearby.** Sharing sends live primary-display video and permits screenshots without another prompt. Each input batch requires local approval against a screenshot less than 20 seconds old. Targets can move even while the same app stays focused. Keep terminals, password managers and payment pages closed. Stop before locking or leaving the computer. Wayland input and secure desktops are unsupported. Linux screen saver detection cannot identify every lock screen.
+**Stay nearby.** Sharing sends live primary-display video and permits screenshots without another prompt. By default, each pointer or keyboard batch requires approval against a screenshot less than 20 seconds old. Targets can move even while the same app stays focused. Keep terminals, password managers and payment pages closed. Stop before locking or leaving the computer. Wayland input and secure desktops are unsupported. Linux screen saver detection cannot identify every lock screen.
 
 ## Build on Windows or Linux
 
@@ -66,18 +106,38 @@ The app lives in `desktop/dist/Scubadive/`. Keep its libraries alongside the exe
 
 ## How a request becomes an action
 
-1. The native clients use the [Live API](https://developers.openai.com/api/docs/guides/live-conversations) and wait for `session.started`. Mac voice-only sessions use WebSocket and 24 kHz mono PCM. Mac screen calls, iPhone and the Qt apps use WebRTC with an ordered events channel. Desktop H.264 video targets up to four frames per second. The browser pairing channel stays separate.
-2. GPT-Live handles conversation and visual questions. [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation) invokes GPT-6 Luna for tasks. Desktop clients expose the computer tool only with screen sharing enabled. The Mac’s separate reader requires its own opt-in. The strict functions `remember_location` and `find_location` are available only with memory enabled.
-3. The app reads completed calls inside `response.event`, rejects duplicate execution and blocks pending safety checks. A screenshot establishes the coordinates. The driver validates up to eight actions, shows an approval preview, then checks the foreground process and display before sending input. Supported actions include click, double-click, move, scroll, keypress and short single-line text. There is no shell tool.
-4. The app returns a JPEG of the resulting screen or a JSON function result, matching the original call ID. It sends `response.item.create` followed by `response.create` so the backend can verify progress. A desktop call allows up to 24 tool calls, of which at most 12 can request screen snapshots. Each delegated desktop response has a 2,048-token output budget.
+1. The native clients use the [Live API](https://developers.openai.com/api/docs/guides/live-conversations) and wait for `session.started`. Mac voice-only sessions use WebSocket and 24 kHz mono PCM. Mac screen calls, iPhone and the Qt apps use WebRTC with an ordered events channel. Mac preview build 34 and later target up to eight frames per second on local screen calls. The browser pairing channel stays separate.
+2. GPT-Live handles conversation and visual questions. [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation) uses the selected backend for tasks, with GPT-6 Luna as the default. The Mac keeps listening while tools run. It handles one desktop request at a time so focus changes and clicks stay in order. Desktop clients offer screen input only when sharing is enabled. Mac preview build 22 uses the strict function `mac_desktop` because the built-in computer tool rejected delegations containing multiple video frames. Windows and Linux still use the built-in tool. The Mac’s separate reader requires its own opt-in. Memory tools are available only with memory enabled.
+3. The app reads completed calls inside `response.event`, rejects duplicate execution and blocks pending safety checks. A screenshot establishes the coordinates. On Mac build 22 each snapshot has a session-local frame ID. A stale ID gets a new snapshot without executing the input. The driver validates up to eight actions, shows an approval preview, then checks the foreground process and display before sending input. Supported actions include click, double-click, move, scroll, keypress and short single-line text. There is no shell tool.
+4. The app returns a JPEG of the resulting screen or a JSON function result, matching the original call ID. It sends `response.item.create` followed by `response.create` so the backend can verify progress. On Mac preview build 36, a single delegation can make 48 tool calls. The Mac then pauses that task and keeps the conversation open. Separate requests no longer share a 12-snapshot budget. The ten-minute session timer still applies. Each delegated desktop response has a 2,048-token output budget.
 5. Ending the call stops local media and cancels pending approvals. If the service does not confirm closure, check account usage before retrying.
+
+## Review Mac calls in History (build 19 preview)
+
+Open **History** on the Mac to review a call. Saving is **on by default** for new Mac Live calls, including iPhone calls that control your Mac. For those calls, the Mac records events it receives over the sideband connection. Phone-only calls stay out of History even when this Mac authorized them. Earlier calls cannot be added retroactively.
+
+- Choose **Transcript** to read the available text of what you and Live said, alongside typed prompts. Captions disappear from the call controls, but the saved text remains. Some words may be missing.
+- Choose **Activity** to follow the timeline of tool requests, approval decisions, results and errors. Screen-enabled calls also show the foreground apps with approximate timestamps.
+- End Live before changing or deleting history. Turn off **Save future sessions** to prevent new entries. Use the trash icon to delete one call, or choose **Clear all** to remove every session, including those hidden by a search.
+
+History stays on this Mac. It does not intentionally save raw audio, screenshots, video or API keys. The text can still reveal private details or secrets. History and remembered locations are separate. Deleting one leaves the other intact.
+
+### Troubleshoot a call
+
+Build 35 records the selected backend and reasoning effort. To compare configurations, start a new call for each one and repeat the same task from the same starting screen. Compare **Response start to tool request** with **Tool returned**. The first interval measures time between incoming backend events. The second covers local execution, including any review and screen capture. Neither includes the time it took Live to hear and delegate the request. Direct spoken 2048 moves bypass the backend and have a separate queue timer.
+
+Diagnostic events stay on your Mac. Choose **Copy diagnostics** to put a report on your clipboard. The report excludes transcripts and app names. Review it before sharing.
 
 ## Memory and context
 
-Desktop location hints are opt-in. Try “Remember that my receipts are in Documents, then Expenses.” Check the proposed wording and approve it locally. A maximum of eight hints of 160 UTF-8 bytes each stay in local preferences. A lookup returns at most two keyword matches. The session returns up to four distinct hints total. Forget entries from the Live setup screen. The iPhone supports one manually written hint of up to 300 UTF-8 bytes. The field’s current contents go to the selected host and OpenAI at startup, even without saving. **Remember** stores it on the phone for future calls. **Clear** removes it.
+On Mac preview build 23, turn on **Settings → Assistant → Use memory on this Mac** to remember preferences, locations and workflows across Mac calls. Ask “Remember that I use Calendar for weekly planning.” Review the proposed note or add it manually. Under **Saved notes**, forget a note or clear task memory. History is separate and never automatically added to the prompt. Calls started on a phone cannot query these notes.
 
-Hints are fallible clues. They never authorize input. Desktop captions roll off the display and the app does not build a transcript archive. These limits bound what the app adds, while the service manages live conversation context. Future work should measure retrieval quality with stale and ambiguous names before adding automatic suggestions, expiry or cross-device sync.
+Desktop location hints are opt-in. Try “Remember that my receipts are in Documents, then Expenses.” Check the proposed wording and approve it locally. A maximum of eight hints of 160 UTF-8 bytes each stay in local preferences. A lookup returns at most two keyword matches. The session returns up to four distinct hints total. Forget entries in settings. The iPhone supports one manually written hint of up to 300 UTF-8 bytes. The field’s current contents go to the selected host and OpenAI at startup, even without saving. **Remember** stores it on the phone for future calls. **Clear** removes it.
+
+Hints are fallible clues. They never authorize input. The service manages the live conversation context.
 
 ## Design references
+
+See the [comparison of memory, cursors and background execution](freefall-comparison.md) and [Computer use research](computer-use-research.md) for the comparison and suggested reliability tests.
 
 The [colonelpanic8 Freefall project](https://github.com/colonelpanic8/freefall) informed the platform-specific capture and input boundary. [Walid Boulanouar's Freefall project](https://github.com/walidboulanouar/freefall) informed local approval and memory design. Scubadive uses the public Live endpoint and its own clients. Neither reference service runs as a dependency.

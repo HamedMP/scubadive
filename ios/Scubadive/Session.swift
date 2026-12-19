@@ -4,6 +4,9 @@ import UIKit
 
 @MainActor final class Session: ObservableObject {
     enum Phase { case idle, pairing, muted, starting, live, reconnecting, disconnected }
+    enum Mode { case live, pairForLive, phone }
+    @Published private(set) var mode: Mode = .live
+
     enum SkydiveAction: String {
         case muteSkydive = "/skydive/mute"
         case open = "/skydive/open"
@@ -50,10 +53,43 @@ import UIKit
     var connected: Bool { phase == .muted || phase == .starting || phase == .live }
 
     var canOpenLive: Bool {
-        skydiveAction == nil && (phase == .idle || phase == .disconnected || phase == .muted)
+        skydiveAction == nil && (phase == .idle || phase == .disconnected ||
+                                 phase == .muted || phase == .reconnecting)
     }
 
-    var canRequestLive: Bool { phase == .muted && link is WebLink && skydiveAction == nil }
+    var hasMacPairing: Bool { !key.isEmpty && origin == nil }
+    var canStartMacLive: Bool { mode == .live && hasMacPairing && canOpenLive }
+    var canRequestLive: Bool { canStartMacLive && phase == .muted && link is WebLink }
+
+    func openPhone(pairForLive: Bool = false) {
+        guard mode == .live else { return }
+        mode = pairForLive && phase == .idle ? .pairForLive : .phone
+        if screenAvailable && connected { showScreen() }
+    }
+
+    func openLive() {
+        guard canOpenLive else { return }
+        hideScreen()
+        mode = .live
+    }
+
+    // Only an explicit Start Live may resume a deliberately disconnected link.
+    // Wait for the existing heartbeat to authenticate it without opening a
+    // second peer or replaying the paid /live request.
+    func prepareMacLive() async throws {
+        try Task.checkCancellation()
+        guard canStartMacLive, foreground else { throw URLError(.notConnectedToInternet) }
+        if phase == .disconnected { reconnect() }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(25))
+        while phase == .reconnecting && foreground && canStartMacLive {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try Task.checkCancellation()
+        guard canRequestLive, foreground else { throw URLError(.notConnectedToInternet) }
+    }
+
+    var liveLink: WebLink? { canRequestLive ? link as? WebLink : nil }
 
     func requestLive(_ body: Data) async throws -> (Int, Data) {
         guard body.count <= LiveCall.bodyLimit, canRequestLive, foreground, let link = link as? WebLink else {
@@ -63,8 +99,15 @@ import UIKit
         if let muteRequest, !(await muteRequest.value) { throw URLError(.cannotConnectToHost) }
         try Task.checkCancellation()
         guard id == generation, canRequestLive, foreground else { throw URLError(.cancelled) }
-        let result = try await link.request("/live", headers: [:], body: body)
-        guard id == generation, canRequestLive, foreground else { throw URLError(.cancelled) }
+        // The relay can authorize an offer while the user presses Cancel.
+        // Drain that one bounded reply and revoke any late Mac session.
+        let result = try await Task { try await link.request("/live", headers: [:], body: body) }.value
+        guard !Task.isCancelled, id == generation, canRequestLive, foreground else {
+            if result.0 == 200, (try? JSONDecoder().decode(LiveCall.Offer.self, from: body))?.mode == "mac" {
+                Task { _ = try? await link.request("/live/end", headers: [:], body: nil) }
+            }
+            throw URLError(.cancelled)
+        }
         return result
     }
 
@@ -158,6 +201,7 @@ import UIKit
                 key = reply.key
                 code = ""
                 phase = .muted
+                if mode == .pairForLive { mode = origin == nil ? .live : .phone }
                 skydiveAvailable = reply.skydive == true
                 updateScreen(reply.screen == true)
                 checkConnection()
@@ -227,6 +271,7 @@ import UIKit
     }
 
     func toggle(test: Bool = false) {
+        guard mode == .phone else { return }
         guard !test || (voiceTools && phase == .muted) else { return }
         if phase == .live || phase == .starting { mute(); return }
         guard foreground, phase == .muted, skydiveAction == nil, let link else { return }
@@ -353,6 +398,7 @@ import UIKit
     }
 
     func runSkydive(_ action: SkydiveAction) {
+        guard mode == .phone else { return }
         guard foreground, connected, skydiveAvailable, skydiveAction == nil, let link else { return }
         guard !action.selectsInput || inputAvailable else { return }
         guard action != .muteSkydive || voiceTools else { return }
@@ -416,7 +462,7 @@ import UIKit
     }
 
     func showScreen() {
-        guard let link, connected, foreground, screenAvailable, !viewing else { return }
+        guard mode == .phone, let link, connected, foreground, screenAvailable, !viewing else { return }
         viewing = true
         let auth = headers()
         viewer = Task {

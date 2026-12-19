@@ -1,18 +1,47 @@
 import AVFoundation
+import ClerkKit
 import SwiftUI
 import VisionKit
 
 @main
+@MainActor
 struct ScubadiveApp: App {
+    // Builds without an account provider never access the unconfigured singleton.
+    private static let account: Clerk? = {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "CLERK_PUBLISHABLE_KEY") as? String else { return nil }
+        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard key.hasPrefix("pk_test_") || key.hasPrefix("pk_live_") else { return nil }
+        Clerk.configure(publishableKey: key)
+        return Clerk.shared
+    }()
+
+    init() {
+        _ = Self.account
+    }
+
     var body: some Scene {
         WindowGroup {
-            DiveView().preferredColorScheme(.dark)
+            DiveView()
+                .environment(Self.account)
+                .preferredColorScheme(.dark)
         }
     }
 }
 
 private let mint = Color(red: 0.34, green: 1, blue: 0.86)
 private let deep = Color(red: 0, green: 0.18, blue: 0.25)
+
+struct DivePressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.82 : 1)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .animation(.timingCurve(0.25, 0.46, 0.45, 0.94, duration: 0.15), value: configuration.isPressed)
+    }
+}
 
 struct DiveMask: Shape {
     func path(in rect: CGRect) -> Path {
@@ -37,7 +66,6 @@ struct DiveView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var scanning = false
     @State private var manual = false
-    @State private var liveSheet = false
     @State private var entry = ""
     @State private var cameraError = false
     @State private var confirmStop = false
@@ -50,6 +78,25 @@ struct DiveView: View {
     }
 
     var body: some View {
+        ZStack {
+            if session.mode == .live {
+                LiveView(session: session)
+            } else {
+                phone
+            }
+        }
+        #if DEBUG && targetEnvironment(simulator)
+        .task { await simulatorSmoke(session) }
+        #endif
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { confirmStop = false }
+            if phase == .background { session.setForeground(false) }
+            if phase == .active { session.setForeground(true) }
+            if phase == .inactive { session.hideScreen() }
+        }
+    }
+
+    private var phone: some View {
         GeometryReader { proxy in
             ScrollView {
                 let compact = session.viewing || proxy.size.height < 705
@@ -60,13 +107,30 @@ struct DiveView: View {
                                 .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                 .frame(width: 34, height: 30.6)
                                 .accessibilityHidden(true)
-                            Text("Scubadive").font(.title2.bold()).tracking(-0.7)
+                            ViewThatFits(in: .horizontal) {
+                                Text("Scubadive").font(.title2.bold()).tracking(-0.7).fixedSize()
+                                Text("Scubadive").font(.headline).fixedSize()
+                                Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
+                            }
                         }
                         Spacer()
+                        if session.connected || session.phase == .reconnecting {
+                            Button { session.openLive() } label: {
+                                Label("Live", systemImage: "waveform")
+                                    .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44)
+                                    .background(.black.opacity(0.24), in: Capsule())
+                            }
+                            .layoutPriority(1)
+                            .disabled(!session.canOpenLive)
+                            .accessibilityHint(session.canOpenLive ? "Open Scubadive Live" : "Mute the phone microphone first")
+                        }
                         if session.connected {
-                            HStack(spacing: 7) {
-                                Circle().fill(mint).frame(width: 8, height: 8)
-                                Text("Connected").font(.footnote.weight(.medium))
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 7) {
+                                    Circle().fill(mint).frame(width: 8, height: 8)
+                                    Text("Connected").font(.footnote.weight(.medium))
+                                }.fixedSize()
+                                Circle().fill(mint).frame(width: 8, height: 8).accessibilityLabel("Connected")
                             }
                         }
                     }
@@ -126,10 +190,6 @@ struct DiveView: View {
         }
         .foregroundStyle(.white)
         .buttonStyle(.plain)
-        #if DEBUG && targetEnvironment(simulator)
-        .task { await simulatorSmoke(session) }
-        #endif
-        .sheet(isPresented: $liveSheet) { LiveView(session: session) }
         .sheet(isPresented: $scanning) {
             NavigationStack {
                 Scanner(found: { code in
@@ -166,12 +226,6 @@ struct DiveView: View {
             Button("Enter code") { manual = true }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Check camera access in Settings or enter the code from your laptop.") }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { confirmStop = false }
-            if phase == .background { session.setForeground(false) }
-            if phase == .active { session.setForeground(true) }
-            if phase == .inactive { session.hideScreen() }
-        }
         .onChange(of: session.skydiveAvailable) { _, available in
             if !available { confirmStop = false }
         }
@@ -230,13 +284,6 @@ struct DiveView: View {
                 }
                 Toggle("Keep speaking in background", isOn: $session.backgroundVoice)
                 Divider()
-                Button {
-                    session.hideScreen()
-                    liveSheet = true
-                } label: {
-                    Label(session.canOpenLive ? "Scubadive Live" : "Mute first to use Live", systemImage: "waveform")
-                }
-                .disabled(!session.canOpenLive)
                 Button(role: .destructive) { session.end() } label: {
                     Label("Unpair", systemImage: "xmark.circle")
                 }
@@ -273,7 +320,7 @@ struct DiveView: View {
     }
 
     private var liveButton: some View {
-        Button { liveSheet = true } label: {
+        Button { session.openLive() } label: {
             Label("Scubadive Live", systemImage: "waveform")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 48)
@@ -299,10 +346,12 @@ struct DiveView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Your voice,\non your laptop.")
+            Text(session.mode == .pairForLive ? "Pair your Mac" : "Your voice,\non your laptop.")
                 .font(.system(size: 46, weight: .semibold)).tracking(-2)
                 .minimumScaleFactor(0.7)
-            Text("Open Scubadive on your laptop. Scan its QR code to use your iPhone as a microphone.")
+            Text(session.mode == .pairForLive
+                 ? "On your Mac, open Scubadive → Phone. Choose WebRTC and Show pairing QR. Pairing won’t turn on your iPhone microphone."
+                 : "Open Scubadive on your laptop. Scan its QR code to use your iPhone as a microphone.")
                 .font(.body).foregroundStyle(.white.opacity(0.88))
             Button {
                 Task {
@@ -319,14 +368,20 @@ struct DiveView: View {
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 58)
                     .foregroundStyle(deep).background(mint, in: Capsule())
             }
+            .buttonStyle(DivePressStyle())
             .padding(.top, 16)
-            Button("Enter code instead") { manual = true }
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 44)
+            Button { manual = true } label: {
+                Text("Enter code instead").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            }
             liveButton
             HStack(spacing: 22) {
-                Link("Privacy", destination: URL(string: "https://scubadive.dev/privacy")!)
-                Link("Help", destination: URL(string: "https://scubadive.dev/support")!)
+                Link(destination: URL(string: "https://scubadive.dev/privacy")!) {
+                    Text("Privacy").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                Link(destination: URL(string: "https://scubadive.dev/support")!) {
+                    Text("Help").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
             }
             .font(.footnote.weight(.medium))
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -385,28 +440,33 @@ struct DiveView: View {
     }
 
     private var screenButtons: some View {
-        HStack(spacing: 18) {
-            Button {
-                if session.viewing { session.hideScreen() } else { session.showScreen() }
-            } label: {
-                Label(session.viewing ? "Hide screen" : "View screen",
-                      systemImage: session.viewing ? "eye.slash" : "display")
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(deep.opacity(0.94), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.32)))
-            }
-            if session.frame != nil {
-                Button { setExpanded(true) } label: {
-                    Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right")
-                        .padding(.horizontal, 14).frame(minHeight: 44)
-                    .background(deep.opacity(0.94), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.32)))
-                }
-                .accessibilityIdentifier("screen.expand")
-            }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { screenActions }.fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 8) { screenActions }
         }
         .font(.subheadline.weight(.semibold))
         .disabled(!session.connected)
+    }
+
+    @ViewBuilder private var screenActions: some View {
+        Button {
+            if session.viewing { session.hideScreen() } else { session.showScreen() }
+        } label: {
+            Label(session.viewing ? "Hide screen" : "View screen",
+                  systemImage: session.viewing ? "eye.slash" : "display")
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(deep.opacity(0.94), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.32)))
+        }
+        if session.frame != nil {
+            Button { setExpanded(true) } label: {
+                Label("Full screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(deep.opacity(0.94), in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.32)))
+            }
+            .accessibilityIdentifier("screen.expand")
+        }
     }
 
     @ViewBuilder private func controls(width: CGFloat, height: CGFloat) -> some View {
@@ -449,6 +509,7 @@ struct DiveView: View {
                 .overlay(Circle().stroke(.white.opacity(0.42)).padding(-11))
                 .shadow(color: deep.opacity(0.25), radius: 22, y: 12)
             }
+            .buttonStyle(DivePressStyle())
             .disabled(!session.connected || session.skydiveAction != nil)
             .accessibilityLabel(live ? "Mute microphone" : pending ? "Cancel microphone" : "Unmute microphone")
             .padding(.vertical, 10)
@@ -476,7 +537,8 @@ struct DiveView: View {
         HStack(spacing: session.viewing ? 2 : 4) {
             ForEach(session.levels.indices, id: \.self) { i in
                 Capsule().fill(session.phase == .live ? mint : .white.opacity(0.6))
-                    .frame(width: session.viewing ? 3 : 4, height: CGFloat(4 + 38 * session.levels[i]))
+                    .frame(width: session.viewing ? 3 : 4, height: 42)
+                    .scaleEffect(x: 1, y: CGFloat(4 + 38 * session.levels[i]) / 42)
             }
         }
         .frame(height: 42).accessibilityHidden(true)

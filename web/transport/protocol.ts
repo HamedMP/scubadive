@@ -6,8 +6,24 @@ export type Signal =
   | { type: "answer"; echo: string; sdp: string; trickle?: boolean }
   | { type: "ice"; echo: string; candidate: RTCIceCandidateInit };
 
-export type LiveOffer = {sdp: string; hint: string};
+// Swift verifies freshness and authentication. Unsigned legacy offers are
+// eligible only for a separate, explicit one-call approval on the Mac.
+export type LiveOffer = {sdp: string; hint: string} & (
+  {ts: string; mac: string; mode?: "mac"} | {ts?: never; mac?: never; mode?: never}
+);
+export type LiveReview = {nonce:string; text:string; preview:boolean; approve?:string};
+type CanvasMark = {
+  kind:"box" | "oval" | "line" | "arrow" | "label";
+  color:"ink" | "teal" | "blue" | "amber" | "rose";
+  x:number; y:number; x2:number; y2:number; label:string;
+};
+type LiveCanvas = {title:string; text:string; style:"numbered" | "checklist"; items:string[]; drawing:CanvasMark[]};
+export type LiveControl =
+  | {path: "/live/review" | "/live/frame" | "/live/end"}
+  | {path: "/live/preview"; nonce:string}
+  | {path: "/live/decision"; nonce:string; approved:boolean};
 export type Command =
+  | LiveControl
   | { path: "/live"; live: LiveOffer }
   | { path: "/pair"; code: string }
   | { path: "/start" | "/test-start" | "/skydive/mute" | "/mute" | "/disconnect"; turn: number }
@@ -18,7 +34,8 @@ export type Session = { key: string; screen: boolean; canShare?: boolean; skydiv
 export type Reply =
   | { screen: boolean }
   | { unpaired: true }
-  | { id: number; status: number; live?: { sdp: string }; session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
+  | { id: number; status: number; live?: { sdp: string }; review?: LiveReview; canvas?: LiveCanvas; canvasID?: string;
+      session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
 
 const secret = /^[0-9a-f]{64}$/;
 const nonce = /^[0-9a-f]{32}$/;
@@ -64,6 +81,63 @@ export function readSignal(value: unknown): Signal {
   }
 }
 
+function reviewNonce(value:unknown): asserts value is string {
+  valid(typeof value === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(value));
+}
+
+export function readReview(value:unknown): LiveReview {
+  object(value);
+  const {nonce,text,preview,approve} = value;
+  reviewNonce(nonce);
+  valid(typeof text === "string" && text.trim().length > 0 && new TextEncoder().encode(text).length <= 8192);
+  valid(typeof preview === "boolean");
+  const review: LiveReview = {nonce,text,preview};
+  if (typeof approve === "string" &&
+      ["Allow once","Open browser","Open app","Insert text","Visit once","Save on Mac"].includes(approve)) {
+    review.approve = approve;
+  }
+  valid(new TextEncoder().encode(JSON.stringify(review)).length <= 24 * 1024);
+  return review;
+}
+
+// Match the native LiveCanvas parser. Build a fresh document at the relay
+// boundary so only plain text and known drawing primitives reach the phone.
+function canvasText(raw:unknown, limit:number, multiline = false): string {
+  valid(typeof raw === "string" && raw.length <= limit && new TextEncoder().encode(raw).length <= limit);
+  valid(!/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/u.test(raw));
+  valid(multiline || !/[\n\t]/.test(raw));
+  return raw.trim();
+}
+
+function readMark(raw:unknown): CanvasMark {
+  object(raw);
+  const {kind,color,x,y,x2,y2} = raw;
+  valid(kind === "box" || kind === "oval" || kind === "line" || kind === "arrow" || kind === "label");
+  valid(color === "ink" || color === "teal" || color === "blue" || color === "amber" || color === "rose");
+  const coordinate = (n:unknown, max:number): n is number =>
+    typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
+  valid(coordinate(x,100) && coordinate(x2,100) && coordinate(y,60) && coordinate(y2,60));
+  const label = canvasText(raw.label,96);
+  if (kind === "line" || kind === "arrow") valid(!label && (x !== x2 || y !== y2));
+  else valid(x < x2 && y < y2 && (kind !== "label" || !!label));
+  return {kind,color,x,y,x2,y2,label};
+}
+
+export function readCanvas(raw:unknown, canvasID:unknown): {canvas:LiveCanvas; canvasID:string} {
+  valid(typeof canvasID === "string" && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(canvasID));
+  object(raw);
+  const title = canvasText(raw.title,180), text = canvasText(raw.text,8192,true);
+  const {style} = raw;
+  valid(style === "numbered" || style === "checklist");
+  valid(Array.isArray(raw.items) && raw.items.length <= 24 && Array.isArray(raw.drawing) && raw.drawing.length <= 24);
+  const items = raw.items.map(item => canvasText(item,640));
+  const drawing = raw.drawing.map(readMark);
+  valid(title && !items.includes("") && (text || items.length || drawing.length));
+  const canvas: LiveCanvas = {title,text,style,items,drawing};
+  valid(new TextEncoder().encode(JSON.stringify(canvas)).length <= 16 * 1024);
+  return {canvas,canvasID};
+}
+
 export function readRequest(value: unknown): RequestMessage {
   object(value);
   const { id, key, path, turn, seq, code, audio } = value;
@@ -72,11 +146,24 @@ export function readRequest(value: unknown): RequestMessage {
   switch (path) {
     case "/live": {
       object(value.live);
-      const {sdp, hint} = value.live;
+      const {sdp, hint, ts, mac, mode} = value.live;
       valid(typeof sdp === "string" && sdp.startsWith("v=0") && sdp.length <= 24576);
       valid(typeof hint === "string" && new TextEncoder().encode(hint).length <= 300);
-      return {id, key, path, live: {sdp, hint}};
+      if (ts === undefined && mac === undefined && mode === undefined) return {id, key, path, live: {sdp, hint}};
+      valid(typeof ts === "string" && /^[1-9][0-9]{9}$/.test(ts));
+      valid(typeof mac === "string" && secret.test(mac));
+      valid(mode === undefined || mode === "mac");
+      return {id, key, path, live: {sdp, hint, ts, mac, ...(mode ? {mode} : {})}};
     }
+    case "/live/review": case "/live/frame": case "/live/end":
+      return {id,key,path};
+    case "/live/preview":
+      reviewNonce(value.nonce);
+      return {id,key,path,nonce:value.nonce};
+    case "/live/decision":
+      reviewNonce(value.nonce);
+      valid(typeof value.approved === "boolean");
+      return {id,key,path,nonce:value.nonce,approved:value.approved};
     case "/pair":
       valid(typeof code === "string" && /^\d{6}$/.test(code));
       return { id, key, path, code };

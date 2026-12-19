@@ -16,18 +16,26 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-@MainActor final class LiveHUD: NSObject, NSWindowDelegate {
+@MainActor final class LiveHUD: NSObject, NSWindowDelegate, ObservableObject {
     static let shared = LiveHUD()
+    private var launcherEnabled = false
+    private var placement = LivePlacement.notch
+    private var idleBubble: BadgePanel?
     private var notch: BadgePanel?
     private let notchState = NotchState()
     private var layout: NotchLayout?
     private var hoverTimer: Timer?
     private var changedAt: TimeInterval?
+    private var activeDisplay: CGDirectDisplayID?
+    private var candidate: (display: CGDirectDisplayID, since: TimeInterval)?
+    @Published var menuVisible = false
+    private var lastPointerPosition: CGPoint?
+    private var lastFocusedDisplay: CGDirectDisplayID?
     private var bubble: BadgePanel?
     private var controls: BadgePanel?
-    private var editor: BadgePanel?
+    private var modeObserver: AnyCancellable?
+    private var layoutObserver: AnyCancellable?
     private var approval: BadgePanel?
-    private var statusObserver: AnyCancellable?
     private var captions: BadgePanel?
     private var reviewObserver: AnyCancellable?
 
@@ -48,7 +56,6 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
-        panel.sharingType = .none
         panel.animationBehavior = .none
         panel.isReleasedWhenClosed = false
         let host = BadgeHost(rootView: view)
@@ -57,38 +64,103 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         return panel
     }
 
+    // Pointer tracking runs independently of the notch so displays can be
+    // added and removed even when the laptop lid is closed.
+    func resume() {
+        launcherEnabled = true
+        changePlacement(UserDefaults.standard.string(forKey: LivePlacement.key).flatMap(LivePlacement.init(rawValue:)) ?? .notch)
+    }
+
+    func changePlacement(_ next: LivePlacement) {
+        placement = next
+        activeDisplay = nil
+        lastPointerPosition = nil
+        lastFocusedDisplay = nil
+        notchState.menuOpen = false
+        guard launcherEnabled else { return }
+        candidate = nil
+        clearIdleBubble()
+        if next == .menuBar {
+            hoverTimer?.invalidate()
+            hoverTimer = nil
+            releaseComposer()
+        } else if hoverTimer == nil {
+            let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(trackPointer), userInfo: nil, repeats: true)
+            timer.tolerance = 0.008
+            RunLoop.main.add(timer, forMode: .common)
+            hoverTimer = timer
+        }
+        position()
+    }
+
+    func suspend() {
+        launcherEnabled = false
+        hoverTimer?.invalidate()
+        hoverTimer = nil
+        activeDisplay = nil
+        candidate = nil
+        clearIdleBubble()
+        clearNotch()
+        menuVisible = false
+    }
+
+    fileprivate func startFromNotch() {
+        guard launcherEnabled, LiveSession.shared.phase == .idle,
+              LiveShortcuts.shared.desktopActive else { return }
+        candidate = nil
+        let home = ScubadiveHome.shared
+        if home.access.ready { home.startLive() }
+        else { home.show(.settings) }
+    }
+
     func show() {
         let live = LiveSession.shared
         if controls == nil {
-            bubble = panel(LiveBubble(live: live), width: 82, height: 58)
-            controls = panel(LiveControls(live: live), width: 242, height: 35)
-            captions = panel(LiveCaptions(live: live), width: 440, height: 86)
-            captions?.ignoresMouseEvents = true
-            statusObserver = live.$status.sink { [weak self] status in
-                guard let self else { return }
-                self.controls?.setContentSize(NSSize(width: controlWidth(status), height: 35))
-                self.position()
+            candidate = nil
+            clearIdleBubble()
+            notchState.menuOpen = false
+            if live.fromPhone {
+                bubble = panel(LiveBubble(live: live), width: 82, height: 58)
+                controls = panel(LiveControls(live: live), width: controlWidth(sharing: live.allowDesktop), height: 40)
+            } else {
+                bubble = panel(ModeBubble(live: live), width: 80, height: 72)
+                controls = panel(FloatingComposer(live: live), width: 258, height: 44)
+                controls?.typing = live.textMode
+                // The fallback audio hint only becomes visible once connected.
+                layoutObserver = live.$readMode.combineLatest(live.$phase).dropFirst().receive(on: RunLoop.main)
+                    .sink { [weak self] _ in self?.position() }
+                modeObserver = live.$textMode.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+                    .sink { [weak self] text in
+                        guard let self, let bar = self.controls else { return }
+                        self.releaseComposer()
+                        bar.typing = text
+                        self.position()
+                        if text, live.canSubmitText {
+                            bar.makeKeyAndOrderFront(nil)
+                            self.bubble?.orderFrontRegardless()
+                        }
+                    }
             }
+            captions = panel(LiveCaptions(live: live), width: 440, height: live.textMode || live.writtenReplies ? 266 : 122)
+            captions?.ignoresMouseEvents = true
             reviewObserver = live.$review.sink { [weak self] review in
                 guard let self else { return }
                 self.remove(self.approval)
                 self.approval = nil
                 if let review {
-                    self.endTyping()
-                    self.setNotchTyping(false)
-                    if review.approve == "Open browser" {
-                        let id = review.id
-                        self.approval = self.panel(BrowserPrompt { allow in
-                            live.decide(id, allow: allow)
-                        }, width: 292, height: 38)
-                    } else {
-                        let height = max(220, min(520, (NSScreen.screens.first?.visibleFrame.height ?? 720) - 200))
-                        self.approval = self.panel(LiveReview(request: review),
-                            width: review.preview == nil ? 412 : 580, height: review.preview == nil ? 174 : height)
-                    }
+                    self.notchState.menuOpen = false
+                    self.releaseComposer()
+                    let visible = self.callScreen(NSScreen.screens)?.visibleFrame.size
+                        ?? NSSize(width: 720, height: 720)
+                    let card = LiveReview(request: review)
+                    let size = card.size(in: visible)
+                    self.approval = self.panel(card, width: size.width, height: size.height)
+                    // Approval details and frozen previews are private even
+                    // when the user takes a screenshot of the regular HUD.
+                    self.approval?.sharingType = .none
                     if let notch = self.notch {
                         self.notchState.expanded = true
-                        notch.ignoresMouseEvents = false
+                        notch.ignoresMouseEvents = NSEvent.mouseLocation.y >= (self.layout?.top ?? 0) - (self.layout?.height ?? 0)
                     }
                 }
                 self.position()
@@ -96,42 +168,21 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             }
         }
         position()
-        captions?.orderFrontRegardless()
-        if layout == nil { showFloatingControls() }
     }
 
-    fileprivate func beginTyping() {
-        let live = LiveSession.shared
-        guard controls != nil, editor == nil, live.phase == .talking, live.review == nil else { return }
-        let input = panel(TypePrompt(live: live) { [weak self] text in
-            self?.endTyping()
-            if let text { live.submitText(text) }
-        }, width: 424, height: 76)
-        editor = input
-        input.typing = true
-        input.delegate = self
-        controls?.orderOut(nil)
-        position()
-        input.makeKeyAndOrderFront(nil)
+    // Leave the composer in view but return keyboard focus to the target app
+    // before Live validates the foreground window and requests desktop input.
+    fileprivate func releaseComposer() {
+        guard let controls, controls.isKeyWindow else { return }
+        controls.makeFirstResponder(nil)
+        controls.orderOut(nil)
+        controls.orderFrontRegardless()
         bubble?.orderFrontRegardless()
     }
 
-    func windowDidResignKey(_ notification: Notification) {
-        guard let panel = notification.object as? BadgePanel else { return }
-        if panel === editor { endTyping() }
-        if panel === notch { setNotchTyping(false) }
-    }
-
-    private func endTyping() {
-        guard let input = editor else { return }
-        editor = nil
-        remove(input)
-        position()
-        if layout == nil { showFloatingControls() }
-    }
-
-    private func showFloatingControls() {
-        if editor == nil { controls?.orderFrontRegardless() }
+    fileprivate func focusComposer() {
+        guard let bar = controls, bar.typing, LiveSession.shared.review == nil else { return }
+        bar.makeKeyAndOrderFront(nil)
         bubble?.orderFrontRegardless()
     }
 
@@ -143,77 +194,126 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     }
 
     func hide() {
-        clearNotch()
+        notchState.menuOpen = false
+        modeObserver = nil
+        layoutObserver = nil
         reviewObserver = nil
-        statusObserver = nil
-        for panel in [editor, controls, captions, bubble, approval] { remove(panel) }
-        editor = nil
+        for panel in [controls, captions, bubble, approval] { remove(panel) }
         controls = nil
         captions = nil
         bubble = nil
         approval = nil
+        candidate = nil
+        // Collapse after Stop so a second click cannot hit Start Live.
+        if notchState.expanded {
+            notchState.expanded = false
+            notch?.ignoresMouseEvents = true
+            changedAt = nil
+        }
+        position()
     }
 
     private func clearNotch() {
-        hoverTimer?.invalidate()
-        hoverTimer = nil
+        notchState.menuOpen = false
         changedAt = nil
         remove(notch)
         notch = nil
         layout = nil
         notchState.expanded = false
-        notchState.typing = false
     }
 
-    private func setNotchTyping(_ active: Bool) {
-        guard let notch, notchState.typing != active else { return }
-        notchState.typing = active
-        notch.typing = active
-        if active {
-            notch.makeKeyAndOrderFront(nil)
-        } else if notch.isKeyWindow {
-            notch.orderOut(nil)
-            notch.orderFrontRegardless()
+    private func clearIdleBubble() {
+        remove(idleBubble)
+        idleBubble = nil
+    }
+
+    private func displayID(_ screen: NSScreen) -> CGDirectDisplayID? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
+    private func pointerScreen(_ screens: [NSScreen]) -> NSScreen? {
+        guard let index = NotchLayout.screenIndex(at: NSEvent.mouseLocation, in: screens.map(\.frame))
+        else { return nil }
+        return screens[index]
+    }
+
+    private func callScreen(_ screens: [NSScreen]) -> NSScreen? {
+        if let activeDisplay, let screen = screens.first(where: { displayID($0) == activeDisplay }) {
+            return screen
         }
+        return pointerScreen(screens) ?? screens.first
     }
 
-    // Poll only during Live. Tracking the pointer position also works over
-    // the camera cutout, where there is no visible view to receive a hover.
+    private func notchLayout(_ screen: NSScreen) -> NotchLayout? {
+        NotchLayout(screen: screen.frame, inset: screen.safeAreaInsets.top,
+                    left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea)
+    }
+
+    private func followPointer() {
+        guard placement != .menuBar, !notchState.menuOpen, controls?.isKeyWindow != true, approval == nil,
+              NSEvent.pressedMouseButtons == 0 else { candidate = nil; return }
+        let screens = NSScreen.screens
+        guard screens.count > 1, let screen = pointerScreen(screens), let pointer = displayID(screen)
+        else { candidate = nil; return }
+        let focus = NSScreen.main.flatMap(displayID)
+        // Follow a keyboard-driven display switch until the pointer moves again.
+        // Prefer a crossing over a focus change, and ignore brief crossings.
+        let now = ProcessInfo.processInfo.systemUptime
+        let point = NSEvent.mouseLocation
+        if lastPointerPosition != point {
+            if candidate?.display != pointer { candidate = (pointer, now) }
+        } else if let focus, focus != lastFocusedDisplay {
+            candidate = (focus, now)
+        }
+        lastPointerPosition = point
+        lastFocusedDisplay = focus
+        guard let next = candidate else { return }
+        guard next.display != activeDisplay else { candidate = nil; return }
+        guard now - next.since >= 0.20 else { return }
+        candidate = nil
+        activeDisplay = next.display
+        position()
+    }
+
+    // Mouse events don't reach the camera cutout. Read the pointer position
+    // without monitoring clicks, keys or other applications' events.
     @objc private func trackPointer() {
+        followPointer()
         guard let layout, let notch else { return }
         let expanded = notchState.expanded
-        let inside = layout.contains(NSEvent.mouseLocation, expanded: expanded)
-        let wanted = inside || notchState.typing || approval != nil || NSWorkspace.shared.isVoiceOverEnabled
+        let pointer = NSEvent.mouseLocation
+        let inside = layout.contains(pointer, expanded: expanded)
+        // The extra transparent panel area above the controls must not
+        // intercept clicks in the menu bar, including while expanded.
+        let interactive = expanded && pointer.y < layout.top - layout.height
+        if notch.ignoresMouseEvents == interactive { notch.ignoresMouseEvents = !interactive }
+        let wanted = inside || notchState.menuOpen || approval != nil || NSWorkspace.shared.isVoiceOverEnabled
         if wanted == expanded { changedAt = nil; return }
         let now = ProcessInfo.processInfo.systemUptime
         if changedAt == nil { changedAt = now }
-        guard now - (changedAt ?? now) >= (wanted ? 0.08 : 0.32) else { return }
+        guard now - (changedAt ?? now) >= (wanted ? 0.045 : 0.22) else { return }
         changedAt = nil
-        notch.ignoresMouseEvents = !wanted
+        notch.ignoresMouseEvents = !wanted || pointer.y >= layout.top - layout.height
         notchState.expanded = wanted
-        if wanted && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let effect = CATransition()
-            effect.type = .fade
-            effect.duration = 0.16
-            notch.contentView?.layer?.add(effect, forKey: "expand")
+        if wanted && inside { LiveSession.shared.prepareScreenCall() }
+        if wanted && inside && approval == nil &&
+            !NSWorkspace.shared.isVoiceOverEnabled &&
+            (UserDefaults.standard.object(forKey: "live.notch.haptics") as? Bool ?? true) {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
         position()
     }
 
     private func updateNotch(on screen: NSScreen) {
-        let next = NotchLayout(screen: screen.frame, inset: screen.safeAreaInsets.top,
-                               left: screen.auxiliaryTopLeftArea, right: screen.auxiliaryTopRightArea)
+        let next = placement == .notch && (controls == nil || LiveSession.shared.fromPhone) ? notchLayout(screen) : nil
         guard next != layout else { return }
         clearNotch()
-        guard let next else { showFloatingControls(); return }
+        guard let next else { return }
         layout = next
-        if let input = editor { editor = nil; remove(input) }
         controls?.orderOut(nil)
         bubble?.orderOut(nil)
-        let view = NotchView(layout: next, state: notchState, live: LiveSession.shared) { [weak self] in
-            self?.setNotchTyping($0)
-        }
-        let frame = next.frame(expanded: false)
+        let view = NotchView(layout: next, state: notchState, live: LiveSession.shared)
+        let frame = next.frame(expanded: true)
         let island = panel(view, width: frame.width, height: frame.height)
         island.atScreenEdge = true
         island.delegate = self
@@ -223,40 +323,89 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         island.setFrame(frame, display: true)
         island.orderFrontRegardless()
         notch = island
-        let timer = Timer(timeInterval: 0.08, target: self, selector: #selector(trackPointer), userInfo: nil, repeats: true)
-        RunLoop.main.add(timer, forMode: .common)
-        hoverTimer = timer
     }
 
     @objc private func position() {
-        guard controls != nil, let screen = NSScreen.screens.first else { return }
+        guard launcherEnabled else { return }
+        let screens = NSScreen.screens
+        guard let screen = callScreen(screens) else {
+            clearNotch()
+            clearIdleBubble()
+            return
+        }
+        activeDisplay = displayID(screen)
+        let surfaces = placement.idleControls(hasNotch: notchLayout(screen) != nil)
+        if menuVisible != surfaces.menu { menuVisible = surfaces.menu }
+        if !surfaces.bubble || controls != nil { clearIdleBubble() }
         updateNotch(on: screen)
-        guard let bar = editor ?? controls else { return }
         let top = min(screen.visibleFrame.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
         func place(_ panel: BadgePanel?, _ y: CGFloat) {
             guard let panel else { return }
             panel.setFrameTopLeftPoint(NSPoint(x: round((layout?.center ?? screen.frame.midX) - panel.frame.width / 2), y: y))
         }
+        let textMode = LiveSession.shared.textMode && !LiveSession.shared.fromPhone
+        let reading = LiveSession.shared.writtenReplies
+        let menuOnly = placement == .menuBar && !textMode
+        if menuOnly {
+            for panel in [bubble, controls] { panel?.orderOut(nil) }
+            if !reading {
+                captions?.orderOut(nil)
+                place(approval, top - 12)
+                return
+            }
+        }
+        if surfaces.bubble && controls == nil {
+            if idleBubble == nil {
+                idleBubble = panel(IdleBubble(state: notchState), width: 60, height: 58)
+            }
+            place(idleBubble, top - 8)
+            idleBubble?.orderFrontRegardless()
+            return
+        }
         let bottom: CGFloat
-        if let layout, let notch {
-            let frame = layout.frame(expanded: notchState.expanded)
-            notch.setFrame(frame, display: true)
-            bottom = frame.minY
+        if menuOnly {
+            bottom = top - 6
+        } else if let layout, let notch {
+            // The window stays still. Animate the mask inside it so the text,
+            // camera gap and controls never get resized by the window server.
+            let frame = layout.frame(expanded: true)
+            if notch.frame != frame { notch.setFrame(frame, display: true) }
+            bottom = layout.frame(expanded: notchState.expanded).minY
         } else {
-            place(bubble, top)
-            place(bar, top - 48)
-            bottom = top - 48 - bar.frame.height
+            guard let bar = controls else { return }
+            let phone = LiveSession.shared.fromPhone
+            if !phone {
+                let voiceHeight: CGFloat = LiveSession.shared.standardAudio ? 84 : 44
+                let size = NSSize(width: textMode ? 440 : 258, height: textMode ? 98 : voiceHeight)
+                if bar.frame.size != size { bar.setContentSize(size) }
+            }
+            place(bubble, top - (phone ? 0 : 4))
+            let barTop = top - (phone ? 58 : 59)
+            place(bar, barTop)
+            if !bar.isVisible { bar.orderFrontRegardless() }
+            if let bubble, !bubble.isVisible { bubble.orderFrontRegardless() }
+            bottom = barTop - bar.frame.height
         }
         place(approval, bottom - 6)
-        place(captions, bottom - (approval.map { $0.frame.height + 6 } ?? 0))
+        let captionTop = bottom - (approval.map { $0.frame.height + 6 } ?? 0)
+        if let captions {
+            let height: CGFloat = textMode || reading ? 266 : 122
+            if captions.frame.height != height { captions.setContentSize(NSSize(width: 440, height: height)) }
+            if captionTop - captions.frame.height >= screen.visibleFrame.minY {
+                place(captions, captionTop)
+                if !captions.isVisible { captions.orderFrontRegardless() }
+            } else {
+                captions.orderOut(nil)
+            }
+        }
     }
 }
 
 private func working(_ status: String) -> Bool {
-    status.hasPrefix("Working") || status.hasPrefix("Sharing")
+    status == "Your turn" || status.hasPrefix("Working") || status.hasPrefix("Sharing")
 }
 
-private func controlWidth(_ status: String) -> CGFloat { working(status) ? 160 : 242 }
+private func controlWidth(sharing: Bool) -> CGFloat { sharing ? 436 : 278 }
 
 // Deterministic 440 × 186 pt composition for offline rendering. Runtime panels
 // reuse the two views separately so only the small control area takes clicks.
@@ -293,7 +442,7 @@ private struct LiveBubble: View {
         TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || live.muted)) { time in
             let still = reduceMotion || live.muted
             let phase = still ? 0.35 : time.date.timeIntervalSinceReferenceDate / 3.2
-            let pop = still ? 1 : min(1, max(0, time.date.timeIntervalSince(appeared) / 0.72))
+            let pop = still ? 1 : min(1, max(0, time.date.timeIntervalSince(appeared) / 0.44))
             let speaking = !still && time.date.timeIntervalSince(lastSpeech) < 0.7
             BadgeBubble(muted: live.muted, phase: phase, pop: pop, speaking: speaking,
                         onMute: { live.toggleMute() })
@@ -308,120 +457,263 @@ private struct LiveControls: View {
 
     var body: some View {
         BadgeControls(muted: live.muted, status: live.status, allowDesktop: live.allowDesktop,
-                      connecting: live.phase == .connecting,
+                      connecting: live.phase != .talking,
+                      quietReplies: live.quietReplies, onSpeaker: { live.quietReplies.toggle() },
                       onMute: { live.toggleMute() }, onStop: { live.stop() },
-                      onType: { LiveHUD.shared.beginTyping() })
+                      onType: {})
     }
 }
 
-private struct BrowserPrompt: View {
-    let decide: (Bool) -> Void
+private struct ModeBubble: View {
+    private static let mask = Bundle.main.url(forResource: "LiveMask", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+    @ObservedObject var live: LiveSession
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            WaterDrop(size: 10).accessibilityHidden(true)
-            Text("Open browser?").font(.system(size: 13, weight: .medium))
-            Button("Decline") { decide(false) }
-            Button("Open") { decide(true) }.buttonStyle(.borderedProminent)
+        Button {
+            LiveHUD.shared.releaseComposer()
+            live.setTextMode(!live.textMode)
+        } label: {
+            Group {
+                if let mask = Self.mask {
+                    Image(nsImage: mask).resizable().scaledToFit()
+                } else {
+                    WaterBadge(phase: 0.35, pop: 1, speaking: false)
+                }
+            }
+                .frame(width: 80, height: 72)
+                .opacity(live.muted && !live.textMode ? 0.6 : 1)
+                .scaleEffect(entered || reduceMotion ? 1 : 0.72)
+                .offset(y: entered || reduceMotion ? 0 : -14)
+                .contentShape(Circle().inset(by: 8))
         }
-        .frame(width: 292, height: 38)
-        .background(.regularMaterial, in: Capsule())
+        .buttonStyle(.plain)
+        .disabled(live.phase != .talking || live.changingMic || live.review != nil)
+        .accessibilityLabel(live.textMode ? "Switch to voice" : "Switch to silent text")
+        .help(live.textMode ? "Switch to voice" : "Switch to silent text")
+        .onAppear { entered = true }
+        .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.12), value: entered)
     }
 }
 
-private struct TypePrompt: View {
+private struct FloatingComposer: View {
     @ObservedObject var live: LiveSession
-    let finish: (String?) -> Void
     @State private var draft = ""
     @FocusState private var focused: Bool
-    private var message: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 8) {
-                TextField("Type a message", text: $draft)
-                    .textFieldStyle(.plain).font(.system(size: 16)).focused($focused)
-                    .onSubmit { if !message.isEmpty { finish(message) } }
-                Button { finish(message) } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .buttonStyle(.plain).disabled(message.isEmpty).accessibilityLabel("Send")
-                StopDisc { live.stop() }
+    private var canSend: Bool { live.canSubmitText && LiveProtocol.typed(draft) != nil }
+
+    private func send() {
+        guard canSend else { return }
+        focused = false
+        LiveHUD.shared.releaseComposer()
+        if live.submitText(draft) { draft = "" }
+    }
+
+    private var status: String {
+        if live.phase != .talking { return "Connecting…" }
+        if live.status == "Your turn" { return live.status }
+        if live.working { return "Working…" }
+        return live.muted ? "Muted" : "Talk or type"
+    }
+
+    private var voiceInput: some View {
+        HStack(spacing: 0) {
+            Button { live.toggleMute() } label: {
+                Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
+                    .font(.system(size: 16)).frame(width: 34, height: 36).contentShape(Rectangle())
             }
-            HStack {
+            .disabled(live.phase != .talking || live.changingMic)
+            .accessibilityLabel(live.muted ? "Unmute microphone" : "Mute microphone")
+            Button { live.setTextMode(true) } label: {
+                Text(status).font(.system(size: 16, weight: .medium))
+                    .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading).contentShape(Rectangle())
+            }.disabled(live.phase != .talking || live.changingMic || live.review != nil)
+            SpeakerControl(quiet: live.quietReplies) { live.quietReplies.toggle() }
+        }
+    }
+
+    private var textInput: some View {
+        HStack(spacing: 6) {
+            TextField("Message", text: $draft, prompt: Text(live.canSubmitText ? "Type a message" : status)
+                          .foregroundColor(.white.opacity(0.76)))
+                .textFieldStyle(.plain).focused($focused)
+                .font(.system(size: 17)).padding(.leading, 19)
+                .onSubmit(send)
+                .onExitCommand { focused = false; LiveHUD.shared.releaseComposer() }
+                .disabled(!live.canSubmitText)
+            Button(action: send) {
+                Image(systemName: "arrow.up.circle.fill")
+                    .font(.system(size: 25)).frame(width: 34, height: 34)
+                    .foregroundStyle(canSend ? Color.white : Color.white.opacity(0.38))
+            }.disabled(!canSend).accessibilityLabel("Send")
+        }
+    }
+
+    private var details: some View {
+        HStack(spacing: 12) {
+            if live.textMode {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    let left = max(0, live.secondsRemaining)
+                    let left = live.secondsRemaining
                     Text(String(format: "%d:%02d left", left / 60, left % 60)).monospacedDigit()
                 }
-                if live.allowDesktop { Label("Sharing screen", systemImage: "display") }
-                Spacer()
-                Button(live.muted ? "Unmute" : "Mute") { live.toggleMute() }
-                Button("Cancel") { finish(nil) }
+                if draft.utf8.count > 2048 {
+                    Text("Shorten message")
+                } else if live.status.contains("to use voice") {
+                    Text(live.status)
+                } else {
+                    Label("Silent", systemImage: "speaker.slash.fill")
+                }
+                Button("Voice") { live.setTextMode(false) }
+                    .disabled(live.changingMic || live.review != nil || live.phase != .talking)
+            } else if live.standardAudio {
+                Text("Audio only · Try headphones")
             }
-            .font(.caption).buttonStyle(.plain).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 15).frame(width: 424, height: 76)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-        .onExitCommand { finish(nil) }
-        .task { focused = true }
+        .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.86)
+        .padding(.horizontal, 15).frame(height: 32)
+        .background(Color(red: 0.05, green: 0.13, blue: 0.21).opacity(0.82), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.30)))
+    }
+
+    private var sharingStatus: String {
+        guard live.phase == .talking else { return "Starting video…" }
+        return live.handsFree ? "Sharing primary screen · Hands-free" : "Sharing primary screen"
+    }
+
+    var body: some View {
+        let typing = live.textMode
+        VStack(spacing: 8) {
+            HStack(spacing: 0) {
+                if typing { textInput } else { voiceInput }
+                if live.allowDesktop {
+                    Image(systemName: "display").font(.system(size: 14)).frame(width: 22)
+                        .accessibilityLabel(sharingStatus).help(sharingStatus)
+                }
+                Button { live.stop() } label: {
+                    Image(systemName: "stop.circle.fill").font(.system(size: 25))
+                        .frame(width: typing ? 40 : 36, height: 36).contentShape(Rectangle())
+                }.accessibilityLabel("End Live").help("End Live")
+            }
+            .padding(.trailing, typing ? 4 : 0)
+            .frame(width: typing ? 424 : 242, height: typing ? 46 : 36)
+            .background(Color(red: 0.09, green: 0.14, blue: 0.18).opacity(0.80), in: Capsule())
+            .background(.ultraThinMaterial)
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.37)))
+            .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
+            .contextMenu {
+                Button("Home") { ScubadiveHome.shared.show() }
+                Button("Canvas") { LiveWorkspace.shared.show() }
+                Button("History") { ScubadiveHome.shared.show(.history) }
+                Button("Settings…") { ScubadiveHome.shared.show(.settings) }
+            }
+            if typing || live.standardAudio { details }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .buttonStyle(.plain).foregroundStyle(.white).environment(\.colorScheme, .dark)
+        .offset(y: appeared || reduceMotion ? 0 : -9)
+        .opacity(appeared || reduceMotion ? 1 : 0)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: appeared)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: typing)
+        .onAppear {
+            appeared = true
+            if typing && live.canSubmitText { LiveHUD.shared.focusComposer(); focused = true }
+        }
+        .onChange(of: typing) { _, value in focused = value && live.canSubmitText }
+        .onChange(of: live.phase) { _, phase in
+            if phase == .talking, typing { LiveHUD.shared.focusComposer(); focused = true }
+        }
+        .onChange(of: live.canSubmitText) { _, ready in
+            if !ready { focused = false; LiveHUD.shared.releaseComposer() }
+        }
     }
 }
 
 private struct LiveCaptions: View {
     @ObservedObject var live: LiveSession
+    @AppStorage("live.showCaptions") private var showCaptions = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var user = false
-    @State private var visible = false
-    @State private var revision = 0
+    @State private var heard = false
+    @State private var reply = false
+    @State private var lastInput = Date.distantPast
+    @State private var lastOutput = Date.distantPast
 
     var body: some View {
-        BadgeCaption(text: visible ? (user ? live.heard : live.spoken) : "", user: user)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: revision)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: visible)
-            .onChange(of: live.heard) { _, _ in update(true) }
-            .onChange(of: live.spoken) { _, _ in update(false) }
-            .task(id: revision) {
-                guard visible else { return }
-                do { try await Task.sleep(for: .seconds(6)) } catch { return }
-                visible = false
+        VStack(spacing: 4) {
+            if live.textMode {
+                if !live.heard.isEmpty { BadgeCaption(text: live.heard, user: true) }
+                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
+            } else if live.writtenReplies {
+                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
+            } else if showCaptions {
+                if heard { BadgeCaption(text: live.heard, user: true) }
+                if reply { BadgeCaption(text: live.spoken, user: false) }
             }
-    }
-
-    private func update(_ isUser: Bool) {
-        user = isUser
-        visible = true
-        revision += 1
+        }
+        .padding(.top, 6)
+        .frame(width: 440, height: live.textMode || live.writtenReplies ? 266 : 122, alignment: .top)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: heard)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: reply)
+        .onChange(of: showCaptions) { _, _ in
+            heard = false
+            reply = false
+        }
+        .onChange(of: live.heard) { _, value in
+            guard showCaptions && !live.writtenReplies else { return }
+            if lastOutput.timeIntervalSinceNow < -0.75 { reply = false }
+            heard = !value.isEmpty
+            lastInput = Date()
+        }
+        .onChange(of: live.spoken) { _, value in
+            guard showCaptions && !live.writtenReplies else { return }
+            reply = !value.isEmpty
+            lastOutput = Date()
+        }
+        .task(id: lastInput) {
+            guard heard else { return }
+            // Let both lines coexist during interruptions. Once the user
+            // pauses, move the reply up into the space left by their words.
+            do {
+                try await Task.sleep(for: .milliseconds(850))
+                if !reply { try await Task.sleep(for: .milliseconds(1300)) }
+                heard = false
+            } catch {}
+        }
+        .task(id: lastOutput) {
+            guard reply else { return }
+            if lastInput.timeIntervalSinceNow < -0.85 { heard = false }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            reply = false
+        }
     }
 }
 
 private struct BadgeCaption: View {
     let text: String
     let user: Bool
-
-    private var latest: String {
-        var words = text.split(whereSeparator: { $0.isWhitespace }).suffix(13)
-        while words.count > 1 && words.joined(separator: " ").count > 78 { words = words.dropFirst() }
-        return String(words.joined(separator: " ").suffix(78))
-    }
+    var expanded = false
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.clear
-            if !latest.isEmpty {
-                Text(verbatim: latest)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundStyle(.black)
-                    .multilineTextAlignment(.center).lineLimit(2).truncationMode(.head)
-                    .contentTransition(.interpolate)
-                    .padding(.horizontal, 21).padding(.vertical, 11)
-                    .background(Color.white.opacity(user ? 0.86 : 0.97),
-                                in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(.white.opacity(0.20), lineWidth: 0.8))
-                    .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
-                    .padding(.horizontal, 12).padding(.top, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .accessibilityLabel((user ? "You. " : "Live. ") + latest)
+        if !text.isEmpty {
+            HStack(spacing: 9) {
+                Text(verbatim: String(text.suffix(expanded ? 360 : 84)))
+                    .accessibilityLabel((user ? "You, " : "Live, ") + text)
+                    .font(.system(size: expanded ? 16 : 18, weight: .medium))
+                    .foregroundStyle(user ? Color.white : Color(red: 0.05, green: 0.13, blue: 0.21)).lineLimit(expanded ? 9 : 2).truncationMode(.head)
             }
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 15).padding(.vertical, 7)
+            .background(user ? Color(white: 0.12).opacity(0.96) : .white,
+                        in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
+            .padding(.horizontal, 12)
+            .transition(.opacity)
         }
-        .frame(width: 440, height: 86)
     }
 }
 
@@ -452,9 +744,26 @@ private struct StopDisc: View {
         Button(action: action) {
             RoundedRectangle(cornerRadius: 2.2).fill(.black).frame(width: 10, height: 10)
                 .frame(width: 27, height: 27)
-                .background(.white, in: Circle()).contentShape(Circle())
+                .background(.white, in: Circle())
+                .frame(width: 40, height: 40).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel("End Live").help("End Live")
+    }
+}
+
+private struct SpeakerControl: View {
+    let quiet: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: quiet ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 40, height: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(quiet ? "Unmute replies" : "Mute replies")
+        .help(quiet ? "Unmute spoken replies on this Mac" : "Mute spoken replies on this Mac")
     }
 }
 
@@ -463,6 +772,8 @@ private struct BadgeControls: View {
     let status: String
     let allowDesktop: Bool
     var connecting = false
+    var quietReplies = false
+    var onSpeaker: () -> Void = {}
     let onMute: () -> Void
     let onStop: () -> Void
     let onType: () -> Void
@@ -470,29 +781,31 @@ private struct BadgeControls: View {
 
     var body: some View {
         let busy = working(status)
-        HStack(spacing: 6) {
+        HStack(spacing: 3) {
             Button(action: onMute) {
                 Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
                     .font(.system(size: 15, weight: .medium))
-                    .frame(width: 27, height: 27).contentShape(Circle())
+                    .frame(width: 40, height: 40).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel(muted ? "Unmute" : "Mute")
+            .buttonStyle(.plain).accessibilityLabel(muted ? "Unmute microphone" : "Mute microphone")
+            .help(muted ? "Unmute microphone" : "Mute microphone")
+            SpeakerControl(quiet: quietReplies, action: onSpeaker)
             if allowDesktop {
-                Image(systemName: "display").font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.orange).accessibilityLabel("Sharing primary screen")
+                Label(connecting ? "Starting video…" : "Sharing primary screen", systemImage: "display")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).fixedSize()
             }
             Button(action: onType) {
-                Text(connecting ? "Connecting…" : busy ? "Working" : muted ? "Type a message" : "Talk or type")
+                Text(connecting ? "Connecting…" : status == "Your turn" ? status : busy ? "Working" : muted ? "Type a message" : "Talk or type")
                     .font(.system(size: 15, weight: .medium)).lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: busy ? .center : .leading)
+                    .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(busy || connecting).accessibilityLabel(connecting ? "Connecting" : busy ? "Working" : "Type a message")
             StopDisc(action: onStop)
         }
         .foregroundStyle(.white)
-        .padding(.leading, 7).padding(.trailing, 4)
-        .frame(width: controlWidth(status), height: 35)
+        .padding(.horizontal, 2)
+        .frame(width: controlWidth(sharing: allowDesktop), height: 40)
         .background(Color(white: busy ? 0.12 : 0.33).opacity(busy ? 0.90 : 0.65), in: Capsule())
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.30), lineWidth: 0.8))
@@ -509,7 +822,7 @@ struct WaterBadge: View {
 
     private var scale: CGFloat {
         guard pop < 1 else { return 1 }
-        return CGFloat(1 - 0.82 * exp(-6.6 * pop) * cos(13.5 * pop))
+        return CGFloat(1 - 0.18 * exp(-5 * pop) * cos(8 * pop))
     }
 
     var body: some View {
@@ -521,8 +834,8 @@ struct WaterBadge: View {
                 AquaMask(phase: phase).scaleEffect(0.74).offset(y: 1)
             }
             .scaleEffect(scale)
-            .offset(y: -24 * pow(1 - pop, 4))
-            .opacity(min(1, pop * 7))
+            .offset(y: -8 * pow(1 - pop, 4))
+            .opacity(min(1, pop * 4))
             if pop < 1 {
                 ForEach(0..<8, id: \.self) { i in splash(i) }
             }
@@ -633,16 +946,13 @@ private struct AquaMask: View {
 
 @MainActor private final class NotchState: ObservableObject {
     @Published var expanded = false
-    @Published var typing = false
+    @Published var menuOpen = false
 }
 
 private struct NotchView: View {
     let layout: NotchLayout
     @ObservedObject var state: NotchState
     @ObservedObject var live: LiveSession
-    let type: (Bool) -> Void
-    @State private var draft = ""
-    @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -651,43 +961,71 @@ private struct NotchView: View {
                 WaterBadge(phase: 0.35, pop: 1, speaking: false)
                     .scaleEffect(min(0.44, (layout.height - 6) / 63))
                     .frame(width: 48, height: layout.height)
+                    .accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: layout.gap, height: layout.height)
                 HStack(spacing: 3) {
-                    if live.allowDesktop {
-                        Image(systemName: "display").font(.caption2).foregroundStyle(.orange)
-                            .accessibilityLabel("Sharing primary screen")
+                    if live.phase == .idle {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.mint)
+                            .accessibilityLabel("Scubadive ready")
+                    } else if live.phase == .closing {
+                        ProgressView().controlSize(.small).accessibilityLabel("Ending Live")
+                    } else {
+                        if live.allowDesktop {
+                            Image(systemName: "display").font(.caption2).foregroundStyle(.white)
+                                .accessibilityLabel(live.phase == .talking ? "Sharing primary screen" : "Starting video…")
+                        }
+                        Image(systemName: live.phase == .connecting ? "ellipsis" : live.muted ? "mic.slash.fill" : "waveform")
+                            .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !live.muted)
+                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .mint)
+                            .accessibilityLabel(live.phase == .connecting ? "Connecting" : live.muted ? "Muted" : "Live")
                     }
-                    Image(systemName: live.phase == .connecting ? "ellipsis" : live.muted ? "mic.slash.fill" : "waveform")
-                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !live.muted)
-                        .foregroundStyle(live.muted ? Color.orange : .mint)
-                        .accessibilityLabel(live.muted ? "Muted" : "Live")
                 }.frame(width: 48)
             }.frame(height: layout.height)
-            if state.expanded {
-                HStack(spacing: 10) {
+            controlArea
+                .frame(width: layout.frame(expanded: true).width - 32, height: 85)
+                .offset(y: state.expanded || reduceMotion ? 0 : -8)
+                .opacity(state.expanded ? 1 : 0)
+                .allowsHitTesting(state.expanded)
+                .accessibilityHidden(!state.expanded)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .foregroundStyle(.white).environment(\.colorScheme, .dark)
+        .frame(width: layout.frame(expanded: state.expanded).width,
+               height: layout.frame(expanded: state.expanded).height, alignment: .top)
+        .background(.black)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 24 : 12,
+                                          bottomTrailingRadius: state.expanded ? 24 : 12))
+        .animation(reduceMotion ? nil : .spring(duration: state.expanded ? 0.27 : 0.20, bounce: 0),
+                   value: state.expanded)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var sharingStatus: String {
+        if live.allowDesktop {
+            guard live.phase == .talking else { return "Starting video…" }
+            return live.fromPhone ? "Sharing primary screen · iPhone" : "Sharing primary screen"
+        }
+        return live.standardAudio ? "Audio only · Try headphones" : "Screen sharing off"
+    }
+
+    private var controlArea: some View {
+        VStack(spacing: 0) {
+            if live.phase == .idle || live.phase == .closing {
+                NotchLauncher(live: live, access: ScubadiveHome.shared.access, state: state)
+            } else {
+                HStack(spacing: 3) {
                     Button { live.toggleMute() } label: {
                         Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
-                            .foregroundStyle(live.muted ? Color.orange : .mint)
-                            .frame(width: 30, height: 34).contentShape(Rectangle())
-                    }.accessibilityLabel(live.muted ? "Unmute" : "Mute")
-                    if state.typing {
-                        TextField("Type a message", text: $draft)
-                            .textFieldStyle(.plain).focused($focused)
-                            .onSubmit {
-                                let message = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                guard !message.isEmpty else { return }
-                                draft = ""
-                                type(false)
-                                live.submitText(message)
-                            }
-                            .onExitCommand { draft = ""; type(false) }
-                            .task { focused = true }
-                    } else {
-                        Button { type(true) } label: {
-                            Text(live.phase == .connecting ? "Connecting…" : working(live.status) ? "Working" : live.muted ? "Mic off · Type a message" : "Talk or type")
-                                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading).contentShape(Rectangle())
-                        }.disabled(live.phase != .talking || working(live.status) || live.review != nil)
+                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .mint)
+                            .frame(width: 40, height: 40).contentShape(Rectangle())
                     }
+                    .accessibilityLabel(live.muted ? "Unmute microphone" : "Mute microphone")
+                    .help(live.muted ? "Unmute microphone" : "Mute microphone")
+                    SpeakerControl(quiet: live.quietReplies) { live.quietReplies.toggle() }
+                    Text(working(live.status) ? "Working…" : "Live on iPhone")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    NotchMenuButton(state: state).disabled(live.review != nil)
                     StopDisc { live.stop() }
                 }
                 .font(.system(size: 16, weight: .medium)).buttonStyle(.plain)
@@ -695,22 +1033,94 @@ private struct NotchView: View {
                 .background(Color(white: 0.14), in: Capsule())
                 .padding(.top, 4)
                 HStack {
-                    Text(live.allowDesktop ? "Sharing primary screen" : "Screen sharing off")
-                        .foregroundStyle(live.allowDesktop ? Color.orange : .white.opacity(0.8))
+                    Text(sharingStatus).foregroundStyle(.white.opacity(0.88))
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
                         let left = live.secondsRemaining
                         Text(live.phase == .connecting ? "Starting Live" : String(format: "%d:%02d left", left / 60, left % 60))
-                            .monospacedDigit().foregroundStyle(left <= 60 ? Color.orange : .white)
+                            .monospacedDigit().foregroundStyle(live.phase == .talking && left <= 60 ? Color.orange : .white)
                     }
                 }
                 .padding(.horizontal, 9).font(.system(size: 13)).frame(height: 37)
             }
         }
-        .padding(.horizontal, state.expanded ? 16 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white).environment(\.colorScheme, .dark)
-        .background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 24 : 12,
-                                                       bottomTrailingRadius: state.expanded ? 24 : 12))
+    }
+}
+
+private struct IdleBubble: View {
+    @ObservedObject var state: NotchState
+
+    var body: some View {
+        Button { state.menuOpen.toggle() } label: {
+            WaterBadge(phase: 0.35, pop: 1, speaking: false)
+                .scaleEffect(0.75).frame(width: 56, height: 56).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scubadive menu")
+        .help("Scubadive menu")
+        .popover(isPresented: $state.menuOpen, arrowEdge: .top) {
+            ControlPanel(session: .shared, live: .shared)
+        }
+    }
+}
+
+private struct NotchMenuButton: View {
+    @ObservedObject var state: NotchState
+
+    var body: some View {
+        Button { state.menuOpen.toggle() } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 18, weight: .medium))
+                .frame(width: 40, height: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scubadive menu")
+        .help("Scubadive menu")
+        .popover(isPresented: $state.menuOpen, arrowEdge: .top) {
+            ControlPanel(session: .shared, live: .shared)
+        }
+    }
+}
+
+private struct NotchLauncher: View {
+    @ObservedObject var live: LiveSession
+    @ObservedObject var access: LiveAccess
+    @ObservedObject var state: NotchState
+
+    var body: some View {
+        let closing = live.phase == .closing
+        HStack(spacing: 8) {
+            Button { LiveHUD.shared.startFromNotch() } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "waveform").foregroundStyle(.mint)
+                    Text(closing ? "Ending Live…" : access.ready ? "Start Live" : "Set up Live")
+                    Spacer()
+                    if !closing {
+                        Image(systemName: access.ready ? "play.circle.fill" : "arrow.right.circle.fill")
+                            .font(.system(size: 23)).foregroundStyle(.mint)
+                    }
+                }
+                .font(.system(size: 16, weight: .medium))
+                .padding(.leading, 14).padding(.trailing, 10).frame(height: 44)
+                .background(Color(white: 0.14), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .disabled(closing)
+            Button { ScubadiveHome.shared.show(.settings) } label: {
+                Image(systemName: "gearshape").font(.system(size: 17))
+                    .frame(width: 44, height: 44).background(Color(white: 0.14), in: Circle())
+            }.accessibilityLabel("Live settings")
+            NotchMenuButton(state: state)
+        }.buttonStyle(.plain).padding(.top, 4)
+        HStack {
+            if closing { Text("Microphone off") }
+            else if !access.ready { Text("Save an OpenAI API key in Settings") }
+            else {
+                Text(live.handsFree ? "Primary screen · Hands-free" : live.allowDesktop ? "Sharing primary screen" : "Screen sharing off")
+                    .foregroundStyle(Color.white.opacity(0.85))
+            }
+        }
+        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
+        .frame(maxWidth: .infinity, minHeight: 37, alignment: .leading).padding(.horizontal, 9)
     }
 }

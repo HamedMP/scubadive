@@ -77,6 +77,7 @@ enum AudioDevices {
         return !virtual.contains(output)
     }
 
+    static var currentOutput: String? { current(.output) }
     static var currentInput: String? { current(.input) }
 
     private struct Device {

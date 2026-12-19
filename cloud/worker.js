@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { account } from "./account.js";
 import { consume, live } from "./live.js";
 
 export class LiveInvite extends DurableObject {
@@ -11,6 +12,7 @@ export class LiveInvite extends DurableObject {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/account") return account(request, env);
     if (url.pathname === "/api/live") return live(request, env);
     const match = /^\/signal\/([a-f0-9]{64})$/.exec(url.pathname);
     if (!match || (url.search && url.search !== "?host") || request.method !== "GET") return new Response(null, {status:404});

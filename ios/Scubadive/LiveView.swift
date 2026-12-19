@@ -1,4 +1,6 @@
 import AVFoundation
+import ClerkKit
+import ClerkKitUI
 import SwiftUI
 @preconcurrency import WebRTC
 
@@ -41,45 +43,52 @@ private let liveAqua = Color(red: 0.34, green: 1, blue: 0.86)
 struct LiveView: View {
     @StateObject private var call = LiveCall()
     @ObservedObject var session: Session
-    @State private var hosted: Bool
+    private enum Source { case mac, camera, preview }
+    @State private var source: Source = .mac
+    private var hosted: Bool { source == .preview }
+    @State private var screenPosition = ScreenPosition()
+    @State private var previewPosition = ScreenPosition()
     @State private var invite = ""
-
-    init(session: Session) {
-        self.session = session
-        _hosted = State(initialValue: !session.canRequestLive)
-    }
-
+    @State private var details = false
+    @AppStorage("live.showTranscript") private var showTranscript = true
+    @AppStorage("live.showCanvas") private var showCanvas = true
     @State private var hint = LiveHint.load()
     @State private var hintStatus = ""
     @Environment(\.scenePhase) private var phase
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 18) {
-                    if call.phase == .idle {
-                        settings
-                    } else {
-                        activeCall
+            GeometryReader { proxy in
+                let compact = proxy.size.height < 670
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: compact ? 12 : 18) {
+                            if call.phase == .idle {
+                                settings(compact: compact)
+                            } else {
+                                activeCall
+                                if !call.notice.isEmpty { notice }
+                            }
+                        }
+                        .padding(.horizontal, 22).padding(.vertical, 16)
+                        .frame(maxWidth: 540)
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
                     }
-                    if !call.notice.isEmpty {
-                        Text(call.notice).font(.callout).multilineTextAlignment(.center)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: call.review?.nonce) { _, nonce in
+                        if let nonce { reader.scrollTo(nonce, anchor: .top) }
                     }
                 }
-                .padding(.horizontal, 22).padding(.vertical, 16)
-                .frame(maxWidth: 540)
-                .frame(maxWidth: .infinity)
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                callAction
-                    .frame(maxWidth: 496)
-                    .padding(.horizontal, 22).padding(.vertical, 12)
-                    .frame(maxWidth: .infinity)
-                    .background(.ultraThinMaterial)
+                if call.phase != .idle {
+                    callControls
+                        .frame(maxWidth: 496)
+                        .padding(.horizontal, 22).padding(.vertical, 12)
+                        .frame(maxWidth: .infinity)
+                        .background(.ultraThinMaterial)
+                }
             }
             .background {
                 RadialGradient(colors: [Color(red: 0.02, green: 0.35, blue: 0.41),
@@ -91,20 +100,36 @@ struct LiveView: View {
             .navigationTitle("Scubadive Live")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }.disabled(call.phase != .idle)
+                if call.phase == .idle {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { details = true } label: {
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .accessibilityLabel("Live settings")
+                    }
+                } else if call.phase == .talking {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Toggle("Transcript", isOn: $showTranscript)
+                            if call.controlsMac { Toggle("Canvas", isOn: $showCanvas) }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("Call display options")
+                    }
                 }
             }
+            .sheet(isPresented: $details) { options }
         }
         .fontDesign(.rounded)
         .preferredColorScheme(.dark)
         .tint(liveAqua)
-        .interactiveDismissDisabled(call.phase != .idle)
         .onChange(of: phase) { _, value in
             if value == .background {
                 invite = ""
                 call.stop(immediate: true)
             } else if value == .inactive {
+                if call.controlsMac && call.phase == .talking { call.stop(immediate: true) }
                 if call.phase == .talking && !call.muted { call.toggleMute() }
                 if call.camera != nil { call.stopCamera() }
             }
@@ -118,97 +143,181 @@ struct LiveView: View {
         }
     }
 
-    private var hostPicker: some View {
-        Picker("Call host", selection: $hosted) {
-            Text("Paired Mac").tag(false)
-            Text("Hosted preview").tag(true)
-        }
-        .onChange(of: hosted) { _, _ in invite = "" }
+    private var notice: some View {
+        Label(call.notice, systemImage: "info.circle.fill")
+            .font(.callout).multilineTextAlignment(.leading)
+            .padding(12).background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityElement(children: .combine)
     }
 
-    private var settings: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(spacing: 12) {
-                LiveOrb(size: 84)
-                Text("Talk to GPT-Live").font(.title.bold()).accessibilityAddTraits(.isHeader)
-            }
-            .multilineTextAlignment(.center).frame(maxWidth: .infinity)
-            if typeSize.isAccessibilitySize {
-                hostPicker.pickerStyle(.menu)
+    private func settings(compact: Bool) -> some View {
+        VStack(spacing: compact ? 12 : 20) {
+            Spacer(minLength: 4)
+            LiveOrb(size: compact ? 76 : 108)
+            Text("What can I help with?")
+                .font(.largeTitle.bold()).tracking(-0.7)
+                .accessibilityAddTraits(.isHeader)
+            if hosted {
+                SecureField("One-use Scubadive invite", text: $invite)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .keyboardType(.asciiCapable).privacySensitive()
+                    .padding(14).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 14))
+                Text("Use a short-lived 64-character invite. Scubadive receives setup details and your optional hint. The host pays for this call.")
+                    .font(.callout)
+            } else if session.hasMacPairing {
+                Label(session.canRequestLive ? "Mac connected" : "Start Live will reconnect to your Mac",
+                      systemImage: session.canRequestLive ? "checkmark.circle.fill" : "arrow.clockwise")
+                    .font(.subheadline.weight(.medium)).foregroundStyle(liveAqua)
+            } else if session.phase == .idle {
+                Text("Pair with Scubadive on your Mac to start a voice conversation.")
             } else {
-                hostPicker.pickerStyle(.segmented)
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                if hosted {
-                    SecureField("One-use Scubadive invite", text: $invite)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .keyboardType(.asciiCapable).privacySensitive()
-                        .padding(14).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 14))
-                    Text("Enter your host’s 64-character invite. It expires soon and clears when you start.")
-                        .font(.footnote)
-                    Text("Scubadive receives setup details and your optional hint. The preview host pays for the call.")
-                } else if session.canRequestLive {
-                    Text("Choose **Allow one phone call** in Live on your Mac. Your Mac receives setup details and your optional hint. Its OpenAI project pays for the call.")
-                } else {
-                    Text("Connect to the Mac menu app using WebRTC and mute the laptop feed. Private HTTPS and Tailscale don’t support Live setup.")
-                }
-                Text("Voice and optional camera video go directly to OpenAI. Live can’t control your Mac.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.85))
-            }
-            .font(.callout)
-            Divider()
-            DisclosureGroup("Where things are (optional)") {
-                VStack(alignment: .leading, spacing: 10) {
-                    TextField("Reports in Numbers → Recents. Keys on the counter.", text: $hint, axis: .vertical)
-                        .lineLimit(1...4).privacySensitive()
-                        .padding(12).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
-                        .onChange(of: hint) { _, value in
-                            if value.utf8.count > 300 { hint = LiveHint.clipped(value) }
-                        }
-                    Text("Shared with the selected host and OpenAI when you start. Remember saves it on this iPhone for future calls.")
-                        .font(.footnote)
-                    HStack {
-                        Button("Remember") { remember(hint) }.disabled(hint.isEmpty)
-                        Spacer()
-                        Button("Clear") { remember("") }
-                    }
-                    .buttonStyle(.bordered).controlSize(.large)
-                    if !hintStatus.isEmpty { Text(hintStatus).font(.footnote) }
-                }
-                .padding(.top, 8)
+                Text("Live needs WebRTC pairing. Open Skydive to manage your private HTTPS connection.")
             }
 
-            Divider()
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Calls end after 10 minutes or when you leave the app.")
-                    .foregroundStyle(.white.opacity(0.85))
-                Link("OpenAI pricing", destination: URL(string: "https://developers.openai.com/api/docs/models/gpt-live-1.2")!)
-                    .frame(minHeight: 44)
-            }.font(.footnote)
+            if source == .mac && session.hasMacPairing {
+                Text("OpenAI receives your voice, live Mac screen and requested snapshots. Review and approve actions here.")
+                    .font(.callout)
+            } else if source == .camera && session.hasMacPairing {
+                Text("Choose **Allow one phone camera call** on your Mac. Share the rear camera during Live without controlling your Mac.")
+                    .font(.callout)
+            }
+            if !call.notice.isEmpty { notice }
+            if !hint.isEmpty {
+                Button { details = true } label: {
+                    Label("Sharing a hint with the host and OpenAI", systemImage: "bookmark.fill")
+                        .font(.footnote).frame(minHeight: 44)
+                }
+            }
+            if hosted || session.hasMacPairing {
+                Button {
+                    call.start(session: session, invite: hosted ? invite : nil, hint: hint, mac: source == .mac)
+                    invite = ""
+                } label: {
+                    Label(source == .mac ? "Start Live" : "Start camera call", systemImage: "mic.fill")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .foregroundStyle(.black)
+                .disabled(!session.canOpenLive || !(hosted ? LiveCall.validInvite(invite) : session.canStartMacLive))
+                Text(source == .mac
+                     ? "Your Mac’s OpenAI project pays $0.07/min plus backend usage. Muting keeps screen sharing active."
+                     : hosted ? "Your voice and optional camera video go directly to OpenAI."
+                     : "Your Mac’s project pays for voice and optional video sent to OpenAI.")
+                    .font(.footnote).foregroundStyle(.white.opacity(0.86))
+            } else if session.phase == .idle {
+                Button { session.openPhone(pairForLive: true) } label: {
+                    Label("Pair Mac", systemImage: "qrcode.viewfinder")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).foregroundStyle(.black)
+            }
+
+            Menu {
+                Button("Control my Mac") { source = .mac; invite = "" }
+                Button("Phone camera call") { source = .camera; invite = "" }
+                Button("Use a preview invite") { source = .preview; invite = "" }
+            } label: {
+                Label(source == .mac ? "Other ways to call" : hosted ? "Hosted preview" : "Phone camera",
+                      systemImage: "chevron.down")
+                    .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            }
+            Spacer(minLength: 4)
+            Button { session.openPhone() } label: {
+                Label("Skydive", systemImage: "macbook.and.iphone")
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
+            }
+            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .accessibilityHint("Use your iPhone as a laptop microphone and manage pairing.")
         }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 396)
     }
 
-    @ViewBuilder private var callAction: some View {
-        if call.phase == .idle {
-            Button {
-                call.start(session: session, invite: hosted ? invite : nil, hint: hint)
-                invite = ""
-            } label: {
-                Label("Start Live", systemImage: "mic.fill")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 42)
+    private var options: some View {
+        NavigationStack {
+            Form {
+                LiveAccountSection()
+                Section {
+                    Toggle("Transcript", isOn: $showTranscript)
+                    Toggle("Canvas", isOn: $showCanvas)
+                } header: {
+                    Text("Call display")
+                } footer: {
+                    Text("Show recent speech and the latest Canvas from your Mac. Both clear from this phone when the call ends.")
+                }
+                Section("Calls") {
+                    Text("Keep your Mac unlocked. Pair over WebRTC and remember the phone. In Scubadive Settings, save your OpenAI API key and enable **Live control from trusted phone**.")
+                    Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. You approve each action request on your iPhone.")
+                    Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Calls end after 10 minutes or when you leave the app.")
+                    Link("OpenAI pricing", destination: URL(string: "https://developers.openai.com/api/docs/models/gpt-live-1.2")!)
+                }
+                Section("Memory") {
+                    DisclosureGroup("Where things are (optional)") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            TextField("Reports in Numbers → Recents. Keys on the counter.", text: $hint, axis: .vertical)
+                                .lineLimit(1...4).privacySensitive()
+                                .padding(12).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+                                .onChange(of: hint) { _, value in
+                                    if value.utf8.count > 300 { hint = LiveHint.clipped(value) }
+                                }
+                            Text("Shared with the selected host and OpenAI when you start. Remember saves it on this iPhone for future calls.")
+                                .font(.footnote)
+                            HStack {
+                                Button("Remember") { remember(hint) }.disabled(hint.isEmpty)
+                                Spacer()
+                                Button("Clear") { remember("") }
+                            }
+                            .buttonStyle(.bordered).controlSize(.large)
+                            if !hintStatus.isEmpty { Text(hintStatus).font(.footnote) }
+                        }
+                        .padding(.top, 8)
+                    }
+                }
+                Section {
+                    Link("Privacy", destination: URL(string: "https://scubadive.dev/privacy")!)
+                    Link("Help", destination: URL(string: "https://scubadive.dev/support")!)
+                }
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-            .foregroundStyle(.black)
-            .disabled(!session.canOpenLive || !(hosted ? LiveCall.validInvite(invite) : session.canRequestLive))
-        } else {
+            .navigationTitle("Live settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Done") { details = false } }
+        }
+        .tint(liveAqua)
+    }
+
+    // Keep mute and stop reachable while scrolling a long action review.
+    private var callControls: some View {
+        HStack(spacing: 12) {
+            if call.phase == .talking {
+                Button { call.toggleMute() } label: {
+                    controlLabel(call.muted ? "Unmute" : "Mute", icon: call.muted ? "mic.slash.fill" : "mic.fill")
+                        .foregroundStyle(.black)
+                        .background(call.muted ? Color.white : liveAqua, in: Capsule())
+                }
+                .accessibilityLabel(call.muted ? "Unmute microphone" : "Mute microphone")
+                .accessibilityHint(call.controlsMac || call.camera != nil ? "Video continues while muted." : "")
+            }
+            let title = call.phase == .talking ? "End call" : call.phase == .closing ? "Ending…" : "Cancel"
             Button(role: .destructive) { call.stop() } label: {
-                Label(call.phase == .talking ? "End call" : "Cancel", systemImage: "phone.down.fill")
-                    .font(.headline).frame(maxWidth: .infinity, minHeight: 42)
+                controlLabel(title, icon: "phone.down.fill")
+                    .foregroundStyle(.white)
+                    .background(Color(red: 0.78, green: 0.11, blue: 0.20), in: Capsule())
             }
-            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-            .tint(Color(red: 0.78, green: 0.11, blue: 0.20))
+            .accessibilityLabel(title)
             .disabled(call.phase == .closing)
         }
+        .buttonStyle(DivePressStyle())
+    }
+
+    private func controlLabel(_ title: String, icon: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            Label(title, systemImage: icon).fixedSize()
+            Text(title).fixedSize()
+            Image(systemName: icon)
+        }
+        .font(.headline)
+        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 52)
+        .contentShape(Capsule())
     }
 
     private func remember(_ text: String) {
@@ -219,6 +328,79 @@ struct LiveView: View {
         } catch { hintStatus = "Couldn’t update your saved hint." }
     }
 
+    private var macScreen: some View {
+        VStack(spacing: 8) {
+            Label("Sharing Mac screen with OpenAI", systemImage: "display")
+                .font(.subheadline.bold()).foregroundStyle(liveAqua)
+            if let frame = call.frame, phase == .active {
+                ScreenView(frame: frame, position: screenPosition)
+                    .aspectRatio(frame.size.width / max(frame.size.height, 1), contentMode: .fit)
+                    .frame(maxHeight: 288).clipShape(RoundedRectangle(cornerRadius: 14))
+                    .privacySensitive()
+            } else {
+                ProgressView("Waiting for Mac screen…").frame(minHeight: 130)
+            }
+        }
+    }
+
+    private func approval(_ request: LiveCall.Review) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
+        let parts = request.text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: String(parts[0])).font(.headline).accessibilityAddTraits(.isHeader)
+            if request.preview {
+                Color.black.aspectRatio(16 / 10, contentMode: .fit)
+                    .overlay {
+                        if let preview = call.preview, phase == .active {
+                            ScreenView(frame: preview, position: previewPosition)
+                                .accessibilityLabel("Action preview")
+                        } else {
+                            ProgressView("Loading action preview…")
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                Text("Pinch to zoom").font(.caption).foregroundStyle(.secondary)
+            }
+            if parts.count > 1 {
+                Text(verbatim: String(parts[1])).font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.84)).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { decisions(request) }.fixedSize(horizontal: true, vertical: false)
+                VStack(spacing: 8) { decisions(request) }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .disabled(call.deciding || phase != .active)
+        }
+        .padding(16)
+        .foregroundStyle(.white)
+        .background(Color(red: 0.03, green: 0.12, blue: 0.17).opacity(0.84), in: shape)
+        .background(.ultraThinMaterial, in: shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.24)))
+        .privacySensitive().id(request.nonce)
+        .onDisappear { previewPosition = ScreenPosition() }
+    }
+
+    @ViewBuilder private func decisions(_ request: LiveCall.Review) -> some View {
+        let ready = request.canApprove(hasPreview: call.preview != nil)
+        Button { call.decide(request, allow: false) } label: {
+            Text("Decline").font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .background(.white.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(DivePressStyle())
+        Button { call.decide(request, allow: true) } label: {
+            Text(verbatim: request.actionLabel).font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16).frame(minHeight: 44)
+                .foregroundStyle(Color(red: 0.03, green: 0.12, blue: 0.17))
+                .background(Color(red: 0.39, green: 0.94, blue: 0.85), in: Capsule())
+        }
+        .buttonStyle(DivePressStyle())
+        .disabled(!ready)
+        .opacity(ready ? 1 : 0.5)
+    }
+
     @ViewBuilder private var activeCall: some View {
         if call.phase == .talking {
             VStack(spacing: 6) {
@@ -226,26 +408,34 @@ struct LiveView: View {
                     .font(.title2.bold()).multilineTextAlignment(.center)
                 Text(call.startedAt, style: .timer).monospacedDigit().foregroundStyle(.secondary)
             }
+            if call.controlsMac {
+                if let request = call.review { approval(request) }
+                if call.review?.preview != true { macScreen }
+                else { Text("Mac screen sharing continues").font(.caption).foregroundStyle(.secondary) }
+            }
+            if phase == .active {
+                if showTranscript && !call.transcript.turns.isEmpty {
+                    TranscriptCard(transcript: call.transcript)
+                }
+                if showCanvas, let canvas = call.canvas {
+                    PhoneCanvasCard(page: canvas)
+                }
+            }
             if let camera = call.camera {
                 LivePreview(track: camera)
                     .frame(height: 230).clipShape(RoundedRectangle(cornerRadius: 22))
                     .privacySensitive()
                     .accessibilityLabel("Sharing rear camera with OpenAI")
             }
-            Button { call.toggleMute() } label: {
-                VStack(spacing: 18) {
-                    if call.camera == nil {
-                        LiveOrb(size: 146).saturation(call.muted ? 0.15 : 1)
-                    }
-                    Label(call.muted ? "Unmute" : "Mute", systemImage: call.muted ? "mic.slash.fill" : "mic.fill")
-                        .font(.headline).foregroundStyle(.black)
-                        .padding(.horizontal, 30).frame(minHeight: 52)
-                        .background(call.muted ? Color.white : liveAqua, in: Capsule())
+            if !call.controlsMac && call.camera == nil {
+                Button { call.toggleMute() } label: {
+                    Circle().fill(.clear).frame(width: 146, height: 146)
+                        .overlay { LiveOrb(size: 146).saturation(call.muted ? 0.15 : 1) }
+                        .contentShape(Circle())
                 }
-                .padding(.top, call.camera == nil ? 36 : 0)
+                .buttonStyle(DivePressStyle())
+                .accessibilityHidden(true) // Same action as the pinned microphone control.
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(call.muted ? "Unmute microphone" : "Mute microphone")
             if call.videoAvailable {
                 Button { call.toggleCamera() } label: {
                     if call.cameraPending { Label("Cancel camera", systemImage: "xmark") }
@@ -257,7 +447,7 @@ struct LiveView: View {
         } else {
             LiveOrb(size: 116).padding(.top, 42)
             ProgressView().tint(.white).controlSize(.large)
-            Text(call.phase == .closing ? "Finishing call…" : "Connecting…")
+            Text(call.phase == .closing ? "Finishing call…" : call.phase == .reconnecting ? "Connecting to your Mac…" : "Connecting…")
         }
     }
 }
@@ -290,6 +480,7 @@ private struct LiveOrb: View {
             drop(size * 0.09, x: -0.53, y: 0.14)
         }
         .frame(width: size, height: size)
+        .allowsHitTesting(false)
         .offset(y: reduceMotion ? 0 : floating ? -2 : 2)
         .animation(reduceMotion ? nil : .easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: floating)
         .onAppear { floating = true }
@@ -315,4 +506,37 @@ private struct LivePreview: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: RTCMTLVideoView, context: Context) {}
+}
+
+private struct LiveAccountSection: View {
+    @Environment(Clerk.self) private var clerk: Clerk?
+    @State private var authenticating = false
+
+    var body: some View {
+        if let clerk {
+            Section {
+                if clerk.user != nil {
+                    HStack {
+                        Text("Signed in")
+                        Spacer()
+                        UserButton()
+                            .accessibilityLabel("Manage account")
+                    }
+                } else {
+                    Button {
+                        authenticating = true
+                    } label: {
+                        Label("Sign in or create an account", systemImage: "person.crop.circle")
+                    }
+                }
+            } header: {
+                Text("Scubadive account")
+            } footer: {
+                Text("Signing in is optional. Pairing and Live calls work without an account.")
+            }
+            .sheet(isPresented: $authenticating) {
+                AuthView()
+            }
+        }
+    }
 }
