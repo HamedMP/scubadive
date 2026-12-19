@@ -14,7 +14,41 @@ struct LiveRoutingSmoke {
         return ["type": "response.event", "delegation_id": "offline", "event": event]
     }
 
+    // Exercise the serialized session, including phone overrides and scope.
+    private static func checkInstructions() {
+        for approval in LiveBehavior.Approvals.allCases {
+            for screen in [false, true] {
+                for phone in [false, true] {
+                    let local = LiveBehavior(approvals: approval)
+                    let behavior = phone ? local.forPhone(handsFree: approval == .handsFree) : local
+                    let wire = LiveProtocol(desktop: screen, memory: true, browsing: !phone, behavior: behavior)
+                    let session = wire.start(fromPhone: phone)["session"] as! JSON
+                    let voice = session["instructions"] as! String
+                    let backend = (session["delegation"] as! JSON)["responses"] as! JSON
+                    let policy = backend["instructions"] as! String
+                    let tools = Set((backend["tools"] as! [JSON]).map { $0["name"] as! String })
+                    // Default instructions only. Custom text has its own limit.
+                    precondition(voice.utf8.count <= 2100 && policy.utf8.count <= 4000)
+                    precondition(voice.contains("Stay silent") && voice.contains("halt silently"))
+                    precondition(voice.contains("Never ask for a second confirmation"))
+                    precondition(policy.contains("verified result") && policy.contains("Never bypass review"))
+                    for tool in ["open_browser", "update_canvas", "mac_desktop", "write_text", "open_app",
+                                 "browse_workspace", "annotate_screen", "find_memory", "remember_memory"] {
+                        precondition(policy.contains(tool) == tools.contains(tool), tool)
+                    }
+                    precondition(policy.contains("Never type moves as text") == screen)
+                    precondition(voice.contains("direction-only moves locally") == (screen && approval == .handsFree))
+                    let direct = screen && (approval == .handsFree || (!phone && approval == .guided))
+                    precondition(policy.contains("frame_id 0") == direct)
+                    precondition(voice.contains("Approvals appear on their phone") == (screen && phone && approval != .handsFree))
+                }
+            }
+        }
+        print("PASS 16 instruction and tool combinations across Mac and paired phone")
+    }
+
     private static func checkModels() {
+        checkInstructions()
         let suite = "dev.scubadive.models." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
