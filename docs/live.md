@@ -148,12 +148,12 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-In Mac preview build 48, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
+In Mac preview build 49, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
 
-After you send, a small orange mask appears near the original caret or, if unavailable, the pointer. The label shows when Live is writing. Click the mask to end the call. It disappears when you switch apps, the task finishes or Live needs approval. The call stays open. Click **Text Live** to reveal the full controls.
+Control + S puts an orange mask beside the original caret. If the editor does not provide a position, the mask appears near the pointer. With no selection, a small **Ask…** field expands as you type. After you send, a label above the mask shows when Live is writing. Click the label to end the call. If you switch apps, the task finishes or Live needs approval, the mask disappears and the call stays open. Click **Text Live** to reveal the full controls.
 
 <img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="342">
-<img src="images/mac-handoff-writing.png" alt="Writing status above the orange mask" width="96">
+<img src="images/mac-handoff-writing.png" alt="Writing status above the orange mask in a sample message field" width="256">
 
 ### Direct tools
 

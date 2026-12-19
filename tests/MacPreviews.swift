@@ -33,6 +33,12 @@ enum PreviewKeyStore: LiveKeyStore {
                     guard let badge = HandoffLayout.badge(at: caret, visible: frame) else {
                         fatalError("Missing caret marker")
                     }
+                    let mark = HandoffLayout.mark(at: caret, visible: frame)
+                    precondition(frame.contains(mark) && !mark.intersects(caret))
+                    for size in [CGSize(width: 92, height: 24), CGSize(width: 108, height: 26), CGSize(width: 246, height: 50)] {
+                        guard let bubble = HandoffLayout.badge(at: caret, visible: frame, size: size) else { fatalError() }
+                        precondition(frame.contains(bubble) && !bubble.intersects(caret) && !bubble.intersects(mark))
+                    }
                     precondition(frame.contains(badge) && !badge.intersects(caret))
                     for selected in [true, false] {
                         let composer = HandoffLayout.composer(at: caret.origin, selection: selected, visible: frame)
@@ -41,6 +47,10 @@ enum PreviewKeyStore: LiveKeyStore {
                 }
             }
         }
+        precondition(LiveHandoff.allowedAttribute("AXSubrole", "AXSearchField"))
+        precondition(!LiveHandoff.allowedAttribute("AXSubrole", "AXSecureTextField"))
+        precondition(!LiveHandoff.allowedAttribute("AXProtectedContent", true))
+        precondition(!LiveHandoff.allowedAttribute("AXSubrole", "AXUnknown"))
         print("PASS caret and composer placement on two displays")
         try await save(LivePrivacy(live: live).environment(\.colorScheme, .dark).background(OceanBackdrop().overlay(Color.black.opacity(0.45))),
                        name: "privacy", width: 640, height: 556)
@@ -54,13 +64,13 @@ enum PreviewKeyStore: LiveKeyStore {
             let notch = NotchView(layout: layout, state: NotchState(), live: live)
             try await save(notch.background(OceanBackdrop()), name: "notch-idle", width: 420, height: 80)
         }
-        try await save(HandoffProgress(live: live, stop: {}).background(OceanBackdrop()), name: "handoff-progress", width: 96, height: 44)
+        try await save(example(live), name: "handoff-progress", width: 256, height: 80)
         try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: false, available: false,
                                      advance: {}, setup: {}, close: {}), name: "tour-first", width: 580, height: 300)
-        for (selection, name, height) in [("", "handoff", 60), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
+        for (selection, name, height) in [("", "handoff", 26), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
             let editor = HandoffView(live: live, selection: selection, hint: "")
             try await save(editor.environment(\.colorScheme, selection.isEmpty ? .light : .dark),
-                           name: name, width: selection.isEmpty ? 264 : 342, height: CGFloat(height))
+                           name: name, width: selection.isEmpty ? 108 : 342, height: CGFloat(height))
         }
         let domain = "dev.scubadive.test.shortcuts." + UUID().uuidString
         let store = UserDefaults(suiteName: domain)!
@@ -109,7 +119,18 @@ enum PreviewKeyStore: LiveKeyStore {
 
         live.previewHandoff()
         try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-mini", width: 164, height: 36)
-        try await save(HandoffProgress(live: live, stop: {}).background(OceanBackdrop()), name: "handoff-writing", width: 96, height: 44)
+        try await save(example(live), name: "handoff-writing", width: 256, height: 80)
+    }
+
+    private static func example(_ live: LiveSession) -> some View {
+        ZStack(alignment: .topLeading) {
+            Color.black
+            RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.13)).frame(width: 246, height: 42).offset(x: 8, y: 29)
+            Text("Message").foregroundStyle(.secondary).font(.system(size: 15)).offset(x: 43, y: 40)
+            Rectangle().fill(.white).frame(width: 1, height: 18).offset(x: 42, y: 41)
+            CaretMask().offset(x: 45, y: 40)
+            HandoffProgress(live: live, stop: {}).offset(x: 26, y: 3)
+        }.environment(\.colorScheme, .dark)
     }
 
     private static func save(_ view: some View, name: String, width: CGFloat, height: CGFloat) async throws {
@@ -126,7 +147,7 @@ enum PreviewKeyStore: LiveKeyStore {
             throw CocoaError(.fileReadCorruptFile)
         }
         host.cacheDisplay(in: host.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]), png.count > 4096 else {
+        guard let png = rep.representation(using: .png, properties: [:]), png.count > 1024 else {
             throw CocoaError(.fileReadCorruptFile)
         }
         try png.write(to: URL(fileURLWithPath: "target/previews/" + name + ".png"))
