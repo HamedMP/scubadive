@@ -411,6 +411,26 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let pc = peer, !started, !ending else { return }
         started = true
         diagnostic?("Video negotiated. Waiting for the first primary display frame.")
+        startVideo(pc, initial: event)
+    }
+
+    // Audio and the data channel stay connected. A new source on return
+    // keeps queued pre-handoff frames out of the resumed stream.
+    private var videoGeneration = 0
+
+    func setScreenShared(_ shared: Bool) -> Bool {
+        guard let pc = peer, !ending, videoReady else { return false }
+        if shared {
+            guard startStream == nil, LiveDisplay.canCapture(primary) else { return false }
+            startVideo(pc, initial: nil)
+        } else {
+            stopVideo()
+        }
+        return true
+    }
+
+    private func startVideo(_ pc: RTCPeerConnection, initial event: [String: Any]?) {
+        let generation = videoGeneration
         screenWatch = Task { [weak self, weak pc] in
             let deadline = ContinuousClock.now.advanced(by: .seconds(8))
             var nextReport = ContinuousClock.now
@@ -457,7 +477,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                     self.fail("Screen video stopped sending. Check your connection and start Live again.")
                     return
                 }
-                if !self.videoReady {
+                if !self.videoReady, let event {
                     self.videoReady = true
                     self.setMuted(self.muted)
                     guard self.peer === pc else { return }
@@ -473,6 +493,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             do {
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 try check(pc)
+                guard generation == videoGeneration else { return }
                 guard CGPreflightScreenCaptureAccess(), CGMainDisplayID() == primary,
                       let screen = content.displays.first(where: { $0.displayID == primary }),
                       screen.width > 0, screen.height > 0 else { throw Failure("Primary display unavailable.") }
@@ -500,7 +521,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 let source = Self.factory.videoSource(forScreenCast: true)
                 let output = LiveDisplay(display: primary, source: source) { [weak self = self, weak pc = pc] reason in
                     DispatchQueue.main.async {
-                        guard let self, let pc, self.peer === pc, !self.ending else { return }
+                        guard let self, let pc, self.peer === pc, !self.ending, self.videoGeneration == generation else { return }
                         self.fail(reason)
                     }
                 }
@@ -516,9 +537,9 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 display = output
                 stream = capture
                 try await capture.startCapture()
-                if peer !== pc || ending { try? await capture.stopCapture() }
+                if peer !== pc || ending || generation != videoGeneration { try? await capture.stopCapture() }
             } catch {
-                if peer === pc && !ending { fail("Couldn’t share the primary display. Check Screen Recording access.") }
+                if peer === pc && !ending && generation == videoGeneration { fail("Couldn’t share the primary display. Check Screen Recording access.") }
             }
         }
     }
@@ -585,16 +606,21 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         ending = true
         applyOutputPolicy()
         videoReady = false
+        mic?.isEnabled = false
+        audioSender?.track = nil
+        mic = nil
+        stopVideo()
+    }
+
+    private func stopVideo() {
+        videoGeneration += 1
         screenWatch?.cancel()
         screenWatch = nil
         startStream?.cancel()
         startStream = nil
-        mic?.isEnabled = false
-        video?.isEnabled = false
         display?.stop()
-        audioSender?.track = nil
+        video?.isEnabled = false
         videoSender?.track = nil
-        mic = nil
         video = nil
         display = nil
         if let capture = stream {

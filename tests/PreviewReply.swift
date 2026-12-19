@@ -109,3 +109,72 @@ extension LiveSession {
         spoken = "I circled the fish on your screen."
     }
 }
+
+extension LiveSession {
+    func checkBringBack() {
+        let workspace = LiveWorkspace.shared
+        workspace.hide()
+        workspace.endCall()
+        // Start a new workspace without any panels to restore.
+        taskScreen = .here
+        moveTask()
+        precondition(offscreen && canBringBack)
+        bringTaskHere()
+        precondition(taskScreen == .here && !needsDesktop && workspace.readerImage == nil)
+        print("PASS workspace return and preview cleanup")
+    }
+
+    func previewOffer() {
+        phase = .talking
+        wire = LiveProtocol(desktop: true, memory: false, browsing: true, behavior: .init(approvals: .handsFree))
+        working = true
+        textMode = false
+        spoken = ""
+        taskScreen = .offer
+    }
+
+    func checkTaskScreen() async throws {
+        let session = LiveSession()
+        session.previewOffer()
+        session.dismissOffer()
+        precondition(session.taskScreen == .here)
+        session.desktopCommand = true
+        session.moveTask()
+        precondition(!session.offscreen)
+        session.desktopCommand = false
+        session.moveTask()
+        precondition(session.offscreen && !session.handsFree)
+        session.handle(["type":"session.input_transcript.delta", "delta":"Open my browser"])
+        precondition(session.shortcutTask == nil)
+        let shortcut = LiveDirect(["action":"run_shortcut", "text":"Offline fixture", "folder":""])!
+        let calls: [LiveProtocol.Call] = [.desktop("shot", 0, [["type":"screenshot"]]),
+            .desktop("keys", 0, [["type":"keypress", "keys":["left"]]]), .write("edit", "never"),
+            .openBrowser("launch"), .openApp("app", LiveApp(rawValue: "Notes")!), .direct("shortcut", shortcut)]
+        for call in calls {
+            precondition(call.needsMacScreen != nil)
+            let result = try await session.process(call)
+            let item = result["item"] as! JSON
+            precondition((item["output"] as! String).contains("No Mac access"))
+        }
+        let doc = LiveCanvas(title: "Lisbon offsite", text: "Monday · Team planning", style: .checklist,
+                             items: ["Confirm the meeting room", "Review the travel budget", "Draft the agenda"], drawing: [])
+        _ = try await session.process(.canvas("note", doc))
+        precondition(session.taskCanvas == doc && !LiveWorkspace.shared.canvasVisible)
+        let workspace = LiveWorkspace.shared
+        let browser = workspace.browse()
+        precondition(browser.web.window?.isVisible == false)
+        _ = try await browser.run(#"{"action":"navigate","url":"https://example.org/"}"#)
+        let page = try await browser.run(#"{"action":"read","url":""}"#)
+        precondition((page["excerpt"] as? String)?.contains("Travel budget") == true)
+        workspace.refreshReader()
+        for _ in 0..<50 where workspace.readerImage == nil { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(workspace.readerImage != nil && browser.web.window?.isVisible == false)
+        print("PASS hidden WebKit page, text extraction and preview")
+        taskScreen = .away
+        liveCanvas = session.liveCanvas
+        taskReply = "I’ve drafted the agenda. I’m checking the budget next."
+        session.offerTimer?.cancel()
+        offerTimer?.cancel()
+        print("PASS isolated Canvas, Mac screenshot, app, browser, shortcut, arrow and text boundaries")
+    }
+}

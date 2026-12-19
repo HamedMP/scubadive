@@ -275,7 +275,9 @@ import SwiftUI
             } else {
                 Text(verbatim: live.status).font(.title3)
                 HStack {
-                    Button("Back to bubble") { home.returnToBubble() }
+                    if live.offscreen {
+                        Button("Show workspace") { LiveHUD.shared.previewTask(true) }
+                    } else { Button("Back to bubble") { home.returnToBubble() } }
                     Button("End Live", role: .destructive) { live.stop() }
                 }.controlSize(.large).disabled(live.phase == .closing)
             }

@@ -132,6 +132,12 @@ enum PreviewKeyStore: LiveKeyStore {
         try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-mini", width: size.width, height: size.height)
         live.previewHandoff(writing: false)
         try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-ready", width: size.width, height: size.height)
+        live.previewOffer()
+        try await save(TaskScreenView(live: live), name: "task-offer", width: 610, height: 48)
+        try await live.checkTaskScreen()
+        try await save(TaskScreenView(live: live), name: "task-screen", width: 620, height: 388)
+        live.checkBringBack()
+        LiveRTC.checkWorkspacePause()
     }
 
     private static func checkDraft(_ live: LiveSession) async throws {

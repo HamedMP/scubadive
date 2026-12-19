@@ -69,7 +69,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
     var handsFree: Bool {
-        (!fromPhone || wire.behavior.phoneHandsFree) && allowDesktop && (phase == .idle ? preferredApprovals : wire.behavior.approvals) == .handsFree
+        !offscreen && (!fromPhone || wire.behavior.phoneHandsFree) && allowDesktop && (phase == .idle ? preferredApprovals : wire.behavior.approvals) == .handsFree
     }
 
     private var usesTargetChecks: Bool {
@@ -95,8 +95,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
     @Published var allowBrowsing = false
     private var directions = LiveDirections()
-    private var autoplay: Task<Void, Never>?
-    private var arrowTask: Task<Void, Never>?
+    @Published private var autoplay: Task<Void, Never>?
+    @Published private var arrowTask: Task<Void, Never>?
     private var pendingArrows = [String]()
     private var lastHeard = 0
     private var lastSpoken = 0
@@ -108,8 +108,99 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var idleStatus: String { textMode ? "Type a message" : muted ? "Muted · Session still active" : "Listening" }
     @Published private(set) var writing = false
     @Published private(set) var working = false {
-        didSet { if phase == .talking { status = working ? "Working" : idleStatus } }
+        didSet {
+            if phase == .talking { status = working ? "Working" : idleStatus }
+            if working != oldValue { scheduleOffer() }
+        }
     }
+    enum TaskScreen { case here, offer, away }
+    @Published private(set) var taskScreen = TaskScreen.here
+    @Published private(set) var taskActivity = [String]()
+    @Published private(set) var needsDesktop = false
+    @Published private(set) var taskReply = ""
+    var offscreen: Bool { taskScreen == .away }
+    var canMoveTask: Bool {
+        phase == .talking && wire.desktop && !fromPhone && review == nil && !desktopCommand &&
+            arrowTask == nil && autoplay == nil && !changingMic
+    }
+    var canBringBack: Bool { canMoveTask && command == nil }
+    var taskCanvas: LiveCanvas? {
+        guard liveCanvas?.document == LiveWorkspace.shared.canvas else { return nil }
+        return liveCanvas?.document
+    }
+
+    private var offerTimer: Task<Void, Never>?
+    private var offered = false
+    private var lastToolNeedsDesktop = false
+
+    private func scheduleOffer() {
+        offerTimer?.cancel()
+        offerTimer = nil
+        guard working else {
+            dismissOffer()
+            lastToolNeedsDesktop = false
+            return
+        }
+        if offscreen { taskReply = ""; needsDesktop = false }
+        guard !offered, !offscreen, !fromPhone, wire.desktop, phase == .talking else { return }
+        offerTimer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(12)) } catch { return }
+            // Wait out a pending review or a short input batch. Never offer
+            // to move a task that still depends on a foreground Mac app.
+            for _ in 0..<18 {
+                guard let self, self.working, !self.offscreen, !self.offered else { return }
+                if self.canMoveTask && !self.lastToolNeedsDesktop { break }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            }
+            guard let self, self.working, self.canMoveTask, !self.lastToolNeedsDesktop else { return }
+            self.offered = true
+            self.taskScreen = .offer
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            self.dismissOffer()
+        }
+    }
+
+    func dismissOffer() {
+        if taskScreen == .offer { taskScreen = .here }
+    }
+
+    func moveTask() {
+        guard canMoveTask, !offscreen, LiveWorkspace.shared.separateScreen() else { return }
+        guard rtc?.setScreenShared(false) == true else {
+            LiveWorkspace.shared.bringBack()
+            stop("Couldn’t pause sharing. Live stopped.")
+            return
+        }
+        offered = true
+        offerTimer?.cancel()
+        cancelVoiceInput()
+        snapshotTimer?.cancel()
+        directions = LiveDirections()
+        desktop.endSession()
+        LiveAnnotation.clear()
+        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
+        appObserver = nil
+        taskScreen = .away
+        spoken = ""
+        needsDesktop = false
+        taskReply = ""
+        history.add(.session, "Separate workspace · Mac video and input paused")
+    }
+
+    func bringTaskHere() {
+        guard offscreen, canBringBack else { return }
+        guard rtc?.setScreenShared(true) == true else {
+            stop("Couldn’t resume screen sharing. Live stopped.")
+            return
+        }
+        desktop = LiveDesktop()
+        taskScreen = .here
+        needsDesktop = false
+        observeDesktop()
+        LiveWorkspace.shared.bringBack()
+        history.add(.session, "Primary screen sharing resumed")
+    }
+
     private var wire = LiveProtocol(desktop: false, memory: false)
     private var desktop = LiveDesktop()
     private var snapshotID = 0
@@ -136,7 +227,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         guard instantConnect, phase == .idle, allowDesktop, standby == nil,
               LiveShortcuts.shared.desktopActive, CGPreflightScreenCaptureAccess(),
               let key = try? LiveKeychain.read(interactive: false) else { return }
-        let config = LiveProtocol(desktop: true, memory: storeReady && allowMemory, browsing: allowBrowsing, behavior: .local(),
+        let config = LiveProtocol(desktop: true, memory: storeReady && allowMemory, browsing: true, behavior: .local(),
                                   google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
         guard let session = config.start()["session"] as? JSON else { return }
         let peer = LiveRTC()
@@ -160,7 +251,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var phoneScreen = LiveDesktop()
     private var sentPreview: UUID?
     private var phoneEventIDs = Set<String>()
-    private var command: Task<Void, Never>?
+    @Published private var command: Task<Void, Never>? {
+        didSet { if command == nil { desktopCommand = false } }
+    }
+    @Published private var desktopCommand = false
     private var shortcutTask: Task<Void, Never>?
     private var expiredDelegations = Set<String>()
     private var arrowDelegation: String?
@@ -376,7 +470,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         muted = textMode
         audio.quietReplies = textMode || quietReplies
         lastOutbound = ""
-        wire = LiveProtocol(desktop: allowDesktop, memory: storeReady && allowMemory, browsing: allowBrowsing, behavior: .local(),
+        wire = LiveProtocol(desktop: allowDesktop, memory: storeReady && allowMemory, browsing: allowDesktop || allowBrowsing, behavior: .local(),
                                   google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
         history.diagnostic(wire.behavior.modelDiagnostic)
         history.add(.approval, "Mac action reviews · " + wire.behavior.approvals.label)
@@ -653,6 +747,16 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             pendingHandoff = nil
             if !submitText(message) { status = "Couldn’t send the handoff." }
         }
+        observeDesktop()
+        lastHeard = 0
+        lastSpoken = 0
+        history.diagnostic("Call timer · " + callTimer.label)
+        if let seconds = callTimer.seconds {
+            arm(seconds) { self.stop("Live ended at your \(self.callTimer.rawValue)-minute timer.") }
+        }
+    }
+
+    private func observeDesktop() {
         if wire.desktop {
             desktop.watchInput(includeMotion: handsFree) { [weak self] in
                 self?.directions.invalidateDecision()
@@ -669,16 +773,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 object: nil, queue: .main) { [weak self] notification in
                 let name = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.localizedName
                 MainActor.assumeIsolated {
-                    guard let self, self.run == id, self.phase == .talking else { return }
+                    guard let self, self.run == id, self.phase == .talking, !self.offscreen else { return }
                     self.history.app(name)
                 }
             }
-        }
-        lastHeard = 0
-        lastSpoken = 0
-        history.diagnostic("Call timer · " + callTimer.label)
-        if let seconds = callTimer.seconds {
-            arm(seconds) { self.stop("Live ended at your \(self.callTimer.rawValue)-minute timer.") }
         }
     }
 
@@ -713,6 +811,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 responseStart = nil
             }
             working = true
+            desktopCommand = true
+            dismissOffer()
             history.add(.action, "Voice shortcut · " + shortcut.rawValue)
             command = Task {
                 guard run == id, !Task.isCancelled else { return }
@@ -1024,6 +1124,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             heard = String((heard + (event["delta"] as? String ?? "")).suffix(240))
         case "session.output_transcript.delta":
             if directions.ownsTurn { return }
+            if offscreen { taskReply = "" }
             if fallbackReply { spoken = ""; fallbackReply = false }
             if let start = event["start_ms"] as? Int, start - lastSpoken > 1500 { spoken = "" }
             lastSpoken = event["end_ms"] as? Int ?? lastSpoken
@@ -1065,6 +1166,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 if nested == "response.output_item.done", let item = body["item"] as? JSON,
                    item["type"] as? String == "message", let parts = item["content"] as? [JSON] {
                     let text = parts.compactMap { $0["text"] as? String }.joined()
+                    if offscreen && !text.isEmpty { taskReply = String(text.prefix(3000)) }
                     if textMode || writtenReplies, !text.isEmpty, spoken.isEmpty || fallbackReply {
                         spoken = text
                         fallbackReply = true
@@ -1154,6 +1256,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         let requested = ContinuousClock.now
         shortcutTask?.cancel()
         shortcutTask = nil
+        lastToolNeedsDesktop = call.needsMacScreen != nil
+        desktopCommand = lastToolNeedsDesktop && !offscreen
+        if desktopCommand { dismissOffer() }
+        if !fromPhone && !lastToolNeedsDesktop {
+            taskActivity = Array((taskActivity + [call.activity]).suffix(5))
+            needsDesktop = false
+        }
         history.diagnostic("Tool requested · " + call.toolName)
         history.add(.action, call.activity)
         command = Task {
@@ -1200,6 +1309,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func process(_ call: LiveProtocol.Call) async throws -> JSON {
         try Task.checkCancellation()
+        if offscreen, let id = call.needsMacScreen {
+            needsDesktop = true
+            history.add(.result, "Mac input and capture paused")
+            return try LiveProtocol.result(id, fields: ["applied": false,
+                "reason": "Separate screen. No Mac access. Continue the same goal with browse_workspace for known public pages, update_canvas or read-only tools. If a Mac app is required, explain briefly and wait. Do not retry."])
+        }
         switch call {
         case .desktop(let id, let frameID, let actions):
             // A standalone wait requests a fresh view without desktop input.
@@ -1347,8 +1462,17 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             if visible { workspace.show() } else { workspace.hide() }
             return try LiveProtocol.result(id, fields: ["displayed": workspace.canvasVisible])
         case .browse(let id, let arguments):
+            guard allowBrowsing || offscreen else {
+                return try LiveProtocol.result(id, fields: ["error": "Reader disabled on primary screen. Do not retry."])
+            }
             if let url = try LiveBrowser.preview(arguments) {
-                guard try await allowRoutineOrReview(false, "Visit in Scubadive’s browser?", url, button: "Visit once") else {
+                let approved: Bool
+                if offscreen && !allowBrowsing {
+                    approved = await confirm("Visit in Scubadive’s reader?", url, button: "Visit once")
+                } else {
+                    approved = try await allowRoutineOrReview(false, "Visit in Scubadive’s browser?", url, button: "Visit once")
+                }
+                guard approved else {
                     return try LiveProtocol.result(id, fields: ["approved": false])
                 }
             }
@@ -1357,6 +1481,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             let browser = LiveWorkspace.shared.browse()
             do {
                 let fields = try await browser.run(arguments)
+                try Task.checkCancellation()
+                if offscreen { LiveWorkspace.shared.refreshReader() }
                 history.add(.result, "Workspace request completed")
                 return try LiveProtocol.result(id, fields: fields)
             } catch {
@@ -1575,6 +1701,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private func stopLocal() {
+        offerTimer?.cancel()
+        offerTimer = nil
+        offered = false
+        taskScreen = .here
+        taskActivity = []
+        taskReply = ""
+        needsDesktop = false
+        lastToolNeedsDesktop = false
         pendingHandoff = nil
         compactHandoff = false
         writing = false

@@ -272,11 +272,17 @@ struct MenuApp: App {
                             }
                         }
                     }
-                    if live.allowDesktop && live.phase != .closing {
+                    if live.offscreen {
+                        Button("Show separate workspace") { LiveHUD.shared.previewTask(true) }
+                        Label("Mac video and input paused", systemImage: "rectangle.on.rectangle")
+                    } else if live.allowDesktop && live.phase != .closing {
+                        if !live.fromPhone {
+                            Button("Move to separate workspace") { live.moveTask() }.disabled(!live.canMoveTask)
+                        }
                         Label(live.handsFree ? "Sharing screen · Hands-free" : live.phase == .talking ? "Sharing primary screen" : "Starting video…", systemImage: "display")
                     }
                 }
-                if live.phase == .talking && live.allowBrowsing {
+                if live.phase == .talking && live.allowBrowsing && !live.offscreen {
                     Button("Show workspace browser") { LiveWorkspace.shared.showBrowser() }
                 }
                 if live.phase == .idle {

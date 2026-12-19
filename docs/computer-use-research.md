@@ -2,6 +2,15 @@
 
 The goal is to finish a spoken task quickly while leaving the person in control of their Mac. For the Mac client, keep the Swift executor. Evaluate [AXorcist](https://github.com/openclaw/AXorcist) first for improving Accessibility lookup and observation. Use [Peekaboo](https://github.com/openclaw/Peekaboo) as a reference for input routing. These are engineering recommendations from source review. No dependency was added and no head-to-head library benchmark was run.
 
+## A desktop for background work
+
+Mac build 52 can keep working in Scubadive’s reader and Canvas while Mac capture and input are paused. An independent desktop would extend this to applications running in a guest operating system. [NVIDIA NOCA](https://github.com/NVIDIA/NOCA) is an Apache-2.0 research toolkit worth testing for that role. This is a source review. No NOCA service ships with Scubadive.
+
+- **Keep Live for conversation.** The [standalone controllers](https://github.com/NVIDIA/NOCA/blob/main/docs/controllers.md) expose separate computer, browser and terminal APIs. [Lite mode](https://github.com/NVIDIA/NOCA/blob/main/agent/src/noca_agent/lite.py) shows how to call them without another inference loop. Start with one disposable guest and only the browser controller. Time a DOM-based search against the same search by pixels. Measure time to first useful action, total time, success and retries.
+- **Keep the target explicit.** The [quickstart](https://github.com/NVIDIA/NOCA/blob/main/hosted_docs/docs/quickstart/index.mdx) supports Apple silicon hosts and provisions an Ubuntu desktop. NOCA’s [native Mac adapter](https://github.com/NVIDIA/NOCA/blob/main/controllers/computer_controller/docs/macos-visual-adapter.md) uses the active user session. Running that adapter on the user’s Mac would still compete for focus. A guest needs its own apps and access. Transfer a public URL or a selected copy of a document, leaving the user’s open windows, cookies and unsaved edits alone.
+- **Verify the handoff.** Bind each action to its guest, task and observation ID. Reject a stale observation after a switch. On timeout, inspect the guest before retrying. Stream only the guest view to the preview. Stop must cancel queued work and release held keys. A disconnected guest must never fall back to the user’s desktop.
+- **Measure results.** In an isolated test, type into a local editor while a guest edits a sample document. Confirm the local focus, text and pointer remain unchanged. Reopen the guest document to check the saved result. For 2048, keep local moves on the fast path and count verified board changes. The parallel VM demo measures concurrency, which tells us little about voice-to-key latency.
+
 ## Two Freefall projects
 
 | Project and source | What we can learn |

@@ -286,7 +286,7 @@ private extension LiveCanvas.Mark {
     }
 }
 
-private struct CanvasSketch: View {
+struct CanvasSketch: View {
     let marks: [LiveCanvas.Mark]
     var strokes: [CanvasStroke] = []
 

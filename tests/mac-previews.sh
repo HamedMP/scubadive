@@ -23,6 +23,12 @@ sed 's/private var tab = Tab.live/private var tab = MacPreviews.assistant ? Tab.
     mac/Menu/LiveSettings.swift >"$work/LiveSettings.swift"
 grep -q 'var tab = MacPreviews.assistant' "$work/LiveSettings.swift"
 cat tests/PreviewHistory.swift >>"$work/LiveHistory.swift"
+# Keep screen capture, input observation and networking out of the isolated fixture.
+sed -i "" -e 's/rtc?.setScreenShared(false) == true/true/' -e 's/rtc?.setScreenShared(true) == true/true/' \
+    -e 's/^        observeDesktop()$/        \/\/ No global input observer in preview/' "$work/LiveSession.swift"
+sed -i "" 's@let html = try await PublicPage.fetch(url)@let html = "<h1>Lisbon offsite</h1><h2>Travel budget</h2><p>Flights — €1,200</p><p>Accommodation — €1,650</p><p>Local transport — €250</p><h2>Total — €3,100</h2>"@' "$work/LiveBrowser.swift"
+grep -q 'let html = "<h1>Lisbon offsite' "$work/LiveBrowser.swift"
+cat tests/PreviewRTC.swift >>"$work/LiveRTC.swift"
 cat tests/PreviewReply.swift >>"$work/LiveSession.swift"
 cat tests/PreviewPointer.swift >>"$work/LiveDesktop.swift"
 cat tests/MacPreviews.swift >>"$work/LiveHUD.swift"

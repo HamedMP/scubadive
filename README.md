@@ -53,6 +53,16 @@ Choose **Automatic**, **Menu bar only**, **Bubble only** or **App only** in **Se
 
 Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with **⌃ ⌥ M**, and end Live with **⌃ ⌥ Esc**. In Mac preview build 47, change any of the four shortcuts in **Settings → Shortcuts**.
 
+### Give a task its own screen
+
+In Mac preview build 52, click the display icon or choose **Give it a screen** during a longer task. The [separate workspace](docs/pages/live.md#give-a-task-its-own-screen) pauses primary screen sharing and Mac actions while the reader, Canvas and connected lookups keep working. Open Mac apps stay on your desktop.
+
+<p align="center">
+  <img src="docs/images/mac-task-screen.png" width="570" alt="Notch preview showing the reader and Canvas side by side, with Bring it here and Stop controls">
+</p>
+
+Hover over the notch to check progress. **Bring it here** resumes sharing and Mac control. **Stop** ends the call.
+
 ## What you can do
 
 - **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A dark pointer with a violet edge labels each mouse action. Move your mouse to take over.

@@ -316,6 +316,16 @@ struct LiveBehavior {
         case remember(String, String)
         case find(String, String)
 
+        // The separate screen is a capability boundary, even in Hands-free.
+        var needsMacScreen: String? {
+            switch self {
+            case .desktop(let id, _, _), .openBrowser(let id), .openApp(let id, _),
+                 .write(let id, _), .annotate(let id, _): return id
+            case .direct(let id, let request): return request.canRunOffscreen ? nil : id
+            case .canvas, .canvasVisibility, .google, .browse, .remember, .find: return nil
+            }
+        }
+
         var toolName: String {
             switch self {
             case .desktop: return "mac_desktop"
@@ -511,8 +521,8 @@ struct LiveBehavior {
             voice.append("No screen access. For other apps, clicks or typing, ask the caller to enable sharing.")
         }
         if browsing {
-            voice.append("Delegate background browsing to the isolated reader.")
-            backend.append("Use browse_workspace for background reading. Only public URLs, no secrets.")
+            voice.append("On a separate screen ignore old video. Delegate public reading to the reader.")
+            backend.append("Use browse_workspace for background reading. Only public URLs, no secrets. On a separate screen ignore old video. Continue with reader, Canvas and read-only tools. If a Mac app is essential, pause.")
         }
         if memory && (!fromPhone || phoneMemory) {
             voice.append("Delegate recall and requests to continue earlier work. Use memory for a familiar app, document or workflow.")

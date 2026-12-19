@@ -38,6 +38,33 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     private var approval: BadgePanel?
     private var captions: BadgePanel?
     private var reviewObserver: AnyCancellable?
+    private var screenObserver: AnyCancellable?
+    private var screenPanel: BadgePanel?
+    private var pinned = false
+    private var peeking = false
+
+    func previewTask(_ open: Bool) {
+        pinned = open
+        peeking = false
+        changedAt = nil
+        position()
+    }
+
+    private func trackTask(_ layout: NotchLayout) {
+        guard !pinned, approval == nil, controls?.isKeyWindow != true else { return }
+        let point = NSEvent.mouseLocation
+        let inside = layout.contains(point, expanded: false) ||
+            (peeking && screenPanel?.frame.insetBy(dx: -8, dy: -12).contains(point) == true) ||
+            (peeking && controls?.isVisible == true && controls?.frame.contains(point) == true)
+        guard inside != peeking else { changedAt = nil; return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if changedAt == nil { changedAt = now }
+        if now - (changedAt ?? now) >= (inside ? 0.075 : 0.32) {
+            peeking = inside
+            changedAt = nil
+            position()
+        }
+    }
 
     private override init() {
         super.init()
@@ -135,12 +162,19 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                         self.releaseComposer()
                         bar.typing = text
                         self.position()
-                        if text, live.canSubmitText {
+                        if text, live.canSubmitText, !live.offscreen {
                             bar.makeKeyAndOrderFront(nil)
                             self.bubble?.orderFrontRegardless()
                         }
                     }
             }
+            screenObserver = live.$taskScreen.removeDuplicates().dropFirst().receive(on: RunLoop.main)
+                .sink { [weak self] _ in
+                    guard let self else { return }
+                    if live.offscreen { self.releaseComposer() }
+                    self.notchState.expanded = false
+                    self.previewTask(false)
+                }
             captions = panel(LiveCaptions(live: live), width: 440, height: live.textMode || live.writtenReplies ? 266 : 122)
             captions?.ignoresMouseEvents = true
             reviewObserver = live.$review.sink { [weak self] review in
@@ -158,7 +192,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                     // Approval details and frozen previews are private even
                     // when the user takes a screenshot of the regular HUD.
                     self.approval?.sharingType = .none
-                    if let notch = self.notch {
+                    if let notch = self.notch, !live.offscreen {
                         self.notchState.expanded = true
                         notch.ignoresMouseEvents = NSEvent.mouseLocation.y >= (self.layout?.top ?? 0) - (self.layout?.height ?? 0)
                     }
@@ -198,6 +232,11 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         modeObserver = nil
         layoutObserver = nil
         reviewObserver = nil
+        screenObserver = nil
+        pinned = false
+        peeking = false
+        remove(screenPanel)
+        screenPanel = nil
         for panel in [controls, captions, bubble, approval] { remove(panel) }
         controls = nil
         captions = nil
@@ -280,6 +319,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     @objc private func trackPointer() {
         followPointer()
         guard let layout, let notch else { return }
+        if LiveSession.shared.offscreen { trackTask(layout); return }
         let expanded = notchState.expanded
         let pointer = NSEvent.mouseLocation
         let inside = layout.contains(pointer, expanded: expanded)
@@ -305,7 +345,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     }
 
     private func updateNotch(on screen: NSScreen) {
-        let next = placement == .notch && (controls == nil || LiveSession.shared.fromPhone) ? notchLayout(screen) : nil
+        let next = placement == .notch && (controls == nil || LiveSession.shared.fromPhone || LiveSession.shared.offscreen) ? notchLayout(screen) : nil
         guard next != layout else { return }
         clearNotch()
         guard let next else { return }
@@ -345,8 +385,44 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         }
         let textMode = LiveSession.shared.textMode && !LiveSession.shared.fromPhone
         let reading = LiveSession.shared.writtenReplies
+        let live = LiveSession.shared
+        if live.taskScreen != .here && controls != nil && screenPanel == nil {
+            screenPanel = panel(TaskScreenView(live: live), width: 580, height: 48)
+            screenPanel?.sharingType = .none
+        }
+        if live.taskScreen == .here || approval != nil { screenPanel?.orderOut(nil) }
+        if live.offscreen && controls != nil {
+            bubble?.orderOut(nil)
+            captions?.orderOut(nil)
+            if let approval {
+                controls?.orderOut(nil)
+                place(approval, top - 8)
+                return
+            }
+            let expanded = pinned || (peeking && layout != nil) || NSWorkspace.shared.isVoiceOverEnabled
+            let showBar = expanded && textMode
+            let available = screen.visibleFrame.height - (showBar ? 120 : 20)
+            let height = expanded ? min(388, max(180, available)) : 42
+            if expanded || layout == nil {
+                let width = min(expanded ? 620 : 214, screen.visibleFrame.width - 12)
+                screenPanel?.setContentSize(.init(width: width, height: height))
+                place(screenPanel, top - 8)
+                if screenPanel?.isVisible == false { screenPanel?.orderFrontRegardless() }
+            } else { screenPanel?.orderOut(nil) }
+            if showBar, let controls {
+                controls.setContentSize(live.compactHandoff ? FloatingComposer.compactSize : NSSize(width: 440, height: 98))
+                place(controls, top - height - 14)
+                if !controls.isVisible { controls.orderFrontRegardless() }
+            } else { controls?.orderOut(nil) }
+            return
+        }
         let menuOnly = placement == .menuBar && !textMode
         if menuOnly {
+            if live.taskScreen == .offer, approval == nil, let screenPanel, !reading {
+                screenPanel.setContentSize(.init(width: min(610, screen.visibleFrame.width - 12), height: 48))
+                place(screenPanel, top - 8)
+                screenPanel.orderFrontRegardless()
+            }
             for panel in [bubble, controls] { panel?.orderOut(nil) }
             if !reading {
                 captions?.orderOut(nil)
@@ -392,7 +468,13 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             bottom = barTop - bar.frame.height
         }
         place(approval, bottom - 6)
-        let captionTop = bottom - (approval.map { $0.frame.height + 6 } ?? 0)
+        var captionTop = bottom - (approval.map { $0.frame.height + 6 } ?? 0)
+        if live.taskScreen == .offer, approval == nil, let screenPanel {
+            screenPanel.setContentSize(.init(width: min(610, screen.visibleFrame.width - 12), height: 48))
+            place(screenPanel, bottom - 6)
+            screenPanel.orderFrontRegardless()
+            captionTop -= 54
+        }
         if let captions {
             let height: CGFloat = textMode || reading ? 266 : 122
             if captions.frame.height != height { captions.setContentSize(NSSize(width: 440, height: height)) }
@@ -590,7 +672,22 @@ private struct FloatingComposer: View {
 
     private var sharingStatus: String {
         guard live.phase == .talking else { return "Starting video…" }
+        if live.offscreen { return "Mac sharing paused" }
         return live.handsFree ? "Sharing primary screen · Hands-free" : "Sharing primary screen"
+    }
+
+    private var screenButton: some View {
+        Button {
+            if live.offscreen { LiveHUD.shared.previewTask(true) }
+            else { live.moveTask() }
+        } label: {
+            Image(systemName: live.offscreen ? "rectangle.on.rectangle" : "display")
+                .frame(width: 22, height: 28).contentShape(Rectangle())
+        }
+        .disabled(!live.canMoveTask)
+        .help(live.offscreen ? sharingStatus : sharingStatus + ". Move to a separate workspace and pause Mac video and input.")
+        .accessibilityLabel(live.offscreen ? "Show workspace" : "Move to a separate workspace")
+        .accessibilityValue(sharingStatus)
     }
 
     var body: some View {
@@ -605,8 +702,7 @@ private struct FloatingComposer: View {
                     }.frame(minWidth: 84, minHeight: 32).contentShape(Rectangle())
                 }.help("Type a follow-up").accessibilityLabel("Type a follow-up in Live").accessibilityValue(handoffStatus)
                 if live.allowDesktop {
-                    Image(systemName: "display").font(.system(size: 12))
-                        .accessibilityLabel(sharingStatus).help(sharingStatus)
+                    screenButton.font(.system(size: 13))
                 }
                 Button { live.stop() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 19))
@@ -627,8 +723,7 @@ private struct FloatingComposer: View {
             HStack(spacing: typing ? 0 : 6) {
                 if typing { textInput } else { voiceInput }
                 if live.allowDesktop {
-                    Image(systemName: "display").font(.system(size: 14)).frame(width: 22)
-                        .accessibilityLabel(sharingStatus).help(sharingStatus)
+                    screenButton.font(.system(size: 13))
                 }
                 Button { live.stop() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 25))
@@ -982,6 +1077,10 @@ private struct NotchView: View {
                             .frame(width: 6, height: 6)
                             .shadow(color: .mint.opacity(0.8), radius: 5)
                             .accessibilityLabel("Scubadive ready")
+                    } else if live.offscreen {
+                        Image(systemName: "rectangle.on.rectangle").font(.caption)
+                        Circle().fill(live.needsDesktop ? .orange : .mint).frame(width: 6, height: 6)
+                            .accessibilityLabel("Separate workspace")
                     } else if live.phase == .closing {
                         ProgressView().controlSize(.small).accessibilityLabel("Ending Live")
                     } else {
@@ -1135,5 +1234,149 @@ private struct NotchLauncher: View {
         }
         .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
         .frame(maxWidth: .infinity, minHeight: 37, alignment: .leading).padding(.horizontal, 9)
+    }
+}
+
+private struct TaskScreenView: View {
+    @ObservedObject var live: LiveSession
+    @ObservedObject private var workspace = LiveWorkspace.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    var body: some View {
+        GeometryReader { area in
+            let compact = area.size.height < 80
+            let surface = RoundedRectangle(cornerRadius: compact ? 24 : 22, style: .continuous)
+            Group {
+                if live.taskScreen == .offer { offer }
+                else if compact { minimized }
+                else { preview }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.08).opacity(0.69), in: surface)
+            .background(.ultraThinMaterial, in: surface)
+            .overlay(surface.strokeBorder(.white.opacity(0.22)))
+            .scaleEffect(entered || reduceMotion ? 1 : 0.97, anchor: .top)
+            .opacity(entered || reduceMotion ? 1 : 0)
+            .onAppear { withAnimation(.easeOut(duration: 0.16)) { entered = true } }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white).buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var offer: some View {
+        HStack(spacing: 12) {
+            Text("Still working. Free up your Mac?")
+                .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            Spacer(minLength: 0)
+            Button { live.moveTask() } label: {
+                Label("Give it a screen", systemImage: "rectangle.on.rectangle")
+                    .fontWeight(.semibold).foregroundStyle(.black)
+                    .padding(.horizontal, 14).frame(height: 32).background(.white, in: Capsule())
+            }
+            .disabled(!live.canMoveTask)
+            .help("Pause Mac video and input. Continue in the reader, Canvas and connected tools.")
+            Button("Not now") { live.dismissOffer() }.frame(height: 32)
+        }.padding(.horizontal, 19)
+    }
+
+    private var state: String {
+        live.needsDesktop ? "Needs your Mac" : live.working ? "Working" : "Workspace"
+    }
+
+    private var minimized: some View {
+        HStack {
+            Button { LiveHUD.shared.previewTask(true) } label: {
+                Label(state, systemImage: "rectangle.on.rectangle")
+                    .foregroundStyle(live.needsDesktop ? Color.orange : .mint)
+                    .frame(maxWidth: .infinity, minHeight: 34).contentShape(Rectangle())
+            }.help("Show separate workspace")
+            stop
+        }.padding(.horizontal, 7)
+    }
+
+    private var stop: some View {
+        Button { live.stop() } label: {
+            Label("Stop", systemImage: "stop.fill")
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                .padding(.horizontal, 12).frame(height: 30).background(.white, in: Capsule())
+        }.help("End Live")
+    }
+
+    private var preview: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button { LiveHUD.shared.previewTask(false) } label: {
+                    Image(systemName: "chevron.up").frame(width: 26, height: 30).contentShape(Rectangle())
+                }.help("Collapse workspace")
+                Circle().fill(live.needsDesktop ? .orange : .mint).frame(width: 7, height: 7)
+                Text(state).fontWeight(.semibold)
+                Spacer(minLength: 0)
+                if !live.textMode {
+                    Button { LiveHUD.shared.previewTask(true); live.setTextMode(true) } label: {
+                        Image(systemName: "keyboard").frame(width: 26, height: 30)
+                    }.help("Switch to text")
+                    Button { live.toggleMute() } label: {
+                        Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill").frame(width: 26, height: 30)
+                    }.help(live.muted ? "Unmute microphone" : "Mute microphone")
+                }
+                Button { live.bringTaskHere() } label: {
+                    Label("Bring it here", systemImage: "display")
+                        .padding(.horizontal, 12).frame(height: 30).background(.white.opacity(0.12), in: Capsule())
+                }.disabled(!live.canBringBack).help("Resume primary screen sharing and Mac actions")
+                stop
+            }.padding(.horizontal, 4)
+            HStack(spacing: 12) {
+                if let image = workspace.readerImage {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .accessibilityLabel("Reader preview")
+                }
+                if let canvas = live.taskCanvas {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Text(verbatim: canvas.title).font(.title3.bold())
+                            if !canvas.drawing.isEmpty { CanvasSketch(marks: canvas.drawing) }
+                            if !canvas.text.isEmpty { Text(verbatim: canvas.text) }
+                            ForEach(canvas.items.indices, id: \.self) { i in
+                                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                                    if canvas.style == .checklist { Image(systemName: "circle") }
+                                    else { Text("\(i + 1).") }
+                                    Text(verbatim: canvas.items[i])
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+                    }.foregroundStyle(Color(white: 0.12))
+                        .background(Color(white: 0.98), in: RoundedRectangle(cornerRadius: 10))
+                }
+                if live.taskCanvas == nil && workspace.readerImage == nil {
+                    VStack(spacing: 12) {
+                        DiveMark(width: 42)
+                        if live.taskActivity.isEmpty && live.taskReply.isEmpty {
+                            Text(live.working ? "Working on your request…" : "Ready for your next request")
+                        }
+                        ForEach(live.taskActivity.indices, id: \.self) { i in
+                            Text(verbatim: live.taskActivity[i])
+                                .foregroundStyle(.white.opacity(i == live.taskActivity.count - 1 ? 1 : 0.65))
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(OceanBackdrop(paused: true))
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            if !live.taskReply.isEmpty || !live.spoken.isEmpty {
+                ScrollView {
+                    Text(verbatim: live.taskReply.isEmpty ? live.spoken : live.taskReply)
+                        .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }.frame(maxHeight: 55).padding(.horizontal, 6)
+            }
+            Text("Mac video and input paused. Bringing it here resumes both.")
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.78))
+        }.padding(12)
     }
 }

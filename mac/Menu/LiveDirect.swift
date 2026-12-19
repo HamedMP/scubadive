@@ -78,6 +78,8 @@ struct LiveDirect: Sendable {
         return value.unicodeScalars.allSatisfy { allowed.contains($0) && !$0.properties.isDefaultIgnorableCodePoint }
     }
 
+    var canRunOffscreen: Bool { action != .shortcut }
+
     var activity: String {
         switch action {
         case .freeSpace: return "Check free disk space"

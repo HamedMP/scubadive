@@ -33,6 +33,14 @@ In Mac preview build 19, the mask stays beside the notch while Scubadive is runn
 
 On a Mac with multiple displays, build 19 moves the controls to the display under your pointer. **The shared screen stays on the primary display**, even when the controls appear on an external monitor. OpenAI can receive video and snapshots of that screen during sharing. Desktop actions require approval by default.
 
+## Give a task its own screen
+
+In Mac preview build 52, click the display icon in the Live controls to move work into a separate Scubadive workspace. During longer requests, **Give it a screen** can appear after 12 seconds. **Not now** dismisses the offer for this call. Wait for any current Mac action or review to finish before switching.
+
+Scubadive pauses Mac video and desktop input. The call stays connected and billable, and your microphone setting stays the same. The workspace can read public pages, update Canvas and use connected read-only tools. If you left separate browsing off, each new web address needs approval. Open Mac apps stay where they are. Tasks that still need those apps pause.
+
+Hover over the notch to see the workspace, or click the floating workspace button on a display without a notch. **Bring it here** restores the workspace windows and resumes primary screen sharing and actions. **Stop** ends Live. This feature is for calls started on the Mac.
+
 ## Type a quiet request
 
 In Mac preview build 23 and later, choose **Text** on Home or click the floating mask during a call. The input stays below the notch. Return sends your message and Escape releases keyboard focus. Text mode silences the microphone and spoken replies. Video, actions and billing continue. Choose **Voice** to return to speaking.

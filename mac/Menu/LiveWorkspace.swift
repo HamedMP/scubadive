@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -28,6 +29,43 @@ private final class CanvasPanel: NSPanel {
     private var page: NSPanel?
     private var browser: LiveBrowser?
     private var backgrounded = false
+    private var separate = false
+    private var restoreReader = false
+    private var restoreNote = false
+    @Published private(set) var readerImage: NSImage?
+    private var snapshot: Task<Void, Never>?
+
+    func separateScreen() -> Bool {
+        guard !separate, note?.attachedSheet == nil else { return false }
+        separate = true
+        restoreNote = canvasVisible
+        restoreReader = page?.isVisible == true
+        if restoreNote { note?.orderOut(nil) }
+        page?.orderOut(nil)
+        refreshReader()
+        return true
+    }
+
+    func refreshReader() {
+        snapshot?.cancel()
+        readerImage = nil
+        guard separate, let browser else { return }
+        snapshot = Task { [weak self] in
+            let config = WKSnapshotConfiguration()
+            config.snapshotWidth = 720
+            let image = try? await browser.web.takeSnapshot(configuration: config)
+            guard !Task.isCancelled, let self, separate, self.browser === browser else { return }
+            readerImage = image
+        }
+    }
+
+    func bringBack() {
+        separate = false
+        snapshot?.cancel()
+        readerImage = nil
+        if restoreReader { page?.orderFrontRegardless() }
+        if restoreNote && canvas != nil { show() }
+    }
 
     private(set) var pageID = UUID()
     var canvasVisible: Bool { note?.isVisible == true }
@@ -35,12 +73,14 @@ private final class CanvasPanel: NSPanel {
     func present(_ value: LiveCanvas, appending: Bool = false) {
         if !appending { pageID = UUID() }
         canvas = value
-        if !backgrounded { show(fitContent: true) }
+        if separate { restoreNote = true }
+        else if !backgrounded { show(fitContent: true) }
     }
 
     func show() { show(fitContent: false) }
 
     private func show(fitContent: Bool) {
+        if separate { restoreNote = true; return }
         backgrounded = false
         let panel: NSPanel
         let isNew = note == nil
@@ -107,6 +147,7 @@ private final class CanvasPanel: NSPanel {
     }
 
     func hide() {
+        restoreNote = false
         backgrounded = true
         note?.orderOut(nil)
     }
@@ -157,6 +198,7 @@ private final class CanvasPanel: NSPanel {
     }
 
     func browse() -> LiveBrowser {
+        if separate { restoreReader = true }
         if let browser { return browser }
         let next = LiveBrowser()
         let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 720, height: 560),
@@ -171,15 +213,20 @@ private final class CanvasPanel: NSPanel {
         host.sizingOptions = []
         panel.contentView = host
         panel.center()
-        panel.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        if !separate { panel.orderFrontRegardless() }
         page = panel
         browser = next
         return next
     }
 
-    func showBrowser() { browse().web.window?.orderFrontRegardless() }
+    func showBrowser() { if !separate { browse().web.window?.orderFrontRegardless() } }
 
     func endCall() {
+        separate = false
+        snapshot?.cancel()
+        snapshot = nil
+        readerImage = nil
         browser?.web.stopLoading()
         page?.orderOut(nil)
         page?.contentView = nil
