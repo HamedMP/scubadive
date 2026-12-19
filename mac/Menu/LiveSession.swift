@@ -158,7 +158,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var sentPreview: UUID?
     private var phoneEventIDs = Set<String>()
     private var command: Task<Void, Never>?
-    private var responseStart: (delegation: String, time: ContinuousClock.Instant)?
+    private var shortcutTask: Task<Void, Never>?
+    private var expiredDelegations = Set<String>()
+    private var responseTimer: Task<Void, Never>?
+    private var responseProgress = ContinuousClock.now
+    private var responseStart: (delegation: String, time: ContinuousClock.Instant)? {
+        didSet { watchResponse() }
+    }
 
     private func milliseconds(since start: ContinuousClock.Instant) -> Int64 {
         let elapsed = start.duration(to: .now).components
@@ -394,7 +400,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     @discardableResult func submitText(_ raw: String) -> Bool {
         guard canSubmitText, let message = LiveProtocol.typed(raw) else { return false }
         working = true
-        cancelArrows()
+        cancelVoiceInput()
         directions.release()
         history.add(.user, raw)
         lastHeard = 0
@@ -416,7 +422,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
         guard phase == .talking else { return }
         if value {
-            cancelArrows()
+            cancelVoiceInput()
             directions.invalidateDecision()
             voiceMuted = muted
             audio.muted = true
@@ -464,7 +470,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         guard phase == .talking, !changingMic, !textMode, !fromPhone else { return }
         let event = LiveProtocol.event(muted ? "session.input_audio.unmute" : "session.input_audio.mute")
         changingMic = true
-        cancelArrows()
+        cancelVoiceInput()
         directions.invalidateDecision()
         muteID = event["event_id"] as? String
         rtc?.setMuted(true)
@@ -514,16 +520,129 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    private func cancelVoiceInput() {
+        shortcutTask?.cancel()
+        shortcutTask = nil
+        cancelArrows()
+    }
+
     private func cancelArrows() {
         arrowTask?.cancel()
         arrowTask = nil
         pendingArrows.removeAll()
     }
 
+    // Only the local Hands-free voice path can take this shortcut. Another
+    // word, a real tool, a mode change or manual input invalidates the plan.
+    private func scheduleShortcut(_ shortcut: LiveDirections.Shortcut, received: ContinuousClock.Instant) {
+        let id = run
+        let revision = desktop.activity.revision
+        shortcutTask = Task {
+            do { try await Task.sleep(for: .milliseconds(480)) } catch { return }
+            shortcutTask = nil
+            guard run == id, phase == .talking, !fromPhone, handsFree, wire.desktop,
+                  !changingMic, !muted, !textMode, review == nil, command == nil,
+                  desktop.activity.revision == revision, !desktop.userBusy, desktopReady,
+                  directions.shortcut == shortcut else { return }
+            directions.claim()
+            if let pending = responseStart {
+                directions.retire(pending.delegation)
+                responseStart = nil
+            }
+            working = true
+            history.add(.action, "Voice shortcut · " + shortcut.rawValue)
+            command = Task {
+                guard run == id, !Task.isCancelled else { return }
+                let result = await runShortcut(shortcut)
+                guard run == id, phase == .talking, !Task.isCancelled else { return }
+                command = nil
+                working = responseStart != nil
+                history.diagnostic("Voice shortcut · " + shortcut.rawValue + " · " +
+                                   String(milliseconds(since: received)) + " ms since last fragment")
+                history.add(.assistant, result)
+                spoken = result
+                fallbackReply = true
+                let speak = !quietReplies && shortcut == .storage
+                send(LiveProtocol.event(speak ? "session.commentary.append" : "session.thinking.append",
+                    ["delegation_id": NSNull(), "content": result]))
+            }
+        }
+    }
+
+    private func runShortcut(_ shortcut: LiveDirections.Shortcut) async -> String {
+        switch shortcut {
+        case .storage:
+            let home = FileManager.default.homeDirectoryForCurrentUser
+            guard let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
+            else { return "I couldn’t read the available disk space." }
+            return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free on your Mac."
+        case .browser, .google:
+            guard !desktop.userBusy, desktopReady else { return "Browser request paused." }
+            guard let browser = LiveApp.destination(nil), !LiveApp.isPasswords(browser) else {
+                return "I couldn’t find your default browser."
+            }
+            desktop.discard()
+            let page = shortcut == .google ? URL(string: "https://www.google.com/") : nil
+            guard (try? await activate(browser, page: page)) == true else {
+                return "I couldn’t confirm the browser opened."
+            }
+            return page == nil ? "Browser opened." : "Sent Google to your default browser."
+        }
+    }
+
+    // A missing backend event must not keep the composer disabled forever.
+    // Time only the wait for a response, never review or local execution.
+    private func beginResponse(_ id: String) {
+        if let prior = responseStart, prior.delegation != id {
+            expiredDelegations.insert(prior.delegation)
+            history.diagnostic("New task superseded pending response")
+        }
+        responseStart = (id, .now)
+    }
+
+    private func watchResponse() {
+        responseTimer?.cancel()
+        responseTimer = nil
+        guard let pending = responseStart else { return }
+        let seconds = wire.behavior.speed == .fast ? 20 : 60
+        responseProgress = .now
+        responseTimer = Task { [weak self] in
+            let timeout = Duration.seconds(seconds)
+            var remaining = timeout
+            while remaining > .zero {
+                do { try await Task.sleep(for: remaining) } catch { return }
+                guard let self, self.responseStart?.time == pending.time else { return }
+                remaining = timeout - self.responseProgress.duration(to: .now)
+            }
+            self?.expireResponse(started: pending.time)
+        }
+    }
+
+    private func expireResponse(started: ContinuousClock.Instant) {
+        guard phase == .talking, let pending = responseStart, pending.time == started,
+              command == nil, review == nil else { return }
+        expiredDelegations.insert(pending.delegation)
+        responseStart = nil
+        working = false
+        desktop.discard()
+        history.diagnostic("Backend response timed out · " + String(milliseconds(since: started)) + " ms")
+        spoken = "The request timed out. You can try again."
+        fallbackReply = true
+        history.add(.error, spoken)
+    }
+
     private func handleDirections(_ event: JSON) -> Bool {
         guard handsFree, wire.desktop, !textMode, !muted, !changingMic else { return false }
         let received = ContinuousClock.now
+        let previous = directions.revision
         let moves = directions.receive(event, at: received)
+        if directions.revision != previous {
+            shortcutTask?.cancel()
+            shortcutTask = nil
+            if !fromPhone, command == nil, review == nil, let shortcut = directions.shortcut {
+                scheduleShortcut(shortcut, received: received)
+            }
+        }
         guard !moves.isEmpty else {
             if !directions.ownsTurn { cancelArrows() }
             return directions.ownsTurn
@@ -591,10 +710,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             finish(finishMessage.isEmpty ? message : finishMessage)
             return
         }
+        guard phase != .closing else { return }
         if type == "session.input_transcript.delta" || type == "session.output_transcript.delta" {
             history.transcript(type == "session.input_transcript.delta" ? .user : .assistant, event: event)
         }
-        guard phase != .closing else { return }
         if type == "error" {
             let error = event["error"] as? JSON ?? [:]
             let failure = LiveProtocol.failure(error, after: lastOutbound)
@@ -643,25 +762,33 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             spoken = String((spoken + (event["delta"] as? String ?? "")).suffix(360))
         case "session.delegation.created":
             if directions.owns(event) { return }
-            directions.invalidateDecision()
+            if shortcutTask == nil { directions.invalidateDecision() }
+            if let id = (event["delegation"] as? JSON)?["id"] as? String ?? event["delegation_id"] as? String {
+                if expiredDelegations.contains(id) { return }
+                beginResponse(id)
+            }
             history.diagnostic("Delegation created")
             working = true
         case "response.event":
             do {
                 let body = event["event"] as? JSON ?? [:]
                 let nested = body["type"] as? String
-                if directions.owns(event) {
-                    // A late delegation must never type the directions or
-                    // duplicate a key, including after focus has changed.
-                    if let id = directions.consumeTool(body),
+                let delegation = event["delegation_id"] as? String
+                let expired = delegation.map(expiredDelegations.contains) ?? false
+                if expired || directions.owns(event) {
+                    // Neither a late response nor a delegated replay of a
+                    // local command can move focus or finish a newer task.
+                    if let id = directions.consumeTool(body), wire.retireCall(id),
                        let result = try? LiveProtocol.result(id, fields: ["status":
-                            "Handled locally. End this turn silently. Do not retry."]) {
-                        history.diagnostic("Ignored delegated replay of local game input")
+                            expired ? "Task expired. Do not retry." : "Handled locally. End this turn silently. Do not retry."]) {
+                        history.diagnostic(expired ? "Ignored late tool after timeout" : "Ignored delegated replay of local input")
                         send(result)
-                        send(LiveProtocol.event("response.create"))
+                        if !expired && !working && phase == .talking { send(LiveProtocol.event("response.create")) }
                     }
-                    if nested == "response.completed", command == nil { working = false }
                     return
+                }
+                if responseStart?.delegation == delegation, nested?.hasSuffix(".delta") == true {
+                    responseProgress = .now
                 }
                 if let nested, ["response.created", "response.completed", "response.failed", "response.cancelled",
                                 "response.incomplete", "response.output_item.done"].contains(nested) {
@@ -678,9 +805,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 }
                 if nested == "response.created" {
                     working = true
-                    responseStart = (event["delegation_id"] as? String).map { ($0, .now) }
+                    if let delegation { beginResponse(delegation) }
                 }
-                if nested == "response.completed", command == nil { working = false }
+                if nested == "response.completed", responseStart?.delegation == delegation {
+                    responseStart = nil
+                    if command == nil { working = false }
+                }
                 if ["response.failed", "response.cancelled", "response.incomplete"].contains(nested) {
                     if let response = body["response"] as? JSON, let error = response["error"] as? JSON {
                         let failure = LiveProtocol.failure(error, after: lastOutbound)
@@ -741,6 +871,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         working = true
         directions.invalidateDecision()
         let requested = ContinuousClock.now
+        shortcutTask?.cancel()
+        shortcutTask = nil
         history.diagnostic("Tool requested · " + call.toolName)
         history.add(.action, call.activity)
         command = Task {
@@ -1026,25 +1158,36 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             guard LiveApp.destination(app) == url else {
                 return try LiveProtocol.result(id, fields: ["opened": false, "error": "App changed. Stop this task."])
             }
-            let configuration = NSWorkspace.OpenConfiguration()
-            configuration.activates = true
-            if let launched = try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration) {
-                try Task.checkCancellation()
-                // LaunchServices can return an already-running process before
-                // its window has come to the front, especially across Spaces.
-                if !launched.isActive && !launched.isTerminated && LiveShortcuts.shared.desktopActive {
-                    _ = launched.activate(options: [])
-                }
-                for _ in 0..<30 where !launched.isActive && !launched.isTerminated {
-                    try await Task.sleep(for: .milliseconds(50))
-                    guard phase == .talking, LiveShortcuts.shared.desktopActive else { throw CancellationError() }
-                }
-                opened = launched.isActive && !launched.isTerminated
-                if opened { history.app(launched.localizedName) }
-            }
+            opened = (try? await activate(url)) == true
+            try Task.checkCancellation()
             history.add(opened ? .result : .error, opened ? "Opened " + name : "Could not open " + name)
         }
         return try LiveProtocol.result(id, fields: ["approved": allowed, "opened": opened])
+    }
+
+    private func activate(_ url: URL, page: URL? = nil) async throws -> Bool {
+        try Task.checkCancellation()
+        guard phase == .talking, LiveShortcuts.shared.desktopActive else { throw CancellationError() }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let launched: NSRunningApplication
+        if let page {
+            launched = try await NSWorkspace.shared.open([page], withApplicationAt: url, configuration: configuration)
+        } else {
+            launched = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        }
+        try Task.checkCancellation()
+        // LaunchServices can return before the app comes to the front.
+        if !launched.isActive && !launched.isTerminated && LiveShortcuts.shared.desktopActive && !desktop.userBusy {
+            _ = launched.activate(options: [])
+        }
+        for _ in 0..<30 where !launched.isActive && !launched.isTerminated {
+            guard phase == .talking, LiveShortcuts.shared.desktopActive, !desktop.userBusy else { return false }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard phase == .talking, LiveShortcuts.shared.desktopActive, launched.isActive, !launched.isTerminated else { return false }
+        history.app(launched.localizedName)
+        return true
     }
 
     private func reviewActions(_ actions: [JSON]) async throws -> Bool {
@@ -1094,7 +1237,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func stopLocal() {
         responseStart = nil
-        cancelArrows()
+        cancelVoiceInput()
+        expiredDelegations.removeAll()
         directions = LiveDirections()
         cancelStandby()
         if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
@@ -1133,9 +1277,20 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         phase = .closing
         finishMessage = message
         status = "Ending Live…"
-        stopLocal()
-        arm(15) { self.finish("Live stopped. Final usage unconfirmed.") }
-        send(LiveProtocol.event("session.close"))
+        if let peer = rtc {
+            send(LiveProtocol.event("session.close"))
+            // A failed send already finished the session. A successful send
+            // must not hold the next call hostage to the server's reply.
+            guard phase == .closing, rtc === peer else { return }
+            rtc = nil
+            peer.drainClose()
+            history.diagnostic("Local media stopped · awaiting close in background")
+            finish(message)
+        } else {
+            stopLocal()
+            arm(15) { self.finish("Live stopped. Final usage unconfirmed.") }
+            send(LiveProtocol.event("session.close"))
+        }
     }
 
     func finish(_ message: String = "") {
@@ -1165,7 +1320,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 // The phone owns the media connection. Only this process holds the API key,
 // handles tool calls or injects input. Camera-only calls never get this path.
 extension LiveSession {
-    private var phoneReady: Bool {
+    private var desktopReady: Bool {
         LiveShortcuts.shared.desktopActive && AXIsProcessTrusted() && CGPreflightScreenCaptureAccess()
     }
 
@@ -1173,12 +1328,12 @@ extension LiveSession {
         // Keep the configuration used for the offer if preferences change during negotiation.
         var offeredBehavior = LiveBehavior()
         phone.macSession = { [weak self] handsFree in
-            guard let self, self.phase == .idle, self.phoneReady else { return nil }
+            guard let self, self.phase == .idle, self.desktopReady else { return nil }
             offeredBehavior = LiveBehavior.local().forPhone(handsFree: handsFree)
             return LiveProtocol.phoneConfiguration(behavior: offeredBehavior)
         }
         phone.macAttach = { [weak self, weak phone] key, sessionID in
-            guard let self, let phone, self.phase == .idle, self.phoneReady,
+            guard let self, let phone, self.phase == .idle, self.desktopReady,
                   let url = LiveProtocol.sideband(sessionID) else { return false }
             self.history.start(screen: true, phone: true)
             self.phoneFrames = 0
@@ -1210,7 +1365,7 @@ extension LiveSession {
         phone.macControl = { [weak self, weak phone] message in
             guard let self, let phone, self.controllingPhone === phone,
                   self.phase == .connecting || self.phase == .talking else { return ["status": 410] }
-            guard self.phoneReady else { self.stop(); return ["status": 410] }
+            guard self.desktopReady else { self.stop(); return ["status": 410] }
             return await self.phoneRequest(message)
         }
     }
@@ -1251,7 +1406,7 @@ extension LiveSession {
             // Keep the changing display independent of the frozen action frame.
             let id = run
             guard let frame = try? await phoneScreen.screenshot(jpegLimit: 160 * 1024, forVideo: true),
-                  id == run, controllingPhone != nil, phoneReady else {
+                  id == run, controllingPhone != nil, desktopReady else {
                 if id == run { stop() }
                 return ["status": 410]
             }

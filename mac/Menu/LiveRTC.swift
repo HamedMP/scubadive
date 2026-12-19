@@ -533,6 +533,21 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         return channel.sendData(RTCDataBuffer(data: data, isBinary: false))
     }
 
+    // send(session.close) has already detached both senders and silenced
+    // playback. Keep only the old transport alive for the acknowledgment.
+    func drainClose() {
+        guard ending else { close(); return }
+        diagnostic = nil
+        onFailure = nil
+        onEvent = { [weak self] event in
+            if event["type"] as? String == "session.closed" { self?.close() }
+        }
+        Task { [self] in
+            try? await Task.sleep(for: .seconds(15))
+            if ending { close() }
+        }
+    }
+
     func setMuted(_ value: Bool) {
         muted = value
         if value || ending {

@@ -124,7 +124,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                 controls = panel(LiveControls(live: live), width: controlWidth(sharing: live.allowDesktop), height: 40)
             } else {
                 bubble = panel(ModeBubble(live: live), width: 80, height: 72)
-                controls = panel(FloatingComposer(live: live), width: 258, height: 44)
+                controls = panel(FloatingComposer(live: live), width: FloatingComposer.panelWidth, height: 44)
                 controls?.typing = live.textMode
                 // The fallback audio hint only becomes visible once connected.
                 layoutObserver = live.$readMode.combineLatest(live.$phase).dropFirst().receive(on: RunLoop.main)
@@ -376,11 +376,11 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             let phone = LiveSession.shared.fromPhone
             if !phone {
                 let voiceHeight: CGFloat = LiveSession.shared.standardAudio ? 84 : 44
-                let size = NSSize(width: textMode ? 440 : 258, height: textMode ? 98 : voiceHeight)
+                let size = NSSize(width: textMode ? 440 : FloatingComposer.panelWidth, height: textMode ? 98 : voiceHeight)
                 if bar.frame.size != size { bar.setContentSize(size) }
             }
             place(bubble, top - (phone ? 0 : 4))
-            let barTop = top - (phone ? 58 : 59)
+            let barTop = top - (phone ? 70 : 4 + FloatingComposer.voiceOffset)
             place(bar, barTop)
             if !bar.isVisible { bar.orderFrontRegardless() }
             if let bubble, !bubble.isVisible { bubble.orderFrontRegardless() }
@@ -493,6 +493,9 @@ private struct ModeBubble: View {
 }
 
 private struct FloatingComposer: View {
+    static let panelWidth: CGFloat = 282
+    // The mask ends 56 points below the top of its 72-point panel.
+    static let voiceOffset: CGFloat = 68
     @ObservedObject var live: LiveSession
     @State private var draft = ""
     @FocusState private var focused: Bool
@@ -581,7 +584,7 @@ private struct FloatingComposer: View {
     var body: some View {
         let typing = live.textMode
         VStack(spacing: 8) {
-            HStack(spacing: 0) {
+            HStack(spacing: typing ? 0 : 6) {
                 if typing { textInput } else { voiceInput }
                 if live.allowDesktop {
                     Image(systemName: "display").font(.system(size: 14)).frame(width: 22)
@@ -593,11 +596,11 @@ private struct FloatingComposer: View {
                 }.accessibilityLabel("End Live").help("End Live")
             }
             .padding(.trailing, typing ? 4 : 0)
-            .frame(width: typing ? 424 : 242, height: typing ? 46 : 36)
+            .frame(width: typing ? 424 : Self.panelWidth - 16, height: typing ? 46 : 36)
             .background(Color(red: 0.09, green: 0.14, blue: 0.18).opacity(0.80), in: Capsule())
-            .background(.ultraThinMaterial)
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.37)))
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(RoundedRectangle(cornerRadius: typing ? 23 : 18, style: .circular)
+                .strokeBorder(.white.opacity(0.37)))
             .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
             .contextMenu {
                 Button("Home") { ScubadiveHome.shared.show() }
@@ -609,7 +612,7 @@ private struct FloatingComposer: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .buttonStyle(.plain).foregroundStyle(.white).environment(\.colorScheme, .dark)
-        .offset(y: appeared || reduceMotion ? 0 : -9)
+        .offset(y: appeared || reduceMotion ? 0 : -3)
         .opacity(appeared || reduceMotion ? 1 : 0)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: appeared)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: typing)

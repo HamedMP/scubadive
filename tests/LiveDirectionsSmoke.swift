@@ -3,6 +3,37 @@ import Foundation
 @main struct LiveDirectionsSmoke {
     static func main() {
         let start = ContinuousClock.now
+        let shortcuts: [(String, LiveDirections.Shortcut)] = [
+            ("Can you open my browser?", .browser), ("Go to my browser.", .browser),
+            ("Okay, let’s in a new tab open Google", .google),
+            ("Can you check how much free space I have on this computer?", .storage)
+        ]
+        for (phrase, expected) in shortcuts {
+            for i in 1..<phrase.count {
+                var stream = LiveDirections()
+                for fragment in [phrase.prefix(i), phrase.dropFirst(i)] {
+                    _ = stream.receive(["type":"session.input_transcript.delta", "delta":String(fragment)], at: start)
+                }
+                precondition(stream.shortcut == expected)
+                _ = stream.receive(["type":"session.input_transcript.delta", "delta":" and do something else"], at: start)
+                precondition(stream.shortcut == nil)
+            }
+        }
+        for phrase in ["don't open my browser", "open Google Docs", "open google.com.evil",
+                       "say open my browser", "open my browser then quit", "what if I open my browser?"] {
+            precondition(LiveDirections.Shortcut(phrase) == nil)
+        }
+        var pending = LiveDirections()
+        _ = pending.receive(["type":"session.input_transcript.delta", "delta":"Open Google", "event_id":"one"], at:start)
+        let revision = pending.revision
+        _ = pending.receive(["type":"session.input_transcript.delta", "delta":"Open Google", "event_id":"one"], at:start)
+        precondition(pending.revision == revision && pending.shortcut == .google)
+        pending.invalidateDecision()
+        precondition(pending.shortcut == nil)
+        precondition(!pending.owns(["delegation_id":"slow"]))
+        pending.retire("slow")
+        pending.release()
+        precondition(pending.owns(["delegation_id":"slow"]) && !pending.owns(["delegation_id":"next"]))
         var route = LiveDirections()
         func accept(_ delta: String, _ id: String, _ ms: Int) -> [String] {
             route.receive(["type": "session.input_transcript.delta", "delta": delta,
@@ -80,6 +111,7 @@ import Foundation
         indirect("f")
         decisions.invalidateDecision()
         precondition(decisions.decision(result("f"),at:start) == nil)
+        print("PASS browser and storage shortcuts, every split, negation, takeover and late replay")
         print("PASS Decisions trigger matching, correction, expiry, takeover and replay")
         print("PASS spoken arrows, repeats, fragment splits, non-commands, game scope and late replay")
     }

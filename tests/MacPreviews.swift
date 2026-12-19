@@ -24,10 +24,11 @@ enum PreviewKeyStore: LiveKeyStore {
             try await save(root, name: name, width: 920, height: 640)
         }
         guard !assistant else { return }
+        live.checkDelayedResponse()
         live.previewReply()
         let bubble = VStack(spacing: 0) {
-            ModeBubble(live: live).frame(width: 80, height: 72).padding(.bottom, -17).zIndex(1)
-            FloatingComposer(live: live).frame(width: 258, height: 44)
+            ModeBubble(live: live).frame(width: 80, height: 72).padding(.bottom, FloatingComposer.voiceOffset - 72).zIndex(1)
+            FloatingComposer(live: live).frame(width: FloatingComposer.panelWidth, height: 44)
             LiveCaptions(live: live).frame(width: 440, height: 100, alignment: .top)
         }
         .frame(width: 550, height: 262)

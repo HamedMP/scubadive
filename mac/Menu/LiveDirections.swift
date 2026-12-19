@@ -3,6 +3,37 @@ import Foundation
 /// A narrow grammar for streamed voice input. Only the caller's transcript
 /// drives this path. Never parse captions, game content or tool arguments.
 struct LiveDirections {
+    // Match the entire caller turn, never a rolling caption or a suffix.
+    // Keep destinations fixed. No URL, path, or text supplied by the
+    // transcript can reach LaunchServices through this shortcut.
+    enum Shortcut: String {
+        case browser, google, storage
+
+        init?(_ text: String) {
+            var phrase = text.lowercased().replacingOccurrences(of: "’", with: "'")
+                .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?.!")))
+                .split(whereSeparator: { $0.isWhitespace || $0 == "," }).joined(separator: " ")
+            for options in [["okay ", "ok "], ["can you ", "could you ", "would you ", "let's "], ["please "]] {
+                if let prefix = options.first(where: { phrase.hasPrefix($0) }) { phrase.removeFirst(prefix.count) }
+            }
+            if phrase.hasSuffix(" please") { phrase.removeLast(7) }
+            if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the) )?(?:default )?(?:web )?browser/#) != nil {
+                self = .browser
+            } else if phrase.wholeMatch(of: #/(?:in a new tab )?(?:open|go to) google(?:\.com)?(?: in a new tab)?/#) != nil {
+                self = .google
+            } else if phrase.wholeMatch(of: #/(?:check |tell me )?how much (?:free |available )?(?:disk space|space|storage) (?:do i have|i have|is left|is available)(?: left)?(?: on (?:my|this) (?:mac|computer|laptop))?/#) != nil || phrase == "check free disk space" {
+                self = .storage
+            } else { return nil }
+        }
+    }
+
+    private(set) var revision: UInt64 = 0
+    private var overflow = false
+    var shortcut: Shortcut? {
+        guard !overflow, !alreadyMoved, !blockedUntilPause, emitted == 0 else { return nil }
+        return Shortcut(fragments)
+    }
+
     private var fragments = ""
     private var emitted = 0
     private var lastEnd: Int?
@@ -43,10 +74,12 @@ struct LiveDirections {
             pause = lastReceipt.map { $0.duration(to: now) > .milliseconds(650) } ?? true
         }
         if pause { release() }
+        revision &+= 1
         pendingDecision = event["event_id"] as? String
         lastEnd = end ?? lastEnd
         lastReceipt = now
-        guard fragments.utf8.count + delta.utf8.count <= 2048 else {
+        guard !overflow, fragments.utf8.count + delta.utf8.count <= 2048 else {
+            overflow = true
             local = false
             return []
         }
@@ -89,6 +122,7 @@ struct LiveDirections {
         alreadyMoved = false
         pendingDecision = nil
         blockedUntilPause = false
+        overflow = false
         fragments = ""
         emitted = 0
     }
@@ -96,6 +130,10 @@ struct LiveDirections {
 
     // Remember the delegation even when its tool output arrives after a new
     // utterance. Once accepted locally, an input must never be replayed.
+    mutating func retire(_ id: String) {
+        ownedDelegations.insert(id)
+    }
+
     mutating func owns(_ event: [String: Any]) -> Bool {
         let creation = event["delegation"] as? [String: Any]
         guard let id = (event["delegation_id"] as? String) ?? (creation?["id"] as? String),

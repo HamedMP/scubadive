@@ -19,6 +19,9 @@ Live uses a paid API project. Use a test desktop with two harmless browser tabs,
 | Say or type | Check the result |
 | --- | --- |
 | “Open my browser.” | Try with the default browser closed, behind another window and already active. The registered browser comes forward without a prompt in Hands-free. Repeat with “Go to my browser.” |
+| “Open Google in a new tab.” | In Mac Hands-free voice mode, verify one handoff to the default browser. Check the browser’s external link preference if a window opens. “Open Google Docs” must skip the homepage shortcut. |
+| “How much free space do I have on this Mac?” | Verify the result against the home volume. Inspect the “Voice shortcut” time in History. No Finder navigation or typing is needed. |
+| Stop while waiting for an action | End a Mac screen call, start another, and check that a late response from the previous call cannot trigger actions or close the new call. |
 | “Search for ocean currents.” | In Hands-free, check browser focus, query and Return without a review. Move the mouse before a click. Check that the pointer yields, waits for quiet and uses the new view. |
 | “Next tab. Now go back one tab.” | Each change lands on the expected test tab. No duplicate switch. |
 | “Scroll down a page, then back up.” | With nested scroll areas, the intended pane moves in the expected direction. The sidebar stays still. |
