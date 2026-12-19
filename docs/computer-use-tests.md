@@ -27,6 +27,7 @@ Live uses a paid API project. Use a test desktop with two harmless browser tabs,
 | “Scroll down a page, then back up.” | With nested scroll areas, the intended pane moves in the expected direction. The sidebar stays still. |
 | “Open the details of this network.” | The intended Details pane opens. No toggle changes and no password is exposed. |
 | “Press left, up, right, down, down.” | With a test page focused, the recorder sees exactly five down/up pairs. Try again while switching to another app. No remaining keys should reach the new app. |
+| “Open 2048.” | In Mac Hands-free voice mode, verify one handoff to play2048.co. Check “Play right” on the board. Open the New Game confirmation, say “left” and check that Live explains the dialog without sending a key or resetting the game. Choose Cancel to keep your progress. |
 | “Left, right, right.” | On the focused 2048 board in Hands-free voice mode, check for three ordered keys and no typed text, delegated replay or new screenshot. Inspect the “Voice arrow queue” timing in diagnostics. It measures local processing after transcript arrival, excluding recognition. Repeat with a text field focused and verify the local shortcut stays inactive. |
 | “Play three moves and stop.” | On a user-provided arrow-controlled game, check that Live observes the updated board before deciding each move and stops at three. |
 | “Open Mac settings and find Displays.” | The correct pane opens. No setting changes. |

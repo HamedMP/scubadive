@@ -7,7 +7,7 @@ struct LiveDirections {
     // Keep destinations fixed. No URL, path, or text supplied by the
     // transcript can reach LaunchServices through this shortcut.
     enum Shortcut: String {
-        case browser, google, storage
+        case browser, google, storage, open2048
 
         init?(_ text: String) {
             var phrase = text.lowercased().replacingOccurrences(of: "’", with: "'")
@@ -21,6 +21,9 @@ struct LiveDirections {
                 self = .browser
             } else if phrase.wholeMatch(of: #/(?:in a new tab )?(?:open|go to) google(?:\.com)?(?: in a new tab)?/#) != nil {
                 self = .google
+            } else if phrase.wholeMatch(of: #/(?:(?:go (?:back )?to|open) (?:(?:my|the) )?browser and )?(?:open|go to|launch) (?:the )?2048(?: game)?/#) != nil ||
+                      phrase.wholeMatch(of: #/(?:go (?:back )?to|open) (?:(?:my|the) )?browser and play 2048(?: game)?/#) != nil {
+                self = .open2048
             } else if phrase.wholeMatch(of: #/(?:check |tell me )?how much (?:free |available )?(?:disk space|space|storage) (?:do i have|i have|is left|is available)(?: left)?(?: on (?:my|this) (?:mac|computer|laptop))?/#) != nil || phrase == "check free disk space" {
                 self = .storage
             } else { return nil }
@@ -47,7 +50,7 @@ struct LiveDirections {
     private var alreadyMoved = false
     private var blockedUntilPause = false
     private static let names = ["left", "right", "up", "down"]
-    private static let prefixes = ["ok", "okay", "press", "go", "move", "swipe"]
+    private static let prefixes = ["ok", "okay", "press", "go", "move", "swipe", "play"]
     private static let vocabulary = names + ["and", "then"] + prefixes
 
     static func gamePage(title: String, url: URL) -> Bool {
@@ -84,15 +87,25 @@ struct LiveDirections {
             return []
         }
         // Some providers deliver a word per delta without leading spaces.
-        if Self.names.contains(delta.lowercased()), emitted > 0,
-           fragments.last?.isLetter == true { fragments += " " }
-        fragments += delta.lowercased()
-        let words = fragments.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
+        let part = delta.lowercased()
+        if Self.names.contains(part), fragments.last?.isLetter == true,
+           let previous = fragments.split(separator: " ").last,
+           Self.prefixes.contains(String(previous)) || Self.names.contains(String(previous)) {
+            fragments += " "
+        }
+        fragments += part
+        // A caller can establish who chooses the moves and give the first
+        // direction in the same breath. Do not scan for directions in prose.
+        let input = fragments.replacingOccurrences(of: "’", with: "'")
+            .replacingOccurrences(of: #"^\s*let's play[,.]?\s+(?:i(?:'ll)? say the directions?[,.]?\s+(?:so\s+)?)?"#,
+                                  with: "", options: .regularExpression)
+        let words = input.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
         var moves: [String] = []
         for (i, word) in words.enumerated() {
             switch word {
             case "left", "right", "up", "down": moves.append(String(word))
             case "then" where !moves.isEmpty, "and" where !moves.isEmpty: continue
+            case "play" where !moves.isEmpty: continue
             case _ where moves.isEmpty && Self.prefixes.contains(String(word)): continue
             default:
                 // Wait for a split word ("ri" + "ght"). An unrelated phrase

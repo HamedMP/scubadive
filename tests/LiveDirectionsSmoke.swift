@@ -4,6 +4,7 @@ import Foundation
     static func main() {
         let start = ContinuousClock.now
         let shortcuts: [(String, LiveDirections.Shortcut)] = [
+            ("Open 2048", .open2048), ("Let's go back to browser and play 2048 game", .open2048),
             ("Can you open my browser?", .browser), ("Go to my browser.", .browser),
             ("Okay, let’s in a new tab open Google", .google),
             ("Can you check how much free space I have on this computer?", .storage)
@@ -19,7 +20,7 @@ import Foundation
                 precondition(stream.shortcut == nil)
             }
         }
-        for phrase in ["don't open my browser", "open Google Docs", "open google.com.evil",
+        for phrase in ["play 2048 for me", "open 2048 cheats", "don't open my browser", "open Google Docs", "open google.com.evil",
                        "say open my browser", "open my browser then quit", "what if I open my browser?"] {
             precondition(LiveDirections.Shortcut(phrase) == nil)
         }
@@ -66,6 +67,15 @@ import Foundation
         precondition(accept("Up.", "game2", 11200) == ["up"])
         precondition(accept("Right, left.", "game3", 18000) == ["right", "left"])
         precondition(accept("You play now.", "auto", 28200).isEmpty)
+        precondition(accept("Play right.", "play", 30000) == ["right"])
+        precondition(accept("Play ", "split1", 32000).isEmpty)
+        precondition(accept("ri", "split2", 32100).isEmpty)
+        precondition(accept("ght, play left.", "split3", 32200) == ["right","left"])
+        precondition(accept("Let's play, I say the direction, so right", "intro", 34000) == ["right"])
+        precondition(accept("Don't play right", "negative", 36000).isEmpty)
+        precondition(accept("Play this for me", "automatic", 38000).isEmpty)
+        precondition(accept("Play", "nospace1", 40000).isEmpty)
+        precondition(accept("right", "nospace2", 40100) == ["right"])
         let url = URL(string:"https://example.org/")!
         precondition(LiveDirections.gamePage(title:"2048 — Browser", url:url))
         precondition(LiveDirections.gamePage(title:"Play 2048", url:url))

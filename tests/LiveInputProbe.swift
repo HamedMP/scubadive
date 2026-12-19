@@ -116,7 +116,7 @@ extension LiveDesktop {
         let frame=Frame(desktop:desktop,width:640,height:480,taken:.now)
         let keys=["left","up","right","down","down","left","up","right"]
         var speech = LiveDirections()
-        let moves = ["Left, up, ri","ght, down, down, left, up, right."].flatMap {
+        let moves = ["Play left, up, ri","ght, down, down, left, up, right."].flatMap {
             speech.receive(["type":"session.input_transcript.delta", "delta":$0])
         }
         precondition(moves == keys)

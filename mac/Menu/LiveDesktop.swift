@@ -1028,17 +1028,31 @@ import QuartzCore
     // A caller can explicitly request arrow keys on the focused web page.
     // Only the foreground AX web surface can supply this keyboard-only target.
     // Coordinates and arbitrary shortcuts always need the numbered screenshot.
+    enum ArrowBlock: String {
+        case focus = "no verified game focus"
+        case dialog = "game dialog open"
+        case control = "game control has focus"
+        case inactive = "desktop unavailable"
+        case changed = "focus changed"
+    }
+
+    private(set) var arrowBlock: ArrowBlock?
+
     func prepareWebArrows(_ actions: [[String: Any]],
-                          gamePage: ((String, URL) -> Bool)? = nil) -> String? {
+                          gamePage: ((String, URL) -> Bool)? = nil, validateOnly: Bool = false) -> String? {
         // A fresh voice move has its own new focus check. A stale snapshot
         // from before the user took over must not block it after quiet.
+        arrowBlock = .inactive
         guard !busy, !userBusy, gamePage != nil || !interrupted,
               let current = try? Self.desktop() else { return nil }
         let keyboard = Frame(desktop: current, width: current.pixelsWide, height: current.pixelsHigh,
                              taken: .now, revision: activity.revision)
+        arrowBlock = .changed
         guard let commands = try? Self.parse(actions, frame: keyboard), let first = commands.first,
-              commands.allSatisfy({ $0.plainArrow }), (try? check(keyboard)) != nil,
-              let target = Self.resolve(first, frame: keyboard), target.info.browser,
+              commands.allSatisfy({ $0.plainArrow }), (try? check(keyboard)) != nil else { return nil }
+        arrowBlock = .focus
+        guard let target = Self.resolve(first, frame: keyboard, blocked: { self.arrowBlock = $0 }),
+              target.info.browser,
               target.info.arrowSurface, let scheme = target.info.source?.scheme,
               ["https", "http"].contains(scheme) else { return nil }
         if let gamePage {
@@ -1046,6 +1060,8 @@ import QuartzCore
             _ = AXUIElementCopyAttributeValue(target.window, kAXTitleAttribute as CFString, &title)
             guard let page = target.info.source, gamePage(title as? String ?? "", page) else { return nil }
         }
+        arrowBlock = nil
+        if validateOnly { return Self.numbered(commands) }
         discard()
         frame = keyboard
         handsFreeTargets = Array(repeating: target, count: commands.count)
@@ -1111,7 +1127,16 @@ import QuartzCore
             defaultBrowser || ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
              "org.mozilla.firefox", "com.brave.Browser"].contains(app)
         }
+        var gameOrigin: Bool {
+            guard browser, let source, source.scheme == "https",
+                  let host = source.host?.lowercased() else { return false }
+            return ["play2048.co", "www.play2048.co", "2048game.com"].contains(host)
+                && ["", "/"].contains(source.path)
+        }
         var arrowSurface: Bool {
+            // Game pages may retain focus on a non-editable button. Only
+            // plain arrows can use this exception, never activation keys.
+            if gameOrigin && ["AXButton", "AXStaticText"].contains(role) { return true }
             if browser { return ["AXWebArea", "AXGroup", "AXCanvas", "AXImage", "AXScrollArea"].contains(role) }
             return role == "AXCanvas" || (ordinary && ["AXList","AXOutline","AXTable","AXWindow"].contains(role))
         }
@@ -1278,7 +1303,8 @@ import QuartzCore
         return url.standardizedFileURL
     }
 
-    private static func resolve(_ command: Command, frame: Frame) -> Target? {
+    private static func resolve(_ command: Command, frame: Frame,
+                                blocked: ((ArrowBlock) -> Void)? = nil) -> Target? {
         let pid = frame.desktop.front
         guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier == pid, app.isActive, let id = app.bundleIdentifier else { return nil }
@@ -1395,16 +1421,25 @@ import QuartzCore
         if info.browser {
             // A web page can imitate a native toolbar button or search field.
             var node = element
+            var inDialog = false
             for _ in 0..<32 {
                 if CFEqual(node, window) { break }
                 guard let current = read(node, kAXRoleAttribute) as? String else { return nil }
+                if command.plainArrow && (current == "AXGroup" || current == "AXSheet" || current == "AXDialog") {
+                    let sub = read(node, kAXSubroleAttribute) as? String ?? ""
+                    inDialog = inDialog || current != "AXGroup" || sub.contains("Dialog")
+                }
                 if current == "AXWebArea" {
                     switch command.input {
                     case .move, .scroll: break
-                    case .key where command.plainArrow && info.arrowSurface:
+                    case .key where command.plainArrow:
                         if info.source == nil {
                             let url = read(node, "AXURL")
                             info.source = (url as? URL) ?? (url as? String).flatMap(URL.init(string:))
+                        }
+                        if inDialog || !info.arrowSurface {
+                            if info.gameOrigin { blocked?(inDialog ? .dialog : .control) }
+                            return nil
                         }
                     case .key(let key) where command.flags == .maskCommand || browserTab(key, command.flags): break
                     case .click where role == "AXLink" && info.source == nil:
@@ -1557,6 +1592,17 @@ import QuartzCore
                       app: String = "com.apple.TextEdit", title: String = "", handler: Bool = false) -> Bool {
             guard let input = try? parse([action], frame: frame).first else { return false }
             return permits(input, on: Control(app: app, role: role, subrole: subrole, title: title, defaultBrowser: handler))
+        }
+        var game = Control(app: "org.example.custom", role: "AXButton", subrole: "", title: "",
+                           source: URL(string: "https://play2048.co/"), defaultBrowser: true)
+        guard game.arrowSurface else { throw Failure("Game button not recognized.") }
+        for role in ["AXTextField", "AXTextArea", "AXComboBox", "AXSlider"] {
+            let field = Control(app: game.app, role: role, subrole: "", title: "", source: game.source, defaultBrowser: true)
+            guard !field.arrowSurface else { throw Failure("Unsafe game control.") }
+        }
+        for link in ["https://play2048.co.example.org/", "https://play2048.co/account", "https://example.org/"] {
+            game.source = URL(string: link)
+            guard !game.arrowSurface else { throw Failure("Unverified game button.") }
         }
         let dock = "com.apple.dock"
         guard eligible(click, "AXDockItem", "AXApplicationDockItem", app: dock, handler: true),

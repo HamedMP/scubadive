@@ -576,16 +576,21 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             guard let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
             else { return "I couldn’t read the available disk space." }
             return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free on your Mac."
-        case .browser, .google:
+        case .browser, .google, .open2048:
             guard !desktop.userBusy, desktopReady else { return "Browser request paused." }
             guard let browser = LiveApp.destination(nil), !LiveApp.isPasswords(browser) else {
                 return "I couldn’t find your default browser."
             }
             desktop.discard()
-            let page = shortcut == .google ? URL(string: "https://www.google.com/") : nil
+            let page: URL? = switch shortcut {
+            case .google: URL(string: "https://www.google.com/")
+            case .open2048: URL(string: "https://play2048.co/")
+            default: nil
+            }
             guard (try? await activate(browser, page: page)) == true else {
                 return "I couldn’t confirm the browser opened."
             }
+            if shortcut == .open2048 { return "Sent 2048 to your default browser." }
             return page == nil ? "Browser opened." : "Sent Google to your default browser."
         }
     }
@@ -659,8 +664,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         pendingArrows += moves
         if arrowTask != nil { return true }
         guard let batch = prepareDirections() else {
+            let reason = desktop.arrowBlock ?? .focus
+            history.diagnostic("Voice arrows skipped · " + reason.rawValue)
+            if reason == .dialog || reason == .control {
+                directions.claim()
+                gameHint(reason)
+                return true
+            }
             directions.release()
-            history.diagnostic("Voice arrows skipped · no verified game focus")
             return false
         }
         directions.claim()
@@ -691,6 +702,19 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
         }
         return true
+    }
+
+    private func gameHint(_ reason: LiveDesktop.ArrowBlock) {
+        let hint = reason == .dialog
+            ? "A dialog is covering 2048. Close it to keep playing."
+            : "Click the 2048 board, then say the move again."
+        history.add(.result, hint)
+        spoken = hint
+        fallbackReply = true
+        if !fromPhone {
+            send(LiveProtocol.event(quietReplies ? "session.thinking.append" : "session.commentary.append",
+                                    ["delegation_id": NSNull(), "content": hint]))
+        }
     }
 
     private func prepareDirections() -> [JSON]? {
@@ -924,8 +948,20 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             var applied = false
             let current = frameID > 0 && frameID == snapshotID && (desktop.expires ?? .now) > .now
             if !current && frameID > 0 { history.diagnostic("Stale target · refreshed without input") }
-            let direct = frameID == 0 && !takeover && usesTargetChecks && actions.first?["type"] as? String == "keypress"
-                ? desktop.prepareWebArrows(actions) : nil
+            let arrows = !actions.isEmpty && actions.allSatisfy(LiveDesktop.plainArrow)
+            var direct: String?
+            if arrows && !takeover && usesTargetChecks && (frameID == 0 || current) {
+                // A numbered snapshot still needs its own review path.
+                // Probe focus without replacing the snapshot in that case.
+                let label = desktop.prepareWebArrows(actions, validateOnly: current)
+                if desktop.arrowBlock == .dialog || desktop.arrowBlock == .control {
+                    desktop.discard()
+                    history.add(.result, "Game input blocked by a dialog or focused control")
+                    return try LiveProtocol.result(id, fields: ["applied":false,
+                        "reason":"A dialog or field has focus in 2048. No move sent. Do not restart the game or retry."])
+                }
+                if !current { direct = label }
+            }
             if (current || direct != nil) && !takeover {
                 do {
                     if let direct {
