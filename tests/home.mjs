@@ -65,10 +65,15 @@ async function checkHeadline(page,width) {
     if(name==="Mac") await page.locator("#motion").click();
   }
   await shot("paused");
-  await page.locator("#motion").click();
+  // Read the first resumed frame in the same browser task. A slow software
+  // renderer can advance into the next word between Playwright requests.
+  const resumed=await slot.evaluate(el=>{
+    document.getElementById("motion").click();
+    const words=[...el.children].filter(w=>getComputedStyle(w).opacity!=="0").map(w=>w.textContent);
+    return {words, running: el.getAnimations().map(a=>a.playState)};
+  });
+  assert.deepEqual(resumed,{words:["laptop"],running:["running","running"]});
   await page.locator('body:not(.paused) #motion').waitFor();
-  assert.ok(await slot.evaluate(el=>el.getAnimations().every(a=>a.playState==="running")));
-  assert.deepEqual(await visible(),["laptop"]);
   assert.deepEqual(await layout(),initial);
   await shot("resumed");
   await page.emulateMedia({reducedMotion:"reduce"});
