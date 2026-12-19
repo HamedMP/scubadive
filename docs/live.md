@@ -148,12 +148,14 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-In Mac preview build 49, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
+In Mac preview build 50, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
 
-Control + S puts an orange mask beside the original caret. If the editor does not provide a position, the mask appears near the pointer. With no selection, a small **Ask…** field expands as you type. After you send, a label above the mask shows when Live is writing. Click the label to end the call. If you switch apps, the task finishes or Live needs approval, the mask disappears and the call stays open. Click **Text Live** to reveal the full controls.
+With no selection, press Control + S to show just the orange mask to the left of the blinking caret. Start typing to reveal the request box. If the caret is against the left edge of the display, the mask moves above or below the line. Editors that don’t report a caret position get a small **Ask…** prompt near the pointer instead.
+
+After you send, the mask stays at the original position while Live works. It disappears when you switch apps, the task finishes or Live needs approval. The call stays open. Use the stop button beside **Text Live** to end it.
 
 <img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="342">
-<img src="images/mac-handoff-writing.png" alt="Writing status above the orange mask in a sample message field" width="256">
+<img src="images/mac-handoff-writing.png" alt="Orange mask to the left of the caret in a sample message field" width="256">
 
 ### Direct tools
 
@@ -169,7 +171,7 @@ To look up messages or events directly, [connect Google Calendar or Gmail](googl
 
 The [Goldfish Mac download](https://goldfish.sh/) examined for this comparison was version 0.1.80 for Apple silicon. Its bundle includes separate UI, background, speech and MCP executables. The main executable contains Tauri and WebKit references. The background helper references Accessibility selection ranges, range bounds, SQLite and FTS5. These are clues about the implementation. They do not establish which queries run or how results are ranked.
 
-Goldfish documents [a tap to write and a caret indicator while working](https://docs.goldfish.sh/guides/the-goldfish-key/) and [a command bar for edits](https://docs.goldfish.sh/guides/edit-mode/). Scubadive uses a native, nonactivating AppKit panel. It opens on an explicit shortcut, keeps the source app in front and waits for Send. The progress marker uses the original caret bounds without continuously reading the field. Its Stop button ends Live, including an existing call.
+Goldfish documents [a tap to write and a caret indicator while working](https://docs.goldfish.sh/guides/the-goldfish-key/) and [a command bar for edits](https://docs.goldfish.sh/guides/edit-mode/). Scubadive uses a native, nonactivating AppKit panel. It opens on an explicit shortcut, keeps the source app in front and waits for Send. The progress marker uses the original caret bounds without continuously reading the field. The Live controls can end the call, including an existing one.
 
 [Mem0](https://docs.mem0.ai/core-concepts/memory-operations/add) extracts facts from conversations. [Graphiti](https://github.com/getzep/graphiti) tracks how relationships change over time. [Claude-Mem](https://github.com/thedotmack/claude-mem) compresses observations across coding sessions. Scubadive keeps short, reviewable excerpts and performs lookup without a separate model call or external memory service.
 

@@ -27,7 +27,7 @@ enum PreviewKeyStore: LiveKeyStore {
         guard !assistant else { return }
         for origin in [CGPoint.zero, CGPoint(x: -1440, y: -200)] {
             let frame = CGRect(origin: origin, size: CGSize(width: 1440, height: 900))
-            for x in [frame.minX, frame.midX, frame.maxX - 1] {
+            for x in [frame.minX, frame.minX + 22, frame.minX + 23, frame.midX, frame.maxX - 1] {
                 for y in [frame.minY, frame.midY, frame.maxY - 18] {
                     let caret = CGRect(x: x, y: y, width: 1, height: 18)
                     guard let badge = HandoffLayout.badge(at: caret, visible: frame) else {
@@ -35,6 +35,14 @@ enum PreviewKeyStore: LiveKeyStore {
                     }
                     let mark = HandoffLayout.mark(at: caret, visible: frame)
                     precondition(frame.contains(mark) && !mark.intersects(caret))
+                    let input = HandoffLayout.inlineInput(at: caret, visible: frame)
+                    precondition(frame.contains(input) && input.minX == caret.minX)
+                    if caret.minX >= frame.minX + 23 {
+                        precondition(mark.maxX == caret.minX - 1)
+                        if y == frame.midY { precondition(mark.midY == caret.midY) }
+                    } else {
+                        precondition(mark.minY > caret.maxY || mark.maxY < caret.minY)
+                    }
                     for size in [CGSize(width: 92, height: 24), CGSize(width: 108, height: 26), CGSize(width: 246, height: 50)] {
                         guard let bubble = HandoffLayout.badge(at: caret, visible: frame, size: size) else { fatalError() }
                         precondition(frame.contains(bubble) && !bubble.intersects(caret) && !bubble.intersects(mark))
@@ -64,7 +72,7 @@ enum PreviewKeyStore: LiveKeyStore {
             let notch = NotchView(layout: layout, state: NotchState(), live: live)
             try await save(notch.background(OceanBackdrop()), name: "notch-idle", width: 420, height: 80)
         }
-        try await save(example(live), name: "handoff-progress", width: 256, height: 80)
+        try await save(example(live, composing: true), name: "handoff-progress", width: 256, height: 80)
         try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: false, available: false,
                                      advance: {}, setup: {}, close: {}), name: "tour-first", width: 580, height: 300)
         for (selection, name, height) in [("", "handoff", 26), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
@@ -122,14 +130,24 @@ enum PreviewKeyStore: LiveKeyStore {
         try await save(example(live), name: "handoff-writing", width: 256, height: 80)
     }
 
-    private static func example(_ live: LiveSession) -> some View {
-        ZStack(alignment: .topLeading) {
+    private static func example(_ live: LiveSession, composing: Bool = false) -> some View {
+        let visible = CGRect(x: 0, y: 0, width: 256, height: 80)
+        let caret = CGRect(x: 42, y: 31, width: 1, height: 18)
+        let mark = HandoffLayout.mark(at: caret, visible: visible)
+        let input = HandoffLayout.inlineInput(at: caret, visible: visible)
+        return ZStack(alignment: .topLeading) {
             Color.black
-            RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.13)).frame(width: 246, height: 42).offset(x: 8, y: 29)
-            Text("Message").foregroundStyle(.secondary).font(.system(size: 15)).offset(x: 43, y: 40)
-            Rectangle().fill(.white).frame(width: 1, height: 18).offset(x: 42, y: 41)
-            CaretMask().offset(x: 45, y: 40)
-            HandoffProgress(live: live, stop: {}).offset(x: 26, y: 3)
+            RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.13)).frame(width: 240, height: 42).offset(x: 8, y: 19)
+            Text("Message").foregroundStyle(.secondary).font(.system(size: 15)).offset(x: 46, y: 30)
+            Rectangle().fill(.white).frame(width: caret.width, height: caret.height)
+                .offset(x: caret.minX, y: visible.height - caret.maxY)
+            CaretMask().frame(width: mark.width, height: mark.height)
+                .offset(x: mark.minX, y: visible.height - mark.maxY)
+            if composing {
+                HandoffView(live: live, selection: "", hint: "", inline: true)
+                    .frame(width: input.width, height: input.height)
+                    .offset(x: input.minX, y: visible.height - input.maxY)
+            }
         }.environment(\.colorScheme, .dark)
     }
 
