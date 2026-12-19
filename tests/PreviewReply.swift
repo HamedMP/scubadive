@@ -34,6 +34,48 @@ extension LiveSession {
         print("PASS cancelled shortcut, timeout recovery, stale tools and completion isolation")
     }
 
+    // Drive the Mac side of the real phone review protocol without any
+    // network, screen capture, or desktop event delivery.
+    func checkPhoneClickReview() async throws {
+        let session = LiveSession()
+        let phone = PhoneLive(port: 0, readSavedKey: { fatalError("Unexpected key read") })
+        defer { withExtendedLifetime(phone) {} }
+        session.phase = .talking
+        session.allowDesktop = true
+        session.controllingPhone = phone
+        session.wire = LiveProtocol(desktop: true, memory: false, behavior: LiveBehavior().forPhone(handsFree: false))
+        let image = NSImage(size: NSSize(width: 200, height: 100), flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            return true
+        }
+        let preview = LiveDesktop.Preview(image: image, points: [CGPoint(x: 0.5, y: 0.5)],
+                                          labels: "1. Left click", expires: .now.advanced(by: .seconds(20)))
+        for allow in [true, false] {
+            let pending = Task {
+                try await session.allowRoutineOrReview(true, "Allow these Mac actions?", preview.labels,
+                                                       button: "Allow once", preview: preview)
+            }
+            for _ in 0..<100 where session.review == nil { await Task.yield() }
+            let response = await session.phoneRequest(["path": "/live/review"])
+            guard let review = response["review"] as? JSON, let nonce = review["nonce"] as? String,
+                  review["preview"] as? Bool == true else { fatalError("Missing phone click review") }
+            let decision: JSON = ["path": "/live/decision", "nonce": nonce, "approved": allow]
+            if allow {
+                let premature = await session.phoneRequest(decision)
+                precondition(premature["status"] as? Int == 403)
+                let frame = await session.phoneRequest(["path": "/live/preview", "nonce": nonce])
+                precondition(frame["jpeg"] as? String != nil)
+            }
+            let result = await session.phoneRequest(decision)
+            let accepted = try await pending.value
+            precondition(result["status"] as? Int == 204 && accepted == allow)
+            let replay = await session.phoneRequest(decision)
+            precondition(replay["status"] as? Int == 409)
+        }
+        print("PASS phone review, marked preview before approval, decline and replay rejection")
+    }
+
     func previewReply() {
         phase = .talking
         textMode = false

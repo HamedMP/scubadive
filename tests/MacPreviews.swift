@@ -25,6 +25,7 @@ enum PreviewKeyStore: LiveKeyStore {
         }
         guard !assistant else { return }
         live.checkDelayedResponse()
+        try await live.checkPhoneClickReview()
         live.previewReply()
         let bubble = VStack(spacing: 0) {
             ModeBubble(live: live).frame(width: 80, height: 72).padding(.bottom, FloatingComposer.voiceOffset - 72).zIndex(1)

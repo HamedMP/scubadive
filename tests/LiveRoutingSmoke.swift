@@ -38,6 +38,15 @@ struct LiveRoutingSmoke {
                 let automatic = LiveProtocol.phoneConfiguration(behavior: optedIn)!
                 precondition(String(describing: automatic).contains("Hands-free dispatches input"))
                 precondition(!String(describing: automatic).contains("Approvals appear on their phone"))
+                for config in [phone, automatic, LiveProtocol(desktop: true, memory: false, behavior: prefs).start()["session"] as! JSON] {
+                    let voice = config["instructions"] as! String
+                    let backend = (config["delegation"] as! JSON)["responses"] as! JSON
+                    let policy = backend["instructions"] as! String
+                    precondition(voice.contains("delegate the full restart") && voice.contains("carry a clear yes"))
+                    precondition(policy.contains("click Start New Game once") && !policy.contains("Never confirm a reset"))
+                    precondition(policy.contains("play or move alone never authorizes a restart"))
+                    precondition(policy.contains("Stop on denial or expiry") == !policy.contains("Hands-free dispatches input"))
+                }
                 let video = LiveProtocol(desktop: true, memory: true, behavior: prefs)
                 let audio = LiveProtocol(desktop: false, memory: false, behavior: prefs)
                 for session in [phone, video.start()["session"] as! JSON, audio.start()["session"] as! JSON] {

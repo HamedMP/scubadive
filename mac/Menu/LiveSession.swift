@@ -958,7 +958,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     desktop.discard()
                     history.add(.result, "Game input blocked by a dialog or focused control")
                     return try LiveProtocol.result(id, fields: ["applied":false,
-                        "reason":"A dialog or field has focus in 2048. No move sent. Do not restart the game or retry."])
+                        "reason":"A dialog or field has focus in 2048. No arrow sent. Do not replay this move. Preserve progress unless the caller explicitly asks for a new game."])
                 }
                 if !current { direct = label }
             }
