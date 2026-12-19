@@ -10,7 +10,7 @@ Saving the key never starts a call. Choose **Start Live** on Home or in Settings
 
 ## Mac preview build 36
 
-Multi-step tasks can continue past twelve screenshots. If a single delegated task reaches 48 tool calls, the Mac pauses that task and keeps Live open. A new task has a fresh allowance. The ten-minute call limit still applies.
+Multi-step tasks can continue past twelve screenshots. If a single delegated task reaches 48 tool calls, the Mac pauses that task and keeps Live open. A new task has a fresh allowance. In build 37, **Settings → Live → Call duration** defaults to **No timer**. Choose 10, 30 or 60 minutes to stop automatically. This also applies to Mac control from iPhone build 17. Muting keeps the call running and billable.
 
 ## Mac preview build 35
 

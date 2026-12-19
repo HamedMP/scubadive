@@ -55,6 +55,8 @@ import CryptoKit
         h.transcript(.user, event:["start_ms": 20, "end_ms": 40, "delta":" repeat"])
         h.transcript(.assistant, event:["start_ms": 21, "end_ms": 34, "delta":"heard you"])
         h.transcript(.user, event:["start_ms": 1640, "end_ms": 1680, "delta":"Next"])
+        h.transcript(.user, event:["start_ms": 3_720_000, "end_ms": 3_720_030, "delta":"Still"])
+        h.transcript(.user, event:["start_ms": 3_720_030, "end_ms": 3_720_090, "delta":" here"])
         h.add(.action, "Insert")
         h.add(.approval, "Approved")
         h.add(.result, "Verified")
@@ -68,7 +70,7 @@ import CryptoKit
         let saved = reopen()
         guard let call = saved.sessions.first, call.ended != nil else { throw Failure("No history saved") }
         let transcript = call.events.filter { $0.kind == .user || $0.kind == .assistant }.map(\.text)
-        try check(transcript == ["Repeat repeat", "I heard you", "Next"], "Overlapping transcript, duplicate IDs and pauses")
+        try check(transcript == ["Repeat repeat", "I heard you", "Next", "Still here"], "Overlapping transcript, duplicate IDs and pauses")
         let report = saved.diagnostics(for: call)
         try check(report.contains("First frame") && !report.contains("Repeat") && !report.contains("Example Editor") &&
             !call.events.contains { $0.text.contains("syntheticsecret") } &&
@@ -269,6 +271,14 @@ import CryptoKit
         try configuration()
         try calls()
         try limits()
+        let open = LiveCallTimer.unlimited
+        try check(open.seconds == nil && open.readout(elapsed: 601) == "10:01"
+            && open.readout(elapsed: 7_205) == "2:00:05", "Long calls count up past ten minutes")
+        for option in [LiveCallTimer.ten, .thirty, .hour] {
+            let duration = option.rawValue * 60
+            try check(option.seconds == duration && option.readout(elapsed: duration - 1) == "0:01 left"
+                && option.readout(elapsed: duration + 1) == "0:00 left", "Optional auto-end timer")
+        }
         try results()
         print("PASS Live audio conversion, desktop validation, task memory and protocol")
     }

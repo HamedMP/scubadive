@@ -46,6 +46,7 @@ struct LiveSettings: View {
     @AppStorage(LiveBehavior.speedKey) private var speed = LiveBehavior.Speed.standard
     @AppStorage("livePointerSpeed") private var mouse = "normal"
     @AppStorage(LiveBehavior.instructionsKey) private var instructions = ""
+    @AppStorage(LiveCallTimer.key) private var timer = LiveCallTimer.unlimited
     @State private var previewing = false
 
     @AppStorage(PhoneLive.automaticPreference) private var automatic = false
@@ -238,6 +239,15 @@ struct LiveSettings: View {
             }
             #endif
             Section("OpenAI API key") { credentials }.disabled(live.phase != .idle)
+            Section("Call duration") {
+                Picker("End Live after", selection: $timer) {
+                    ForEach(LiveCallTimer.allCases, id: \.self) { option in
+                        Text(option.label).tag(option)
+                    }
+                }.disabled(live.phase != .idle)
+                Text("Applies to calls on this Mac, including control from a paired iPhone. Muting keeps the call running and billable. Choose End Live to stop.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Replies and captions") {
                 LiveModePicker(live: live)
                 if live.mode == .voice {

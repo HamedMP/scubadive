@@ -558,8 +558,7 @@ private struct FloatingComposer: View {
         HStack(spacing: 12) {
             if live.textMode {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    let left = live.secondsRemaining
-                    Text(String(format: "%d:%02d left", left / 60, left % 60)).monospacedDigit()
+                    Text(live.callTime).monospacedDigit()
                 }
                 if draft.utf8.count > 2048 {
                     Text("Shorten message")
@@ -1036,9 +1035,8 @@ private struct NotchView: View {
                     Text(sharingStatus).foregroundStyle(.white.opacity(0.88))
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 1)) { _ in
-                        let left = live.secondsRemaining
-                        Text(live.phase == .connecting ? "Starting Live" : String(format: "%d:%02d left", left / 60, left % 60))
-                            .monospacedDigit().foregroundStyle(live.phase == .talking && left <= 60 ? Color.orange : .white)
+                        Text(live.callTime).monospacedDigit()
+                            .foregroundStyle(live.endingSoon ? Color.orange : .white)
                     }
                 }
                 .padding(.horizontal, 9).font(.system(size: 13)).frame(height: 37)

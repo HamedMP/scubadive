@@ -16,7 +16,7 @@ Leave Scubadive running on the awake, unlocked Mac. Open the iPhone app and tap 
 
 Your phone displays the primary screen and sends this video with your voice to OpenAI. The Mac can also send screenshots for computer tasks. The phone camera stays off. Ask “What’s open on my screen?” or “Open my browser.” Review proposed actions on your phone. For clicks, check the numbered targets on the frozen screenshot. Allow once or decline. Each screen approval expires 20 seconds after capture.
 
-Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. Calls have a ten-minute limit. To withdraw future access, disable **Live control from trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
+Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Live control from trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
 
 **Mac preview build 19** saves these sessions in [History](/docs/privacy#local-history-in-mac-preview-build-19) by default. To skip saving, turn off **History → Save future sessions** on the Mac before starting. Camera-only calls stay out of History.
 

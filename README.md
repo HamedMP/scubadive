@@ -86,7 +86,7 @@ open target/release/Scubadive.app
 
 1. Open **Getting started**. Allow Microphone for voice, Screen Recording for screen sharing and Accessibility for computer control. Live works with your regular Mac mic.
 2. In **Settings → Live**, save your OpenAI API key in Keychain. Use **Forget saved key** to remove it.
-3. Choose a mode on Home. Review screen sharing and action permissions, then click **Start Live**. Try “Open Notes” or “Make a packing list on Canvas.” Calls end after ten minutes.
+3. Choose a mode on Home. Review screen sharing and action permissions, then click **Start Live**. Try “Open Notes” or “Make a packing list on Canvas.” Mac build 37 has no automatic cutoff by default. Choose **End Live** to stop billing or set a timer in **Settings → Live → Call duration**.
 
 See the [Mac build guide](mac/Menu/README.md), [computer-use tests](docs/computer-use-tests.md) and [Windows and Linux source setup](docs/live.md#build-on-windows-or-linux). The Windows and Linux apps are experimental. Linux desktop control requires X11.
 

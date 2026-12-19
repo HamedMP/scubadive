@@ -27,7 +27,7 @@ uv run --frozen python main.py
 1. Plug in headphones to reduce echo. Choose your usual microphone and speakers in system settings.
 2. Turn off **Share primary screen and allow actions** on Mac, or **Share primary screen and review actions** on Windows and Linux. Leave browsing and remembered locations off. In Mac preview build 19, the app remembers your screen-sharing choice. To skip local transcripts too, open **History** and turn off **Save future sessions**.
 3. Choose **Start Live** and allow microphone access. On Mac, you can start directly from Home or Settings once configured. Try “Help me plan a 20-minute walk before lunch.”
-4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. The ten-minute timer is a local safeguard and cannot guarantee a spending limit.
+4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. In Mac build 37, the clock counts up by default. Set **Settings → Live → Call duration** to 10, 30 or 60 minutes for an automatic stop. Earlier versions stop after ten minutes. OpenAI can still end a session.
 
 In Mac preview build 19, the mask stays beside the notch while Scubadive is running. Hover to reveal **Start Live** or **Set up Live**. Hovering alone never starts a call. On alpha.6, the notch controls appear during Live. On displays without a notch, use the floating controls below the menu bar. In older previews, **Talk or type** leaves your microphone setting unchanged.
 

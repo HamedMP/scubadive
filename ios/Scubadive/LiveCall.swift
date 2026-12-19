@@ -287,6 +287,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     private struct Event: Decodable {
         struct Nested: Decodable { let type: String }
         let type: String
+        let reason: String?
         let event: Nested?
         let delta: String?
         let event_id: String?
@@ -313,7 +314,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                 notice = ""
             default: break
             }
-        case "session.closed": finish("Call ended.")
+        case "session.closed": finish(message.reason == "expired" ? "OpenAI’s session expired. Start a new call to continue." : "Call ended.")
         case "error": finish("Live reported an error. The call has stopped.")
         default: break
         }
@@ -335,8 +336,14 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             streamFrames(attached, videoPump)
             poll(attached)
         }
+        // The Mac owns the timer for paired control. Standalone calls
+        // use an invite or a one-call camera authorization.
+        timer = nil
+        guard !controlsMac else { return }
+        let id = attempt
         timer = Task {
             do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            guard attempt == id, phase == .talking else { return }
             stop()
         }
     }

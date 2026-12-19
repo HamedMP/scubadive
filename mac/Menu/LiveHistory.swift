@@ -231,8 +231,8 @@ import Security
         guard active != nil, kind == .user || kind == .assistant,
               let text = event["delta"] as? String, !text.isEmpty else { return }
         if let id = event["event_id"] as? String, !eventIDs.insert(id).inserted { return }
-        let start = (event["start_ms"] as? Int).flatMap { (0...3_600_000).contains($0) ? $0 : nil }
-        let end = (event["end_ms"] as? Int).flatMap { (0...3_600_000).contains($0) ? $0 : nil }
+        let start = (event["start_ms"] as? Int).flatMap { (0...86_400_000).contains($0) ? $0 : nil }
+        let end = (event["end_ms"] as? Int).flatMap { (0...86_400_000).contains($0) ? $0 : nil }
         let time = start.map { origin.addingTimeInterval(Double($0) / 1000) } ?? Date()
         // Speakers can overlap. Keep their turns independent of each other and
         // of any approval/diagnostic events between consecutive fragments.

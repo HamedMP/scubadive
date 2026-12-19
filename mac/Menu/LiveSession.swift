@@ -99,8 +99,11 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var pendingArrows = [String]()
     private var lastHeard = 0
     private var lastSpoken = 0
-    @Published private(set) var since = Date()
-    var secondsRemaining: Int { max(0, 600 - Int(Date().timeIntervalSince(since))) }
+    private var since = ContinuousClock.now
+    private var callTimer = LiveCallTimer.unlimited
+    private var elapsed: Int { Int(since.duration(to: .now).components.seconds) }
+    var callTime: String { phase == .talking ? callTimer.readout(elapsed: elapsed) : phase == .closing ? "Ending Live" : "Starting Live" }
+    var endingSoon: Bool { phase == .talking && (callTimer.seconds.map { $0 - elapsed <= 60 } ?? false) }
     private var idleStatus: String { textMode ? "Type a message" : muted ? "Muted · Session still active" : "Listening" }
     @Published private(set) var working = false {
         didSet { if phase == .talking { status = working ? "Working" : idleStatus } }
@@ -320,6 +323,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                         return
                     }
                     if attached != nil {
+                        // Audio plays on the phone. Ignore its high-frequency packets
+                        // before accounting for replay IDs on long calls.
+                        if event["type"] as? String == "session.output_audio.delta" { continue }
                         // Sideband replays recent events on attachment. Never execute an item twice.
                         if let eventID = event["event_id"] as? String {
                             guard phoneEventIDs.insert(eventID).inserted else { continue }
@@ -328,7 +334,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                         // Creation already succeeded. An attached connection may miss
                         // session.started when the replay window has expired.
                         if phase == .connecting { beginTalking() }
-                        if event["type"] as? String == "session.output_audio.delta" { continue }
                     }
                     handle(event)
                 }
@@ -473,8 +478,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private func beginTalking() {
+        // Retire the handshake timeout even when no call timer is requested.
+        deadline?.cancel()
+        deadline = nil
+        since = .now
+        callTimer = LiveCallTimer(rawValue: UserDefaults.standard.integer(forKey: LiveCallTimer.key)) ?? .unlimited
         phase = .talking
-        since = Date()
         status = fromPhone ? "Listening on iPhone" : idleStatus
         history.connected()
         if wire.desktop {
@@ -499,7 +508,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
         lastHeard = 0
         lastSpoken = 0
-        arm(600) { self.stop("Ten-minute session limit reached.") }
+        history.diagnostic("Call timer · " + callTimer.label)
+        if let seconds = callTimer.seconds {
+            arm(seconds) { self.stop("Live ended at your \(self.callTimer.rawValue)-minute timer.") }
+        }
     }
 
     private func cancelArrows() {
@@ -574,7 +586,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func handle(_ event: JSON) {
         guard let type = event["type"] as? String else { return }
         if type == "session.closed" {
-            finish(finishMessage.isEmpty ? "Live ended." : finishMessage)
+            let expired = event["reason"] as? String == "expired"
+            let message = expired ? "OpenAI’s session expired. Start Live again to continue." : "Live ended."
+            finish(finishMessage.isEmpty ? message : finishMessage)
             return
         }
         if type == "session.input_transcript.delta" || type == "session.output_transcript.delta" {

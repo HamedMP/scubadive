@@ -22,7 +22,7 @@ struct LiveTranscript {
         }
         if let i = turns.lastIndex(where: { $0.user == user }) {
             let continues: Bool
-            if let start, let last = turns[i].end, (0...3_600_000).contains(last) {
+            if let start, let last = turns[i].end, last >= 0, last <= Int.max - 1500 {
                 continues = (last...(last + 1500)).contains(start)
             } else {
                 continues = i == turns.count - 1

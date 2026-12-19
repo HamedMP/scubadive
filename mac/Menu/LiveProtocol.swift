@@ -2,6 +2,23 @@ import Foundation
 import AppKit
 import CoreFoundation
 
+// This local auto-stop is independent of task limits and provider expiry.
+enum LiveCallTimer: Int, CaseIterable {
+    case unlimited = 0, ten = 10, thirty = 30, hour = 60
+    static let key = "live.autoEndMinutes"
+    var seconds: Int? { self == .unlimited ? nil : rawValue * 60 }
+    var label: String { self == .unlimited ? "No timer" : "\(rawValue) minutes" }
+
+    func readout(elapsed: Int) -> String {
+        let elapsed = max(0, elapsed)
+        let value = seconds.map { max(0, $0 - elapsed) } ?? elapsed
+        let text = value >= 3600
+            ? String(format: "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60)
+            : String(format: "%d:%02d", value / 60, value % 60)
+        return seconds == nil ? text : text + " left"
+    }
+}
+
 // Only user-confirmed notes belong here. Keep the existing locations key so
 // people upgrading can still view and remove their hints before opting in.
 struct LiveMemory {

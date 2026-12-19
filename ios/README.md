@@ -19,7 +19,7 @@ Tap **Start Live** to make one setup request. The app never retries automaticall
 
 The optional **Where things are** field accepts up to 300 UTF-8 bytes about files, apps or objects. The app shares it with the selected host and OpenAI at call setup. Tap **Remember** to keep a protected local copy on this iPhone, or **Clear** to remove it. The app does not use GPS, save transcripts or store camera images.
 
-**End call** mutes the outgoing track and turns off the camera immediately. The app waits up to 15 seconds for OpenAI to confirm finalization. Calls stop after ten minutes, on interruption or when the app goes into the background. An abrupt shutdown can leave final usage unconfirmed. Verify live voice and camera on a physical iPhone only with approval to use the account.
+**End call** mutes the outgoing track and turns off the camera immediately. The app waits up to 15 seconds for OpenAI to confirm finalization. Calls stop on interruption or when the app goes into the background. From iPhone build 17 and Mac build 37, Mac control follows the Mac’s optional call timer (off by default). Camera calls and hosted previews still stop after ten minutes. An abrupt shutdown can leave final usage unconfirmed. Verify live voice and camera on a physical iPhone only with approval to use the account.
 
 ## Build
 

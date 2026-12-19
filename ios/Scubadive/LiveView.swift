@@ -248,7 +248,7 @@ struct LiveView: View {
                 Section("Calls") {
                     Text("Keep your Mac unlocked. Pair over WebRTC and remember the phone. In Scubadive Settings, save your OpenAI API key and enable **Live control from trusted phone**.")
                     Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. You approve each action request on your iPhone.")
-                    Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Calls end after 10 minutes or when you leave the app.")
+                    Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Mac control uses your Mac’s call timer. Camera calls and preview invites stop after 10 minutes. Leaving the app ends any call.")
                     Link("OpenAI pricing", destination: URL(string: "https://developers.openai.com/api/docs/models/gpt-live-1.2")!)
                 }
                 Section("Memory") {

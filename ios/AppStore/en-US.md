@@ -34,7 +34,7 @@ A compatible Mac can authorize one iPhone voice call with OpenAI. Ask a question
 
 Live requires WebRTC pairing with a Live-capable Scubadive Mac app and a paid OpenAI API project with model access. The project is billed for the call and delegated work. The API key stays on the Mac. On Mac alpha.6, open Settings → Live and save the project key in Keychain once. Choose Allow one phone call for each call. The browser receiver supports pairing only. Hosted preview invites are unavailable.
 
-Mute keeps Live running. End the call on your iPhone to stop, or leave the app. Live calls have a ten-minute timer and cannot control your laptop.
+Mute keeps Live running. End the call on your iPhone to stop, or leave the app. Camera calls have a ten-minute timer. With iPhone build 17 and Mac build 37, you can also control your Mac from your phone. Mac control follows the optional timer on your Mac, which is off by default.
 
 ## Keywords
 
