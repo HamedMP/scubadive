@@ -62,7 +62,7 @@ Diagnostic events stay on your Mac. **Copy diagnostics** puts a report on your c
 
 ## Optional development account
 
-To include the Clerk sign-in sheet in **Settings → Live**, provide the development publishable key as `CLERK_PUBLISHABLE_KEY` to `mac/Menu/build.sh`. This compiles the Swift package in `apple/` and includes its resource bundles. Omit the setting to build without the account SDK. Never embed a Clerk secret in a client.
+For the optional account build, use Xcode 27 with Swift 6.4 or newer for the Mac package’s Nuke 14 dependency. To include the Clerk sign-in sheet in **Settings → Live**, provide the development publishable key as `CLERK_PUBLISHABLE_KEY` to `mac/Menu/build.sh`. This compiles the Swift package in `apple/` and includes its resource bundles. Omit the setting to build without the account SDK. Never embed a Clerk secret in a client.
 
 Sign-in is separate from pairing, History and the OpenAI key. See the [Worker configuration](../../cloud/README.md) and [hosted trial plan](../../docs/hosted-trial-plan.md). Signing in does not grant credits.
 
