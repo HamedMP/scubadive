@@ -1214,7 +1214,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 if expired || directions.owns(event) {
                     // Neither a late response nor a delegated replay of a
                     // local command can move focus or finish a newer task.
-                    if let id = directions.consumeTool(body), wire.retireCall(id),
+                    if let id = wire.retireCall(body),
                        let result = try? LiveProtocol.result(id, fields: ["status":
                             expired ? "Task expired. Do not retry." : "Handled locally. End this turn silently. Do not retry."]) {
                         history.diagnostic(expired ? "Ignored late tool after timeout" : "Ignored delegated replay of local input")

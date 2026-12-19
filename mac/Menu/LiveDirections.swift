@@ -61,7 +61,6 @@ struct LiveDirections {
     private var local = false
     private var ownedDelegations = Set<String>()
     private var delegated = Set<String>()
-    private var consumed = Set<String>()
     private var pendingDecision: String?
     private var alreadyMoved = false
     private var blockedUntilPause = false
@@ -172,15 +171,6 @@ struct LiveDirections {
             else { delegated.insert(id) }
         }
         return ownedDelegations.contains(id)
-    }
-
-    mutating func consumeTool(_ body: [String: Any]) -> String? {
-        guard body["type"] as? String == "response.output_item.done",
-              let item = body["item"] as? [String: Any], item["type"] as? String == "function_call",
-              item["status"] == nil || item["status"] as? String == "completed",
-              let id = item["call_id"] as? String, (1...256).contains(id.utf8.count),
-              consumed.count < 256, consumed.insert(id).inserted else { return nil }
-        return id
     }
 
     // Decisions can disambiguate a short, indirect move. Never let a model

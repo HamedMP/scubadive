@@ -57,9 +57,6 @@ import Foundation
         precondition(accept("Please open Notes", "next", 1200).isEmpty)
         precondition(!route.owns(["delegation_id": "other"]))
         precondition(route.owns(["type":"session.delegation.created","delegation":["id":"game"]]))
-        let replay: [String:Any] = ["type": "response.output_item.done", "item": [
-            "type":"function_call", "status":"completed", "call_id":"late", "name":"write_text"]]
-        precondition(route.consumeTool(replay) == "late" && route.consumeTool(replay) == nil)
         precondition(route.receive(["type":"session.output_transcript.delta", "delta":"left"]).isEmpty)
         precondition(accept("Press left and then up!", "f", 2000) == ["left","up"])
         precondition(accept("Right now, open settings", "g", 3000).isEmpty)

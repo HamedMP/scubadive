@@ -101,6 +101,7 @@ jobs:
           xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/LiveContext.swift tests/LiveContextSmoke.swift -o target/LiveContextSmoke && target/LiveContextSmoke
           xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/LiveMemoryStore.swift tests/LiveMemoryStoreSmoke.swift -o target/LiveMemoryStoreSmoke && target/LiveMemoryStoreSmoke
           ./scripts/test-live-routing.sh
+          ./scripts/check-live-policy.sh
           ./scripts/test-live-input.sh
       - name: Build, package and verify the Mac app
         if: runner.os == 'macOS'
