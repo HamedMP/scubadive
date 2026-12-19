@@ -224,14 +224,32 @@ test("Mac polls relay only known review labels and inert canvas fields", async t
   assert.deepEqual(await poll({}),{status:200});
 });
 
+test("Canvas mirrors a green tree with layered fills, curves and stroke widths",async t=>{
+  const poll=await reviewPolls(t);
+  const trunk={kind:"box",x:47,y:30,x2:53,y2:56,label:"",color:"none",fill:"#974",width:0,d:""};
+  const crown={kind:"path",x:0,y:0,x2:0,y2:0,label:"",color:"#155A32",fill:"green",width:0.6,
+    d:"M 30,36 C 19 24, 42 17, 50 4 Q 57 16 70 36 Z"};
+  const document={...canvas, drawing:[trunk,crown,{...mark,color:"LimeGreen",width:10}]};
+  assert.deepEqual(await poll({canvasID,canvas:document}),{status:200,canvasID,canvas:document});
+  const many={...canvas,drawing:Array(96).fill(mark)};
+  assert.deepEqual(await poll({canvasID,canvas:many}),{status:200,canvasID,canvas:many});
+  for (const change of [{d:"M0 0<script/>"},{d:"M0 0L1 1"+" ".repeat(4090)},{d:"M0 0\u0000"},
+    {d:""},{label:"extra"},{d:123},{fill:"url(image)"},{color:"#abcd"},{color:"#XX9988"},
+    {fill:""},{width:-1},{width:10.01},{width:"1"},{width:null}]) {
+    const invalid={...canvas,drawing:[{...crown,...change}]};
+    assert.deepEqual(await poll({canvasID,canvas:invalid}),{status:503});
+    assert.deepEqual(await poll({canvasID,canvas:invalid,review}),{status:200,review});
+  }
+});
+
 test("Mac polls enforce native document bounds without dropping valid decisions",async t=>{
   const poll=await reviewPolls(t);
   const invalid=[
     {title:" "},{text:"é".repeat(4097)},{items:[""]},{items:Array(25).fill("a")},
     {items:Array(24).fill("a".repeat(640)),text:"a".repeat(2048)},
-    {style:"script"},{text:"",items:[],drawing:[]},{title:"abc\u202ed"},{drawing:Array(25).fill(mark)},
+    {style:"script"},{text:"",items:[],drawing:[]},{title:"abc\u202ed"},{drawing:Array(97).fill(mark)},
     ...[{x:true},{x:1.2},{y:61},{x2:-1},{x2:100,y2:60},{kind:"path"},{kind:"box"},
-        {color:"unknown"},{label:"bad"},{kind:"label",x:0,y:0,x2:1,y2:1}]
+        {color:"unknown"},{d:"M0 0L5 6"},{label:"bad"},{kind:"label",x:0,y:0,x2:1,y2:1}]
       .map(change=>({drawing:[{...mark,...change}]}))
   ];
   for (const change of invalid) {

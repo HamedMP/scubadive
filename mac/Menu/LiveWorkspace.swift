@@ -1,8 +1,21 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private final class CanvasPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    var dismiss: (() -> Void)?
+
+    override func cancelOperation(_ sender: Any?) { dismiss?() }
+    override func performClose(_ sender: Any?) { dismiss?() }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           event.charactersIgnoringModifiers == "w", attachedSheet == nil {
+            dismiss?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// The note and the browser belong to Scubadive. Presenting either must not
@@ -10,25 +23,35 @@ private final class CanvasPanel: NSPanel {
 @MainActor final class LiveWorkspace: NSObject, ObservableObject {
     static let shared = LiveWorkspace()
     @Published private(set) var canvas: LiveCanvas?
+    @Published private(set) var restoreFrame: NSRect?
     private var note: NSPanel?
     private var page: NSPanel?
     private var browser: LiveBrowser?
     private var backgrounded = false
 
-    func present(_ value: LiveCanvas) {
+    private(set) var pageID = UUID()
+    var canvasVisible: Bool { note?.isVisible == true }
+
+    func present(_ value: LiveCanvas, appending: Bool = false) {
+        if !appending { pageID = UUID() }
         canvas = value
-        if !backgrounded { show() }
+        if !backgrounded { show(fitContent: true) }
     }
 
-    func show() {
+    func show() { show(fitContent: false) }
+
+    private func show(fitContent: Bool) {
         backgrounded = false
         let panel: NSPanel
+        let isNew = note == nil
         if let note {
             panel = note
         } else {
-            panel = CanvasPanel(contentRect: .init(x: 0, y: 0, width: 368, height: 456),
-                            styleMask: [.borderless, .nonactivatingPanel, .resizable],
-                            backing: .buffered, defer: false)
+            let window = CanvasPanel(contentRect: .init(x: 0, y: 0, width: 368, height: 456),
+                                     styleMask: [.borderless, .nonactivatingPanel, .resizable],
+                                     backing: .buffered, defer: false)
+            window.dismiss = { [weak self] in self?.hide() }
+            panel = window
             panel.backgroundColor = .clear
             panel.isOpaque = false
             panel.level = .floating
@@ -52,13 +75,15 @@ private final class CanvasPanel: NSPanel {
         let content = canvas
         let lines = (content?.text.utf8.count ?? 0) / 38 + (content?.items.count ?? 0)
         let drawing = content?.drawing.isEmpty == false
-        let targetWidth = max(panel.frame.width, drawing ? 520 : 368)
-        var height = CGFloat(152 + min(lines, 12) * 41 + (drawing ? 310 : 0))
+        let fit = restoreFrame == nil && (fitContent || isNew)
+        let targetWidth = fit ? max(panel.frame.width, drawing ? 520 : 368) : panel.frame.width
+        var height = CGFloat(152 + min(lines, 12) * 41) + (drawing ? targetWidth * 64 / 104 : 0)
         if content == nil { height = 380 }
-        height = min(680, max(222, height))
+        height = fit ? min(780, max(222, height)) : panel.frame.height
         let top = panel.frame.maxY
         var target = NSRect(x: panel.frame.minX, y: top - height, width: targetWidth, height: height)
-        if let area = panel.screen?.visibleFrame {
+        if let area = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            target.size.width = min(targetWidth, area.width)
             target.size.height = min(height, area.height)
             target.origin.y = max(area.minY, min(top, area.maxY) - target.height)
             target.origin.x = min(max(target.minX, area.minX), area.maxX - target.width)
@@ -86,8 +111,45 @@ private final class CanvasPanel: NSPanel {
         note?.orderOut(nil)
     }
 
+    func toggleSize() {
+        guard let note, let area = note.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+        let target: NSRect
+        if var previous = restoreFrame {
+            previous.size.width = min(previous.width, area.width)
+            previous.size.height = min(previous.height, area.height)
+            previous.origin.x = max(area.minX, min(previous.minX, area.maxX - previous.width))
+            previous.origin.y = max(area.minY, min(previous.minY, area.maxY - previous.height))
+            target = previous
+            restoreFrame = nil
+        } else {
+            restoreFrame = note.frame
+            // Fit the whole drawing below the controls, even on an ultrawide display.
+            let bounds = area.insetBy(dx: 14, dy: 14)
+            let width = min(bounds.width, max(note.contentMinSize.width, (bounds.height - 145) * 104 / 64 + 26))
+            target = NSRect(x: bounds.midX - width / 2, y: bounds.minY, width: width, height: bounds.height)
+        }
+        note.setFrame(target, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    func exportDrawing(title: String, svg: String) {
+        guard let note, note.attachedSheet == nil else { return }
+        let save = NSSavePanel()
+        save.allowedContentTypes = [.svg]
+        let name = String(title.prefix(48)).components(separatedBy: CharacterSet(charactersIn: "/:").union(.newlines)).joined(separator: "-")
+        save.nameFieldStringValue = (name.isEmpty ? "Drawing" : name) + ".svg"
+        save.beginSheetModal(for: note) { [weak note] response in
+            guard response == .OK, let url = save.url else { return }
+            do { try svg.write(to: url, atomically: true, encoding: .utf8) }
+            catch {
+                if let note { NSAlert(error: error).beginSheetModal(for: note, completionHandler: nil) }
+            }
+        }
+    }
+
     func clear() {
         canvas = nil
+        restoreFrame = nil
+        if let note, let sheet = note.attachedSheet { note.endSheet(sheet, returnCode: .cancel) }
         note?.orderOut(nil)
         note?.contentView = nil
         note = nil
@@ -131,7 +193,10 @@ private struct NoteSurface: View {
     @ObservedObject var workspace: LiveWorkspace
     var body: some View {
         let blank = LiveCanvas(title: "Canvas", text: "", style: .numbered, items: [], drawing: [])
-        LiveCanvasView(canvas: workspace.canvas ?? blank, hide: workspace.hide, close: workspace.clear)
+        LiveCanvasView(canvas: workspace.canvas ?? blank, close: workspace.hide, clear: workspace.clear,
+                       expanded: workspace.restoreFrame != nil, resize: workspace.toggleSize,
+                       export: workspace.exportDrawing)
+            .id(workspace.pageID)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

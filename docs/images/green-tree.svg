@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="640" viewBox="-2 -2 104 64" stroke-linejoin="round" stroke-linecap="round">
+<title>Green tree</title>
+<ellipse cx="72.0" cy="12.0" rx="6.0" ry="6.0" stroke="none" fill="#FFCA52" stroke-width="0.0"/>
+<path d="M10 52 Q28 47 53 50 Q79 47 90 53 Q56 61 10 52Z" stroke="none" fill="#D4F1DA" stroke-width="0.0"/>
+<ellipse cx="51.0" cy="52.5" rx="22.0" ry="2.5" stroke="none" fill="#8BD09A" stroke-width="0.0"/>
+<path d="M43 40 C32 45 19 39 22 30 Q18 22 30 18 C30 10 37 8 42 10 C47 1 61 1 63 13 Q73 14 71 24 C84 30 75 45 59 40 Q51 47 43 40Z" stroke="none" fill="#087049" stroke-width="0.0"/>
+<path d="M22 30 Q18 22 30 18 C30 10 37 8 42 10 C47 1 61 1 63 13 Q73 14 71 24 Q65 21 61 29 Q52 25 46 33 Q37 28 33 37 Q24 38 22 30Z" stroke="none" fill="#16A85E" stroke-width="0.0"/>
+<path d="M23 27 Q20 21 30 18 C30 10 37 8 42 10 C47 1 61 1 63 13 Q57 9 52 15 Q43 11 39 20 Q31 17 30 24 Q26 23 23 27Z" stroke="none" fill="#71CF54" stroke-width="0.0"/>
+<path d="M32 17 Q34 9 43 12 Q49 3 55 6 Q48 6 46 13 Q39 12 38 16Z" stroke="none" fill="#C3EB68" stroke-width="0.0"/>
+<path d="M40 53 Q47 50 47 40 L32 26 Q37 30 41 31 L40 24 L44 33 L48 35 L49 17 L52 32 Q60 28 65 21 L61 29 L68 27 Q59 31 53 38 Q52 50 61 53Z" stroke="none" fill="#653824" stroke-width="0.0"/>
+<path d="M44 53 Q49 50 49 39 L37 30 L48 35 L49 19 Q52 36 50 44 L52 52Z" stroke="none" fill="#A85F32" stroke-width="0.0"/>
+<path d="M34 22 q-6 0 -7 -4 q6 0 7 4Z M46 21 q-4 0 -5 -5 q5 1 5 5Z M54 23 q0 -6 6 -6 q-1 5 -6 6Z M61 35 q2 -5 7 -4 q-2 4 -7 4Z" stroke="none" fill="#D8F594" stroke-width="0.0"/>
+<path d="M21 52 q-6 -1 -6 -6 q5 0 6 5 q0 -6 5 -7 q0 6 -5 8Z M77 52 q-5 -3 -5 -6 q4 0 5 5 q1 -5 6 -6 q-1 5 -6 7Z" stroke="none" fill="#008000" stroke-width="0.0"/>
+<path d="M14 13 Q17 13 18 16 Q19 13 22 13 M23 8 q2 0 3 2 q1 -2 3 -2" stroke="#29524B" fill="none" stroke-width="0.7"/>
+</svg>

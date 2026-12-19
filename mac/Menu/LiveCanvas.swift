@@ -2,17 +2,20 @@ import AppKit
 import Foundation
 import SwiftUI
 
-// A complete replacement document. No markup, remote assets or executable
+// A replacement document or an additional set of layers. No markup, remote assets or executable
 // drawing commands. Empty strings and arrays omit unused sections.
 struct LiveCanvas: Hashable, Sendable {
     enum Style: String, Sendable { case numbered, checklist }
-    enum Kind: String, CaseIterable, Sendable { case box, oval, line, arrow, label }
-    enum Ink: String, CaseIterable, Sendable { case ink, teal, blue, amber, rose }
+    enum Kind: String, CaseIterable, Sendable { case box, oval, line, arrow, label, path }
+    typealias Ink = CanvasPaint
     struct Mark: Hashable, Sendable {
         let kind: Kind
         let color: Ink
         let x, y, x2, y2: Int
         let label: String
+        var fill: Ink = .none
+        var width: Double = 0.55
+        var vector: CanvasPath?
     }
 
     let title: String
@@ -20,6 +23,7 @@ struct LiveCanvas: Hashable, Sendable {
     let style: Style
     let items: [String]
     let drawing: [Mark]
+    var append = false
 
     private enum Invalid: Error { case document }
     private typealias JSON = [String: Any]
@@ -30,31 +34,39 @@ struct LiveCanvas: Hashable, Sendable {
         let x: JSON = ["type": "integer", "minimum": 0, "maximum": 100]
         let y: JSON = ["type": "integer", "minimum": 0, "maximum": 60]
         let string: JSON = ["type": "string"]
-        let mark: JSON = [
-            "type": "object", "additionalProperties": false, "required": markFields,
-            "properties": [
-                "kind": ["type": "string", "enum": Kind.allCases.map(\.rawValue)],
-                "color": ["type": "string", "enum": Ink.allCases.map(\.rawValue)],
-                "x": x, "y": y, "x2": x, "y2": y,
-                "label": string
-            ] as JSON
-        ]
+        let paint: JSON = ["type": "string", "description": "Any #RRGGBB, named color like green, or none"]
+        let weight: JSON = ["type": "number", "minimum": 0, "maximum": 10]
+        func shape(_ fields: JSON) -> JSON {
+            ["type": "object", "additionalProperties": false, "required": fields.keys.sorted(), "properties": fields]
+        }
+        let regular = shape([
+            "kind": ["type": "string", "enum": Kind.allCases.filter { $0 != .path }.map(\.rawValue)] as JSON,
+            "color": paint, "fill": paint, "width": weight,
+            "x": x, "y": y, "x2": x, "y2": y, "label": string
+        ])
+        let vector = shape([
+            "kind": ["type": "string", "enum": ["path"]] as JSON,
+            "color": paint, "fill": paint, "width": weight, "d": string
+        ])
+        let mark: JSON = ["anyOf": [regular, vector]]
         let properties: JSON = [
-            "title": string, "text": string,
+            "append": ["type": "boolean"], "title": string, "text": string,
             "style": ["type": "string", "enum": ["numbered", "checklist"]],
             "items": ["type": "array", "items": string, "maxItems": 24] as JSON,
-            "drawing": ["type": "array", "items": mark, "maxItems": 24] as JSON
+            "drawing": ["type": "array", "items": mark, "maxItems": 96] as JSON
         ]
         return [
             "type": "function", "name": "update_canvas", "strict": true,
             "description": """
-            Replace the Mac canvas with a short title and plain writing, list, sketch or combination. \
-            Use "" or [] for unused sections. At least one section must have content. \
-            Draw on a 100 × 60 grid from top left. x,y and x2,y2 are endpoints for lines/arrows \
-            (empty label), or upper left and lower right corners for boxes, ovals and standalone \
-            labels. Use short labels and leave room for arrows. Keep the whole call under 1800 tokens.
+            Create a Canvas page (append=false). Use a short title, "" and [] for unused fields.
+            Draw back to front on a 100 × 60 viewBox from top left. Use any #RRGGBB colors.
+            color is the stroke or text, fill is the interior. Use none for no paint. width in grid units, 0.5 typical.
+            For freeform shapes use path with SVG d commands M L H V C Q Z, e.g. M20 50 Q50 0 80 50 Z.
+            For lines/arrows give endpoints and empty label. For box, oval or label provide bounding corners.
+            To add layers on the same page use append=true with the same title, only new marks, empty text and items.
+            Max 96 marks total. Keep each call under 1800 tokens. No XML, scripts or external resources.
             """,
-            "parameters": ["type": "object", "properties": properties, "required": fields,
+            "parameters": ["type": "object", "properties": properties, "required": fields + ["append"],
                            "additionalProperties": false] as JSON
         ]
     }
@@ -76,43 +88,83 @@ struct LiveCanvas: Hashable, Sendable {
                   let value = number as? Int, (0...maximum).contains(value) else { throw Invalid.document }
             return value
         }
-        guard Set(raw.keys) == Set(markFields),
-              let kind = Kind(rawValue: raw["kind"] as? String ?? ""),
+        guard let kind = Kind(rawValue: raw["kind"] as? String ?? ""),
               let color = Ink(rawValue: raw["color"] as? String ?? ""),
+              let fill = Ink(rawValue: (raw["fill"] ?? "none") as? String ?? ""),
+              let number = (raw["width"] ?? 0.55) as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              (0...10).contains(number.doubleValue) else { throw Invalid.document }
+        let width = number.doubleValue
+        let stroked = color != .none && width > 0
+        if kind == .path {
+            let fields: Set<String> = ["kind", "color", "fill", "width", "d"]
+            // A companion document also includes the unused primitive fields.
+            if Set(raw.keys) != fields {
+                guard Set(raw.keys) == fields.union(markFields), raw["label"] as? String == "" else {
+                    throw Invalid.document
+                }
+                for key in ["x", "y", "x2", "y2"] { _ = try coordinate(key, 0) }
+            }
+            guard stroked || fill != .none, let data = raw["d"] as? String,
+                  let vector = CanvasPath(data) else { throw Invalid.document }
+            return Mark(kind: kind, color: color, x: 0, y: 0, x2: 0, y2: 0, label: "",
+                        fill: fill, width: width, vector: vector)
+        }
+        guard Set(raw.keys).isSubset(of: Set(markFields + ["fill", "width", "d"])),
+              (raw["d"] ?? "") as? String == "",
               let caption = raw["label"] as? String else { throw Invalid.document }
         let label = try clean(caption, limit: 96)
         let x = try coordinate("x", 100), y = try coordinate("y", 60)
         let x2 = try coordinate("x2", 100), y2 = try coordinate("y2", 60)
         switch kind {
         case .line, .arrow:
-            guard label.isEmpty, x != x2 || y != y2 else { throw Invalid.document }
+            guard stroked, label.isEmpty, x != x2 || y != y2 else { throw Invalid.document }
         case .box, .oval, .label:
-            guard x < x2, y < y2, kind != .label || !label.isEmpty else { throw Invalid.document }
+            guard x < x2, y < y2, label.isEmpty || color != .none,
+                  kind == .label ? !label.isEmpty : (stroked || fill != .none) else { throw Invalid.document }
+        case .path: throw Invalid.document
         }
-        return Mark(kind: kind, color: color, x: x, y: y, x2: x2, y2: y2, label: label)
+        return Mark(kind: kind, color: color, x: x, y: y, x2: x2, y2: y2, label: label, fill: fill, width: width)
     }
 
     static func parse(_ args: String) throws -> LiveCanvas {
         guard args.utf8.count <= 16_384,
               let raw = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? JSON,
-              Set(raw.keys) == Set(fields), let heading = raw["title"] as? String,
+              Set(raw.keys).isSubset(of: Set(fields + ["append"])), let heading = raw["title"] as? String,
               let prose = raw["text"] as? String,
               let style = Style(rawValue: raw["style"] as? String ?? ""),
               let items = raw["items"] as? [String], items.count <= 24,
-              let marks = raw["drawing"] as? [JSON], marks.count <= 24 else { throw Invalid.document }
+              let marks = raw["drawing"] as? [JSON], marks.count <= 96 else { throw Invalid.document }
+        guard let append = (raw["append"] ?? false) as? NSNumber,
+              CFGetTypeID(append) == CFBooleanGetTypeID() else { throw Invalid.document }
         let title = try clean(heading, limit: 180)
         let text = try clean(prose, limit: 8192, multiline: true)
         let rows = try items.map { try clean($0, limit: 640) }
         guard !title.isEmpty, !rows.contains(""),
               !text.isEmpty || !rows.isEmpty || !marks.isEmpty else { throw Invalid.document }
+        guard !append.boolValue || (text.isEmpty && rows.isEmpty && !marks.isEmpty) else { throw Invalid.document }
         return LiveCanvas(title: title, text: text, style: style, items: rows,
-                          drawing: try marks.map(parseMark))
+                          drawing: try marks.map(parseMark), append: append.boolValue)
+    }
+
+    func composed(over current: LiveCanvas?) throws -> LiveCanvas {
+        var result = self
+        if append {
+            guard let current, current.title == title, current.drawing.count + drawing.count <= 96 else {
+                throw Invalid.document
+            }
+            result = LiveCanvas(title: title, text: current.text, style: current.style,
+                                items: current.items, drawing: current.drawing + drawing)
+        }
+        guard try JSONSerialization.data(withJSONObject: result.phoneDocument, options: [.withoutEscapingSlashes]).count <= 16384
+        else { throw Invalid.document }
+        return result
     }
 
     var phoneDocument: [String: Any] {
         let marks: [JSON] = drawing.map {
             ["kind": $0.kind.rawValue, "color": $0.color.rawValue, "label": $0.label,
-             "x": $0.x, "y": $0.y, "x2": $0.x2, "y2": $0.y2]
+             "x": $0.x, "y": $0.y, "x2": $0.x2, "y2": $0.y2,
+             "d": $0.vector?.svg ?? "", "fill": $0.fill.rawValue, "width": $0.width]
         }
         return ["title": title, "text": text, "style": style.rawValue, "items": items, "drawing": marks]
     }
@@ -173,60 +225,109 @@ struct LiveCanvas: Hashable, Sendable {
     }
 }
 
-private struct CanvasSketch: View {
-    let marks: [LiveCanvas.Mark]
-    var strokes: [[CGPoint]] = []
+extension LiveCanvas {
+    // Only generate SVG from validated geometry and resolved colors. User
+    // and model strings are plain text, never raw elements or attributes.
+    func svg(strokes: [CanvasStroke]) -> String {
+        func escape(_ value: String) -> String {
+            value.replacingOccurrences(of: "&", with: "&amp;")
+                .replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;")
+        }
+        var body = [#"<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="640" viewBox="-2 -2 104 64" stroke-linejoin="round" stroke-linecap="round">"#,
+                    "<title>" + escape(title) + "</title>"]
+        for mark in drawing {
+            let paint = #"stroke="\#(mark.color.svg)" fill="\#(mark.fill.svg)" stroke-width="\#(mark.width)""#
+            let w = mark.x2 - mark.x, h = mark.y2 - mark.y
+            let cx = Double(mark.x) + Double(w) / 2, cy = Double(mark.y) + Double(h) / 2
+            switch mark.kind {
+            case .path:
+                if let vector = mark.vector { body.append(#"<path d="\#(vector.svg)" \#(paint)/>"#) }
+            case .box, .label:
+                if mark.kind == .label && mark.fill == .none {
+                    body.append(#"<rect x="\#(mark.x)" y="\#(mark.y)" width="\#(w)" height="\#(h)" rx="2" fill="white"/>"#)
+                } else {
+                    let style = mark.kind == .label ? "fill=\"\(mark.fill.svg)\"" : paint
+                    body.append(#"<rect x="\#(mark.x)" y="\#(mark.y)" width="\#(w)" height="\#(h)" rx="2" \#(style)/>"#)
+                }
+            case .oval:
+                body.append(#"<ellipse cx="\#(cx)" cy="\#(cy)" rx="\#(Double(w)/2)" ry="\#(Double(h)/2)" \#(paint)/>"#)
+            case .line, .arrow:
+                var data = "M\(mark.x) \(mark.y)L\(mark.x2) \(mark.y2)"
+                for point in mark.arrowTips { data += "M\(mark.x2) \(mark.y2)L\(point.x) \(point.y)" }
+                body.append(#"<path d="\#(data)" stroke="\#(mark.color.svg)" fill="none" stroke-width="\#(mark.width)"/>"#)
+            }
+            if !mark.label.isEmpty {
+                let font = min(mark.kind == .label ? 2.65 : 3.2, Double(h)*0.7, Double(w)*1.45/Double(mark.label.count))
+                body.append(#"<text x="\#(cx)" y="\#(cy)" font-family="system-ui,sans-serif" text-anchor="middle" dominant-baseline="central" font-size="\#(font)" font-weight="600" fill="\#(mark.color.svg)">\#(escape(mark.label))</text>"#)
+            }
+        }
+        for stroke in strokes where !stroke.points.isEmpty {
+            guard let c = NSColor(stroke.color).usingColorSpace(.sRGB) else { continue }
+            let rgb = [c.redComponent, c.greenComponent, c.blueComponent].map { Int((min(1, max(0, $0)) * 255).rounded()) }
+            let ink = String(format: "#%02X%02X%02X", rgb[0], rgb[1], rgb[2])
+            let points = stroke.points.map { "\($0.x * 104 - 2),\($0.y * 64 - 2)" }.joined(separator: " ")
+            body.append(#"<polyline points="\#(points)" stroke="\#(ink)" stroke-width="\#(stroke.width)" fill="none"/>"#)
+        }
+        return (body + ["</svg>"]).joined(separator: "\n")
+    }
+}
 
-    private func pigment(_ ink: LiveCanvas.Ink) -> Color {
-        switch ink {
-        case .ink: return .black
-        case .teal: return Color(red: 0, green: 0.42, blue: 0.40)
-        case .blue: return Color(red: 0.1, green: 0.36, blue: 0.68)
-        case .amber: return Color(red: 0.62, green: 0.31, blue: 0)
-        case .rose: return Color(red: 0.72, green: 0.16, blue: 0.34)
+private extension LiveCanvas.Mark {
+    var arrowTips: [CGPoint] {
+        guard kind == .arrow else { return [] }
+        let dx = CGFloat(x2 - x), dy = CGFloat(y2 - y)
+        let angle = atan2(dy, dx)
+        let length = min(3, hypot(dx, dy) * 0.5)
+        return [CGFloat(-0.5), 0.5].map { offset in
+            CGPoint(x: CGFloat(x2) - length * cos(angle + offset),
+                    y: CGFloat(y2) - length * sin(angle + offset))
         }
     }
+}
+
+private struct CanvasSketch: View {
+    let marks: [LiveCanvas.Mark]
+    var strokes: [CanvasStroke] = []
 
     private func draw(_ mark: LiveCanvas.Mark, in context: GraphicsContext, unit: CGFloat) {
-        let ink = pigment(mark.color)
-        let start = CGPoint(x: CGFloat(mark.x) * unit, y: CGFloat(mark.y) * unit)
-        let end = CGPoint(x: CGFloat(mark.x2) * unit, y: CGFloat(mark.y2) * unit)
-        let thickness = max(1.3, unit * 0.38)
-        if mark.kind == .line || mark.kind == .arrow {
-            var path = Path()
-            path.move(to: start)
-            path.addLine(to: end)
-            if mark.kind == .arrow {
-                let dx = end.x - start.x, dy = end.y - start.y
-                let angle = atan2(dy, dx)
-                let length = min(unit * 2.2, hypot(dx, dy) * 0.45)
-                for offset: CGFloat in [-0.48, 0.48] {
-                    path.move(to: end)
-                    path.addLine(to: CGPoint(x: end.x - length * cos(angle + offset),
-                                             y: end.y - length * sin(angle + offset)))
-                }
+        let ink = mark.color.color
+        var local = context
+        local.scaleBy(x: unit, y: unit)
+        let start = CGPoint(x: mark.x, y: mark.y)
+        let end = CGPoint(x: mark.x2, y: mark.y2)
+        let rect = CGRect(x: mark.x, y: mark.y, width: mark.x2 - mark.x, height: mark.y2 - mark.y)
+        let shape: Path
+        switch mark.kind {
+        case .path:
+            guard let vector = mark.vector else { return }
+            shape = vector.path
+        case .line, .arrow:
+            var line = Path()
+            line.move(to: start)
+            line.addLine(to: end)
+            for point in mark.arrowTips {
+                line.move(to: end)
+                line.addLine(to: point)
             }
-            context.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: thickness + 3, lineCap: .round))
-            context.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: thickness, lineCap: .round))
-            return
+            shape = line
+        case .oval: shape = Path(ellipseIn: rect)
+        case .box, .label: shape = Path(roundedRect: rect, cornerRadius: 2)
         }
-        let rect = CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
-        if mark.kind != .label {
-            let path = mark.kind == .oval ? Path(ellipseIn: rect) : Path(roundedRect: rect, cornerRadius: unit * 2)
-            context.stroke(path, with: .color(.white), lineWidth: thickness + 3)
-            context.stroke(path, with: .color(ink), lineWidth: thickness)
+        if mark.kind != .line && mark.kind != .arrow {
+            let fill = mark.kind == .label && mark.fill == .none ? Color.white : mark.fill.color
+            local.fill(shape, with: .color(fill))
+        }
+        if mark.kind != .label && mark.width > 0 && mark.color != .none {
+            local.stroke(shape, with: .color(ink), style: StrokeStyle(lineWidth: CGFloat(mark.width), lineCap: .round, lineJoin: .round))
         }
         guard !mark.label.isEmpty else { return }
-        let font = Font.system(size: unit * (mark.kind == .label ? 2.65 : 3.2), weight: .semibold, design: .rounded)
-        let label = context.resolve(Text(verbatim: mark.label).font(font).foregroundColor(ink))
+        let font = Font.system(size: mark.kind == .label ? 26.5 : 32, weight: .semibold, design: .rounded)
+        let label = local.resolve(Text(verbatim: mark.label).font(font).foregroundColor(ink))
         let natural = label.measure(in: CGSize(width: 10000, height: 1000))
-        let fit = min(1, rect.width * 0.88 / max(natural.width, 1), rect.height * 0.8 / max(natural.height, 1))
-        var local = context
+        let fit = min(0.1, rect.width * 0.88 / max(natural.width, 1), rect.height * 0.8 / max(natural.height, 1))
         local.translateBy(x: rect.midX, y: rect.midY)
         local.scaleBy(x: fit, y: fit)
-        let bounds = CGRect(x: -natural.width / 2, y: -natural.height / 2,
-                            width: natural.width, height: natural.height).insetBy(dx: -unit, dy: -unit * 0.4)
-        local.fill(Path(roundedRect: bounds, cornerRadius: unit), with: .color(.white))
         local.draw(label, at: .zero, anchor: .center)
     }
 
@@ -237,13 +338,11 @@ private struct CanvasSketch: View {
             var diagram = context
             diagram.translateBy(x: (size.width - unit * 100) / 2, y: (size.height - unit * 60) / 2)
             for mark in marks { draw(mark, in: diagram, unit: unit) }
-            for points in strokes where !points.isEmpty {
+            for line in strokes where !line.points.isEmpty {
                 var stroke = Path()
-                stroke.addLines(points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
-                for (width, color) in [(CGFloat(5.5), Color.white), (CGFloat(2.5), Color.black)] {
-                    context.stroke(stroke, with: .color(color),
-                                   style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
-                }
+                stroke.addLines(line.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) })
+                context.stroke(stroke, with: .color(line.color),
+                               style: StrokeStyle(lineWidth: line.width * unit, lineCap: .round, lineJoin: .round))
             }
         }
         .aspectRatio(104.0 / 64, contentMode: .fit)
@@ -253,13 +352,24 @@ private struct CanvasSketch: View {
     }
 }
 
+struct CanvasStroke {
+    var points: [CGPoint]
+    var color: Color
+    // Same units as the vector grid. Positions span the padded drawing area.
+    var width: CGFloat
+}
+
 struct LiveCanvasView: View {
     let canvas: LiveCanvas
-    var hide: (() -> Void)? = nil
     var close: (() -> Void)? = nil
+    var clear: (() -> Void)? = nil
+    var expanded = false
+    var resize: (() -> Void)? = nil
+    var export: ((String, String) -> Void)? = nil
 
     var body: some View {
-        CanvasPage(canvas: canvas, hide: hide, close: close).id(canvas)
+        CanvasPage(canvas: canvas, close: close, clear: clear, expanded: expanded,
+                   resize: resize, export: export)
     }
 }
 
@@ -301,8 +411,11 @@ private extension View {
 
 private struct CanvasPage: View {
     let canvas: LiveCanvas
-    let hide: (() -> Void)?
     let close: (() -> Void)?
+    let clear: (() -> Void)?
+    let expanded: Bool
+    let resize: (() -> Void)?
+    let export: ((String, String) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var completed: Set<Int> = []
     @State private var copied = ""
@@ -310,8 +423,13 @@ private struct CanvasPage: View {
     @State private var editing = false
     @State private var drawing = false
     @State private var edits: [Int: String] = [:]
-    @State private var strokes: [[CGPoint]] = []
-    @State private var pending: [CGPoint] = []
+    @State private var strokes: [CanvasStroke] = []
+    @State private var redo: [CanvasStroke] = []
+    @State private var pending: CanvasStroke?
+    @State private var pen = Color.black
+    @State private var width: CGFloat = 0.6
+    @State private var confirmingClear = false
+    private var hasDrawing: Bool { !canvas.drawing.isEmpty || !strokes.isEmpty }
     private let accent = Color(red: 0.08, green: 0.38, blue: 0.32)
     private let ink = Color(red: 0.10, green: 0.12, blue: 0.14)
 
@@ -355,8 +473,8 @@ private struct CanvasPage: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "line.3.horizontal").frame(width: 34, height: 26)
+        HStack(spacing: 3) {
+            Image(systemName: "line.3.horizontal").frame(width: 30, height: 26)
                 .background(.white, in: Capsule()).overlay(CanvasGrip()).help("Move canvas")
             control("textformat", "Edit locally", active: editing) {
                 editing.toggle()
@@ -366,16 +484,30 @@ private struct CanvasPage: View {
                 drawing.toggle()
                 editing = false
             }
-            if !strokes.isEmpty {
-                control("arrow.uturn.backward", "Undo last stroke") { _ = strokes.popLast() }
-            }
             control(copied == "text" ? "checkmark" : "doc.on.doc", "Copy text", action: copyText)
-            if !canvas.drawing.isEmpty || !strokes.isEmpty {
+            if hasDrawing {
                 control(copied == "drawing" ? "checkmark" : "photo.on.rectangle", "Copy drawing", action: copyDrawing)
+                if let export {
+                    Button { export(edits[-2] ?? canvas.title, canvas.svg(strokes: strokes)) } label: {
+                        Label("SVG", systemImage: "arrow.down.to.line")
+                            .frame(width: 58, height: 26).background(.white, in: Capsule())
+                    }
+                    .buttonStyle(.plain).help("Save drawing as SVG").accessibilityLabel("Save drawing as SVG")
+                }
             }
             Spacer(minLength: 0)
-            if let hide { control("minus", "Hide canvas", action: hide) }
-            if let close { control("xmark", "Clear and close", action: close) }
+            if let clear {
+                control("trash", "Clear canvas") { confirmingClear = true }
+                    .alert("Clear this canvas?", isPresented: $confirmingClear) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Clear", role: .destructive, action: clear)
+                    } message: { Text("This removes the drawing, text and local edits.") }
+            }
+            if let resize {
+                control(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        expanded ? "Restore canvas size" : "Enlarge canvas", action: resize)
+            }
+            if let close { control("xmark", "Close canvas (⌘W)", action: close) }
         }
         .font(.system(size: 12, weight: .medium))
         .task(id: copied) {
@@ -385,8 +517,36 @@ private struct CanvasPage: View {
         }
     }
 
+    private var penTools: some View {
+        HStack(spacing: 8) {
+            ColorPicker("Pen color", selection: $pen, supportsOpacity: false)
+                .labelsHidden().help("Choose any pen color")
+            Divider().frame(height: 16)
+            ForEach([CGFloat(0.3), 0.6, 1.2], id: \.self) { size in
+                Button { width = size } label: {
+                    Circle().fill(ink).frame(width: size * 9, height: size * 9)
+                        .frame(width: 24, height: 24)
+                        .background(width == size ? accent.opacity(0.16) : Color.clear, in: Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(size < 0.6 ? "Fine" : size == 0.6 ? "Medium" : "Bold")
+                .accessibilityAddTraits(width == size ? .isSelected : [])
+            }
+            Divider().frame(height: 16)
+            control("arrow.uturn.backward", "Undo stroke") {
+                if let last = strokes.popLast() { redo.append(last) }
+            }.disabled(strokes.isEmpty).opacity(strokes.isEmpty ? 0.35 : 1)
+            control("arrow.uturn.forward", "Redo stroke") {
+                if let last = redo.popLast() { strokes.append(last) }
+            }.disabled(redo.isEmpty).opacity(redo.isEmpty ? 0.35 : 1)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .chip()
+    }
+
     private var sketch: some View {
-        CanvasSketch(marks: canvas.drawing, strokes: pending.isEmpty ? strokes : strokes + [pending])
+        CanvasSketch(marks: canvas.drawing, strokes: pending.map { strokes + [$0] } ?? strokes)
             .overlay {
                 if drawing {
                     GeometryReader { proxy in
@@ -394,13 +554,20 @@ private struct CanvasPage: View {
                             .strokeBorder(ink, style: StrokeStyle(lineWidth: 1, dash: [4, 5]))
                             .contentShape(Rectangle())
                             .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                                guard pending.count < 2048, strokes.count < 64 else { return }
-                                pending.append(CGPoint(x: drag.location.x / max(1, proxy.size.width),
-                                                       y: drag.location.y / max(1, proxy.size.height)))
+                                if pending == nil { pending = CanvasStroke(points: [], color: pen, width: width) }
+                                let point = CGPoint(x: min(1, max(0, drag.location.x / max(1, proxy.size.width))),
+                                                    y: min(1, max(0, drag.location.y / max(1, proxy.size.height))))
+                                if pending?.points.last != point { pending?.points.append(point) }
                             }.onEnded { _ in
-                                if pending.count > 1 { strokes.append(pending) }
-                                pending = []
+                                guard var stroke = pending, let first = stroke.points.first else { return }
+                                if stroke.points.count == 1 {
+                                    stroke.points.append(CGPoint(x: first.x < 0.5 ? first.x + 0.0001 : first.x - 0.0001, y: first.y))
+                                }
+                                strokes.append(stroke)
+                                redo.removeAll()
+                                pending = nil
                             })
+                            .onDisappear { pending = nil }
                     }
                 }
             }
@@ -443,6 +610,7 @@ private struct CanvasPage: View {
     var body: some View {
         VStack(spacing: 9) {
             controls
+            if drawing { penTools }
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     Group {
@@ -454,7 +622,7 @@ private struct CanvasPage: View {
                     }
                     .font(.system(size: 19, weight: .semibold, design: .rounded)).chip()
                     if copied == "failed" { Text("Copy failed").font(.caption).chip() }
-                    if drawing || !canvas.drawing.isEmpty || !strokes.isEmpty { sketch }
+                    if drawing || hasDrawing { sketch }
                     if editing {
                         field(-1, canvas.text).chip()
                     } else if !(edits[-1] ?? canvas.text).isEmpty {

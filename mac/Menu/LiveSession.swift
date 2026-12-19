@@ -89,7 +89,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var appObserver: NSObjectProtocol?
     private var lastOutbound = ""
     private var phoneFrames = 0
-    private var phoneCanvas: (id: UUID, document: LiveCanvas)?
+    private var liveCanvas: (id: UUID, document: LiveCanvas)?
     @Published var allowMemory = UserDefaults.standard.bool(forKey: LiveMemory.enabledKey) {
         didSet { UserDefaults.standard.set(allowMemory, forKey: LiveMemory.enabledKey) }
     }
@@ -891,12 +891,27 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             return try await launch(nil, id: id)
         case .openApp(let id, let app):
             return try await launch(app, id: id)
-        case .canvas(let id, let canvas):
+        case .canvas(let id, let update):
             desktop.discard()
-            if fromPhone { phoneCanvas = (UUID(), canvas) }
-            LiveWorkspace.shared.present(canvas)
-            history.add(.result, ([canvas.title, canvas.text] + canvas.items).filter { !$0.isEmpty }.joined(separator: "\n"))
-            return try LiveProtocol.result(id, fields: ["displayed": true])
+            let workspace = LiveWorkspace.shared
+            let previous = liveCanvas?.document
+            guard let canvas = try? update.composed(over: previous == workspace.canvas ? previous : nil) else {
+                return try LiveProtocol.result(id, fields: ["displayed": false,
+                    "error": "Use the same current title to append or start a new page. Limit 96 marks and 16 KiB per page."])
+            }
+            liveCanvas = (UUID(), canvas)
+            workspace.present(canvas, appending: update.append)
+            let detail = canvas.drawing.isEmpty ? "" : "Drawing · \(canvas.drawing.count) marks"
+            history.add(.result, ([canvas.title, canvas.text, detail] + canvas.items).filter { !$0.isEmpty }.joined(separator: "\n"))
+            return try LiveProtocol.result(id, fields: ["updated": true, "displayed": workspace.canvasVisible,
+                                                       "marks": canvas.drawing.count])
+        case .canvasVisibility(let id, let visible):
+            let workspace = LiveWorkspace.shared
+            guard let liveCanvas, workspace.canvas == liveCanvas.document else {
+                return try LiveProtocol.result(id, fields: ["error": "No current call drawing or note."])
+            }
+            if visible { workspace.show() } else { workspace.hide() }
+            return try LiveProtocol.result(id, fields: ["displayed": workspace.canvasVisible])
         case .browse(let id, let arguments):
             if let url = try LiveBrowser.preview(arguments) {
                 guard try await allowRoutineOrReview(false, "Visit in Scubadive’s browser?", url, button: "Visit once") else {
@@ -1091,7 +1106,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         controllingPhone = nil
         phoneEventIDs.removeAll()
         sentPreview = nil
-        phoneCanvas = nil
+        liveCanvas = nil
         phoneScreen.discard()
         working = false
         LiveHUD.shared.hide()
@@ -1221,9 +1236,9 @@ extension LiveSession {
                                     "approve": review.approve, "preview": review.preview != nil] as JSON
             }
             // The workspace can outlive a call. Only mirror a document issued in this phone session.
-            if let phoneCanvas, LiveWorkspace.shared.canvas == phoneCanvas.document {
-                result["canvasID"] = phoneCanvas.id.uuidString
-                result["canvas"] = phoneCanvas.document.phoneDocument
+            if let liveCanvas, LiveWorkspace.shared.canvas == liveCanvas.document {
+                result["canvasID"] = liveCanvas.id.uuidString
+                result["canvas"] = liveCanvas.document.phoneDocument
             }
             return result
         case "/live/frame":

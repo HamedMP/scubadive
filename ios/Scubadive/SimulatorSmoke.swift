@@ -123,7 +123,17 @@ import UIKit
           valid.review?.actionLabel == "Open app", invalid.review == valid.review, invalid.canvas == nil,
           try decoder.decode(LiveCall.Update.self, from: Data(#"{"status":200}"#.utf8)).review == nil
     else { throw URLError(.badServerResponse) }
+    let tree = """
+    {"canvasID":"\(UUID().uuidString)","canvas":{"title":"Green tree","text":"","items":[],"style":"numbered",
+     "drawing":[{"x":0,"y":0,"x2":0,"y2":0,"kind":"path","color":"#032","fill":"green","width":0.5,
+                 "d":"M10 40 Q50 0 90 40Z","label":""}]}}
+    """
+    let drawing = try decoder.decode(LiveCall.Update.self, from: Data(tree.utf8))
+    let bad = tree.replacingOccurrences(of: "M10", with: "M999")
+    guard let treePage = drawing.canvas, treePage.drawing.first?.vector != nil,
+          try decoder.decode(LiveCall.Update.self, from: Data(bad.utf8)).canvas == nil else { throw URLError(.badServerResponse) }
     let cards = VStack {
+        PhoneCanvasCard(page: treePage)
         TranscriptCard(transcript: captions)
         PhoneCanvasCard(page: page)
     }.frame(width: 276)

@@ -48,7 +48,7 @@ if [[ -n ${CLERK_PUBLISHABLE_KEY:-} ]]; then
     account_flags=(-I "$output" -L "$output" -lScubadiveAccount)
 fi
 swiftc ${account_flags[@]+"${account_flags[@]}"} -F "$framework" -Xlinker -rpath -Xlinker @executable_path/../Frameworks -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
-    mac/AudioDevices.swift mac/Menu/*.swift -o "$bin/ScubadiveMenu"
+    mac/AudioDevices.swift ios/Scubadive/CanvasVector.swift mac/Menu/*.swift -o "$bin/ScubadiveMenu"
 for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     cp "target/release/$tool" "$bin/$tool"
     codesign --force --sign - "$bin/$tool"

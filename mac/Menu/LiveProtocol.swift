@@ -301,6 +301,7 @@ struct LiveBehavior {
         case openApp(String, LiveApp)
         case write(String, String)
         case canvas(String, LiveCanvas)
+        case canvasVisibility(String, Bool)
         case annotate(String, LiveAnnotation)
         case browse(String, String)
         case remember(String, String)
@@ -313,6 +314,7 @@ struct LiveBehavior {
             case .openApp: return "open_app"
             case .write: return "write_text"
             case .canvas: return "update_canvas"
+            case .canvasVisibility: return "set_canvas_visibility"
             case .annotate: return "annotate_screen"
             case .browse: return "browse_workspace"
             case .remember: return "remember_memory"
@@ -329,6 +331,7 @@ struct LiveBehavior {
             case .openApp(_, let app): return "Open " + app.rawValue
             case .write(_, let text): return "Insert text · " + String(text.count) + " characters"
             case .canvas: return "Update Canvas"
+            case .canvasVisibility(_, let visible): return visible ? "Show Canvas" : "Hide Canvas"
             case .annotate: return "Mark the screen"
             case .browse: return "Use the separate browser"
             case .remember: return "Save a memory"
@@ -443,13 +446,17 @@ struct LiveBehavior {
             voice += note
             backend += note
         }
-        voice += " Delegate browser activation, lists, drafts and drawings even without screen sharing. For ‘open my browser’, use the default browser. Preserve an explicit app name. Follow the Mac action policy without asking for verbal confirmation."
-        backend += " For opening, switching to or bringing back the user's browser, call open_browser FIRST, even if it is already running. For a specifically named app use open_app first. Never start these tasks with a screenshot, Dock click, Spotlight or Cmd+Tab. Finish on confirmed activation unless the caller asked for another step. Use update_canvas for drawings and standalone drafts or lists without a destination. Never substitute Canvas for typing into an app. Only act on the caller's instructions. On refusal or timeout stop the task. Do not retry or switch tools."
+        voice += " Delegate browser activation, lists, drafts and drawings even without screen sharing. Canvas supports custom RGB colors including green, filled shapes, text and freeform SVG paths. Delegate artwork with its exact colors and details. For ‘open my browser’, use the default browser. Preserve an explicit app name. Follow the Mac action policy without asking for verbal confirmation."
+        backend += " For opening, switching to or bringing back the user's browser, call open_browser FIRST, even if it is already running. For a specifically named app use open_app first. Never start these tasks with a screenshot, Dock click, Spotlight or Cmd+Tab. Finish on confirmed activation unless the caller asked for another step. Use update_canvas for drawings and standalone drafts or lists without a destination. For artwork, compose layered filled paths from back to front with matching colors. Draw the subject itself, not a description or flowchart. Append details in additional calls if needed. Never substitute Canvas for typing into an app. Only act on the caller's instructions. On refusal or timeout stop the task. Do not retry or switch tools."
         var tools: [JSON] = [
             ["type": "function", "name": "open_browser", "strict": true,
              "description": "Open or focus the Mac’s current default browser, including ‘go to my browser’. No screenshot, browser name or address needed.",
              "parameters": ["type": "object", "properties": JSON(), "additionalProperties": false, "required": [String]()] as JSON],
-            LiveCanvas.tool
+            LiveCanvas.tool,
+            ["type": "function", "name": "set_canvas_visibility", "strict": true,
+             "description": "Only on request, close (visible=false) or reopen (true) this call’s Mac Canvas without deleting it.",
+             "parameters": ["type": "object", "properties": ["visible": ["type": "boolean"]],
+                            "additionalProperties": false, "required": ["visible"]] as JSON]
         ]
         if browsing {
             voice += " Delegate requests to browse in the background to the isolated workspace."
@@ -614,6 +621,10 @@ struct LiveBehavior {
             guard object.isEmpty else { throw Failure.invalid }
             return .openBrowser(id)
         case "update_canvas": return .canvas(id, try LiveCanvas.parse(args))
+        case "set_canvas_visibility":
+            guard object.count == 1, let flag = object["visible"] as? NSNumber,
+                  CFGetTypeID(flag) == CFBooleanGetTypeID() else { throw Failure.invalid }
+            return .canvasVisibility(id, flag.boolValue)
         case "browse_workspace" where browsing:
             _ = try LiveBrowser.preview(args)
             return .browse(id, args)

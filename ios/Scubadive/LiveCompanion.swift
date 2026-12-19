@@ -42,31 +42,45 @@ struct LiveTranscript {
 // vocabulary has no markup, file paths, external resources or action targets.
 struct PhoneCanvas: Decodable {
     enum Style: String, Decodable { case numbered, checklist }
-    enum Kind: String, Decodable { case box, oval, line, arrow, label }
-    enum Ink: String, Decodable {
-        case ink, teal, blue, amber, rose
-
-        var color: Color {
-            switch self {
-            case .ink: return Color(red: 0.03, green: 0.12, blue: 0.17)
-            case .teal: return Color(red: 0, green: 0.42, blue: 0.4)
-            case .blue: return Color(red: 0.07, green: 0.32, blue: 0.73)
-            case .amber: return Color(red: 0.61, green: 0.32, blue: 0)
-            case .rose: return Color(red: 0.74, green: 0.11, blue: 0.27)
-            }
-        }
-    }
+    enum Kind: String, Decodable { case box, oval, line, arrow, label, path }
 
     struct Mark: Decodable {
         let kind: Kind
-        let color: Ink
+        let color, fill: CanvasPaint
+        let width: CGFloat
+        let vector: CanvasPath?
         let x, y, x2, y2: Int
         let label: String
 
+        private enum CodingKeys: String, CodingKey { case kind, color, fill, width, d, x, y, x2, y2, label }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try fields.decode(Kind.self, forKey: .kind)
+            color = try fields.decode(CanvasPaint.self, forKey: .color)
+            fill = try fields.decodeIfPresent(CanvasPaint.self, forKey: .fill) ?? .none
+            width = try fields.decodeIfPresent(CGFloat.self, forKey: .width) ?? 0.55
+            x = try fields.decode(Int.self, forKey: .x)
+            y = try fields.decode(Int.self, forKey: .y)
+            x2 = try fields.decode(Int.self, forKey: .x2)
+            y2 = try fields.decode(Int.self, forKey: .y2)
+            label = try fields.decode(String.self, forKey: .label)
+            let d = try fields.decodeIfPresent(String.self, forKey: .d) ?? ""
+            if kind == .path {
+                guard let path = CanvasPath(d) else { throw URLError(.badServerResponse) }
+                vector = path
+            } else {
+                guard d.isEmpty else { throw URLError(.badServerResponse) }
+                vector = nil
+            }
+        }
+
         var valid: Bool {
             guard (0...100).contains(x), (0...100).contains(x2),
-                  (0...60).contains(y), (0...60).contains(y2), label.utf8.count <= 96 else { return false }
+                  (0...60).contains(y), (0...60).contains(y2), label.utf8.count <= 96,
+                  (0...10).contains(width) else { return false }
             switch kind {
+            case .path: return label.isEmpty
             case .line, .arrow: return label.isEmpty && (x != x2 || y != y2)
             case .box, .oval, .label: return x < x2 && y < y2 && (kind != .label || !label.isEmpty)
             }
@@ -82,7 +96,7 @@ struct PhoneCanvas: Decodable {
     var valid: Bool {
         (1...180).contains(title.utf8.count) && text.utf8.count <= 8192 &&
         items.count <= 24 && items.allSatisfy { (1...640).contains($0.utf8.count) } &&
-        drawing.count <= 24 && drawing.allSatisfy(\.valid) &&
+        drawing.count <= 96 && drawing.allSatisfy(\.valid) &&
         (!text.isEmpty || !items.isEmpty || !drawing.isEmpty)
     }
 }
@@ -126,11 +140,31 @@ struct TranscriptCard: View {
 
 struct PhoneCanvasCard: View {
     let page: PhoneCanvas
+    @State private var collapsed = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { collapsed.toggle() } label: {
+                HStack {
+                    Label(collapsed ? "Show Canvas" : "Canvas", systemImage: "pencil.and.outline")
+                    Spacer()
+                    Image(systemName: collapsed ? "chevron.down" : "xmark")
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(CanvasPaint.teal.color)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .accessibilityLabel(collapsed ? "Show Canvas" : "Hide Canvas")
+            if !collapsed { content.padding(.bottom, 12) }
+        }
+        .foregroundStyle(CanvasPaint.ink.color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 6)
+        .background(.white, in: RoundedRectangle(cornerRadius: 19))
+        .privacySensitive()
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Canvas", systemImage: "pencil.and.outline")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(PhoneCanvas.Ink.teal.color)
             Text(verbatim: page.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
             if !page.drawing.isEmpty {
                 diagram.aspectRatio(100.0 / 60, contentMode: .fit)
@@ -150,22 +184,26 @@ struct PhoneCanvasCard: View {
             }
         }
         .textSelection(.enabled)
-        .foregroundStyle(PhoneCanvas.Ink.ink.color)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(18)
-        .background(.white, in: RoundedRectangle(cornerRadius: 19))
-        .privacySensitive()
     }
 
     private var diagram: some View {
         Canvas { context, size in
             let scale = min(size.width / 100, size.height / 60)
+            guard scale > 0 else { return }
+            context.translateBy(x: (size.width - 100 * scale) / 2, y: (size.height - 60 * scale) / 2)
+            context.clip(to: Path(CGRect(x: 0, y: 0, width: 100 * scale, height: 60 * scale)))
             for item in page.drawing {
                 let a = CGPoint(x: CGFloat(item.x) * scale, y: CGFloat(item.y) * scale)
                 let b = CGPoint(x: CGFloat(item.x2) * scale, y: CGFloat(item.y2) * scale)
                 let ink = item.color.color
+                let style = StrokeStyle(lineWidth: item.width * scale, lineCap: .round, lineJoin: .round)
                 switch item.kind {
+                case .path:
+                    guard let path = item.vector?.path.applying(CGAffineTransform(scaleX: scale, y: scale)) else { continue }
+                    context.fill(path, with: .color(item.fill.color))
+                    if item.width > 0 { context.stroke(path, with: .color(ink), style: style) }
                 case .line, .arrow:
+                    guard item.width > 0 else { continue }
                     var line = Path()
                     line.move(to: a)
                     line.addLine(to: b)
@@ -178,13 +216,13 @@ struct PhoneCanvasCard: View {
                                                       y: b.y - length * sin(angle + offset)))
                         }
                     }
-                    context.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                    context.stroke(line, with: .color(ink), style: style)
                 case .box, .oval, .label:
                     let bounds = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
-                    if item.kind != .label {
-                        let shape = item.kind == .box ? Path(roundedRect: bounds, cornerRadius: 6) : Path(ellipseIn: bounds)
-                        context.fill(shape, with: .color(ink.opacity(0.09)))
-                        context.stroke(shape, with: .color(ink), lineWidth: 1.4)
+                    let shape = item.kind == .oval ? Path(ellipseIn: bounds) : Path(roundedRect: bounds, cornerRadius: 2 * scale)
+                    context.fill(shape, with: .color(item.fill.color))
+                    if item.kind != .label && item.width > 0 {
+                        context.stroke(shape, with: .color(ink), style: style)
                     }
                     if !item.label.isEmpty {
                         let label = Text(verbatim: item.label)

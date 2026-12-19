@@ -13,8 +13,8 @@ export type LiveOffer = {sdp: string; hint: string} & (
 );
 export type LiveReview = {nonce:string; text:string; preview:boolean; approve?:string};
 type CanvasMark = {
-  kind:"box" | "oval" | "line" | "arrow" | "label";
-  color:"ink" | "teal" | "blue" | "amber" | "rose";
+  kind:"box" | "oval" | "line" | "arrow" | "label" | "path";
+  color:string; fill?:string; width?:number; d?:string;
   x:number; y:number; x2:number; y2:number; label:string;
 };
 type LiveCanvas = {title:string; text:string; style:"numbered" | "checklist"; items:string[]; drawing:CanvasMark[]};
@@ -109,18 +109,54 @@ function canvasText(raw:unknown, limit:number, multiline = false): string {
   return raw.trim();
 }
 
+// Match CanvasPaint in CanvasVector.swift. A CSS expression or URL is never paint.
+const canvasPaints = new Set(`
+  none ink teal blue amber rose aliceblue antiquewhite aqua aquamarine azure beige bisque black
+  blanchedalmond blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue
+  cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki
+  darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue
+  darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey
+  dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green
+  greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
+  lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey
+  lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue
+  lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid
+  mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred
+  midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered
+  orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum
+  powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen
+  seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan thistle
+  tomato turquoise violet wheat white whitesmoke yellow yellowgreen
+`.trim().split(/\s+/));
+
+function readPaint(value:unknown): asserts value is string {
+  valid(typeof value === "string" && value.length <= 24 &&
+    (/^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(value) ||
+      (/^[a-z]+$/i.test(value) && canvasPaints.has(value.toLowerCase()))));
+}
+
 function readMark(raw:unknown): CanvasMark {
   object(raw);
-  const {kind,color,x,y,x2,y2} = raw;
-  valid(kind === "box" || kind === "oval" || kind === "line" || kind === "arrow" || kind === "label");
-  valid(color === "ink" || color === "teal" || color === "blue" || color === "amber" || color === "rose");
+  const {kind,color,x,y,x2,y2,fill,width,d} = raw;
+  valid(kind === "box" || kind === "oval" || kind === "line" || kind === "arrow" || kind === "label" || kind === "path");
+  readPaint(color);
+  if (fill !== undefined) readPaint(fill);
+  valid(width === undefined || (typeof width === "number" && width >= 0 && width <= 10));
+  // Both native clients parse the complete path grammar and enforce geometry limits.
+  // Only short ASCII path data may cross the relay.
+  if (kind === "path") {
+    valid(typeof d === "string" && d.length <= 4096 && /^[Mm]/.test(d.trimStart()) &&
+      /^[MmLlHhVvCcQqZz0-9.,+ \t\r\n-]+$/.test(d));
+  } else valid(d === undefined || d === "");
   const coordinate = (n:unknown, max:number): n is number =>
     typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= max;
   valid(coordinate(x,100) && coordinate(x2,100) && coordinate(y,60) && coordinate(y2,60));
   const label = canvasText(raw.label,96);
-  if (kind === "line" || kind === "arrow") valid(!label && (x !== x2 || y !== y2));
+  if (kind === "path") valid(!label);
+  else if (kind === "line" || kind === "arrow") valid(!label && (x !== x2 || y !== y2));
   else valid(x < x2 && y < y2 && (kind !== "label" || !!label));
-  return {kind,color,x,y,x2,y2,label};
+  return {kind,color,x,y,x2,y2,label,
+    ...(fill !== undefined && {fill}), ...(width !== undefined && {width}), ...(d !== undefined && {d})};
 }
 
 export function readCanvas(raw:unknown, canvasID:unknown): {canvas:LiveCanvas; canvasID:string} {
@@ -129,7 +165,7 @@ export function readCanvas(raw:unknown, canvasID:unknown): {canvas:LiveCanvas; c
   const title = canvasText(raw.title,180), text = canvasText(raw.text,8192,true);
   const {style} = raw;
   valid(style === "numbered" || style === "checklist");
-  valid(Array.isArray(raw.items) && raw.items.length <= 24 && Array.isArray(raw.drawing) && raw.drawing.length <= 24);
+  valid(Array.isArray(raw.items) && raw.items.length <= 24 && Array.isArray(raw.drawing) && raw.drawing.length <= 96);
   const items = raw.items.map(item => canvasText(item,640));
   const drawing = raw.drawing.map(readMark);
   valid(title && !items.includes("") && (text || items.length || drawing.length));

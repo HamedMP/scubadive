@@ -278,6 +278,7 @@ import CryptoKit
         try check(!progress.stalled(submitted: 4, sent: 3, now: start + .seconds(20)), "unchanged display")
         try check(progress.stalled(submitted: 44, sent: 3, now: start + .seconds(31)), "frozen sender")
         try LiveCanvas.selfTest()
+        try canvasVectors()
         try LiveAnnotation.selfTest()
         try LiveBrowser.selfTest()
         try LiveAudio.selfTest()
@@ -299,6 +300,36 @@ import CryptoKit
         }
         try results()
         print("PASS Live audio conversion, desktop validation, task memory and protocol")
+    }
+
+    private static func canvasVectors() throws {
+        let input = try String(contentsOfFile: "tests/fixtures/green-tree.json", encoding: .utf8)
+        let tree = try LiveCanvas.parse(input).composed(over: nil)
+        let data = try JSONSerialization.data(withJSONObject: tree.phoneDocument)
+        let copy = try LiveCanvas.parse(String(decoding: data, as: UTF8.self))
+        let svg = tree.svg(strokes: [])
+        try check(tree == copy && tree.drawing.count == 12 && svg.contains("fill=\"#008000\"")
+                  && svg.contains("#71CF54") && svg.contains("<path"), "Green tree round trip")
+        try check(CanvasPaint(rawValue: "#3dF")?.svg == "#33DDFF"
+                  && CanvasPaint(rawValue: "ForestGreen")?.svg == "#228B22", "Canvas colors")
+        let detail = """
+        {"title":"Green tree","text":"","style":"numbered","items":[],"append":true,
+         "drawing":[{"kind":"path","color":"#3df","fill":"none","width":0.2,"d":"M1 1h3v2l2 2 3 1z"}]}
+        """
+        let layer = try LiveCanvas.parse(detail)
+        let result = try layer.composed(over: tree)
+        try check(result.drawing == tree.drawing + layer.drawing && !result.append &&
+                  (try? layer.composed(over: nil)) == nil && (try? layer.composed(over: .example)) == nil,
+                  "Canvas append must match the current page")
+        let escaped = try LiveCanvas.parse(input.replacingOccurrences(of: "Green tree", with: "<tree> & leaves"))
+        try check(escaped.svg(strokes: []).contains("&lt;tree&gt; &amp; leaves"), "Canvas SVG escaping")
+        for (old, bad) in [("#3df", "url(bad)"), ("#3df", "#1234567"), ("0.2", "true"), ("0.2", "11"),
+                           ("M1", "M101"), ("M1", "L1"), ("h3", "<script>"), ("h3", "h3e4"),
+                           ("v2", "v2" + String(repeating: "h0", count: 260)), ("true", "1")] {
+            let unsafe = detail.replacingOccurrences(of: old, with: bad)
+            try check((try? LiveCanvas.parse(unsafe)) == nil, "Canvas accepted invalid \(old)")
+        }
+        print("PASS Canvas tree, SVG export, companion round trip, layers and invalid input")
     }
 
     private static func check(_ condition: Bool, _ label: String) throws {
@@ -416,7 +447,7 @@ import CryptoKit
                               "Voice-only audio format")
                 }
                 let tools = backend["tools"] as? [JSON] ?? []
-                var expected = ["open_browser", "update_canvas"]
+                var expected = ["open_browser", "update_canvas", "set_canvas_visibility"]
                 if memory { expected += ["find_memory", "remember_memory"] }
                 let phone = wire.start(fromPhone: true)
                 let phoneData = try JSONSerialization.data(withJSONObject: phone)
@@ -554,6 +585,10 @@ import CryptoKit
               case nil = try voice.call(envelope(open)),
               case .canvas("canvas", let canvas)? = try voice.call(envelope(note)),
               canvas.items == ["Plan"] else { throw Failure("Screen-free actions") }
+        let hide: JSON = ["type": "function_call", "name": "set_canvas_visibility", "call_id": "hide",
+                          "arguments": #"{"visible":false}"#]
+        guard case .canvasVisibility("hide", false)? = try voice.call(envelope(hide)) else { throw Failure("Hide Canvas") }
+        try reject(hide.merging(["arguments": #"{"visible":1}"#]) { _, new in new })
         try reject(page)
         try reject(open.merging(["arguments": #"{"url":"file:///bad"}"#]) { _, new in new })
         try reject(shot, delegation: "")

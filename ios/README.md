@@ -6,9 +6,7 @@ Use an iPhone running iOS 17 or later as the microphone for a paired laptop or f
 
 The app opens on Live. [Set up a trusted Mac](../docs/pages/phone-live.md) using build 17 or newer. Tap **Start Live** to see the primary display and talk to your Mac. By default you review each input on the phone. In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. Your API key stays on the Mac. Choose **Skydive** to use the phone as a laptop mic instead.
 
-On iPhone preview build 16, open the **•••** menu during a call to show or hide **Transcript** and **Canvas**. Expand the transcript to read the last 24 turns. With Mac preview build 26, the phone can also show the latest list, draft or sketch created by Live. This is a read-only view of the generated page. Local Mac edits are separate. The phone clears conversation text and Canvas when the call ends. Action requests remain visible even if you hide both. Check the marked preview before allowing a click.
-
-With iPhone build 16 and Mac build 27, use the call menu to show or hide **Transcript** and **Canvas**. Expand the transcript to read up to 24 recent turns. The phone mirrors lists and drawings created by Live during that call. Local edits on the Mac stay on the Mac. The phone clears its in-memory copy when the call ends.
+In the call menu, show or hide **Transcript** and **Canvas** independently. Expand the transcript to read the last 24 turns. With iPhone build 19 and Mac build 39, Canvas also mirrors generated RGB drawings and curves. Local Mac edits stay on the Mac. The phone clears its copy when the call ends. Action requests remain visible even if you hide both.
 
 ### Separate camera calls
 
