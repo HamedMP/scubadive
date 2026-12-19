@@ -18,6 +18,25 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     enum Phase { case idle, reconnecting, permission, connecting, talking, closing }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var muted = true
+    private var talkAndRead = false
+
+    // Mute the inbound voice only. The mic, Mac video and data channel stay live.
+    func setTalkAndRead(_ enabled: Bool) {
+        talkAndRead = enabled
+        applyReplyAudio()
+    }
+
+    private func applyReplyAudio() {
+        for receiver in peer?.receivers ?? [] {
+            guard let track = receiver.track as? RTCAudioTrack else { continue }
+            Self.setReplyAudio(track, audible: !talkAndRead && phase != .closing)
+        }
+    }
+
+    static func setReplyAudio(_ track: RTCAudioTrack, audible: Bool) {
+        track.source.volume = audible ? 1 : 0
+        track.isEnabled = audible
+    }
     @Published private(set) var notice = ""
     @Published private(set) var camera: RTCVideoTrack?
     @Published private(set) var cameraPending = false
@@ -160,7 +179,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                     link.onLiveLost = { [weak self] in self?.finish("Mac disconnected. Live stopped.") }
                 }
                 if handsFree && status == 403 {
-                    throw LiveFailure(message: "On the unlocked Mac, enable Allow Hands-free in Settings → Live for this phone, or choose Ask every time here.")
+                    throw LiveFailure(message: "Open Phone in Scubadive on your unlocked Mac. Allow Live and Hands-free for this phone, or choose Ask every time here.")
                 }
                 sdp = try Self.answer(data, status: status, hosted: false, mac: controlsMac)
             } catch let failure as LiveFailure {
@@ -179,6 +198,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         }
         try Task.checkCancellation()
         guard peer === pc else { throw CancellationError() }
+        applyReplyAudio()
         if controlsMac {
             guard let sender, Self.acceptsCamera(sdp) else {
                 throw LiveFailure(message: "Live couldn’t accept Mac screen video. The call stopped.")
@@ -277,11 +297,11 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             return reply.sdp
         case 401, 403, 409, 410:
             if mac {
-                throw LiveFailure(message: "Unlock your Mac, save your API key and enable Live control from trusted phone in Scubadive Settings. Allow screen recording and control access.")
+                throw LiveFailure(message: "Unlock your Mac, save your API key and allow Live from a trusted phone in Scubadive Settings → Live. Allow screen recording and control access.")
             }
             throw LiveFailure(message: hosted
                 ? "Check your invite. Each preview invite expires and works only once."
-                : "Open Scubadive Settings on your Mac and choose Allow one phone camera call.")
+                : "In Scubadive Settings → Live on your Mac, open Phone camera calls and allow one call.")
         case 429: throw LiveFailure(message: "The call limit was reached. Check with your host.")
         default:
             throw LiveFailure(message: hosted
@@ -291,7 +311,28 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private struct Event: Decodable {
-        struct Nested: Decodable { let type: String }
+        struct Delegation: Decodable { let id: String }
+        struct Nested: Decodable {
+            let type: String
+            let item: Message?
+        }
+        // Only assistant messages can supply missing captions. Function
+        // arguments, tool results and reasoning never become reply text.
+        struct Message: Decodable {
+            struct Part: Decodable { let type: String; let text: String? }
+            let type: String
+            let role, status, phase: String?
+            let content: [Part]?
+
+            var finalText: String? {
+                guard type == "message", role == "assistant", status == nil || status == "completed",
+                      phase == nil || phase == "final_answer", let content else { return nil }
+                let text = content.compactMap { $0.type == "output_text" ? $0.text : nil }.joined()
+                return text.isEmpty || text.utf8.count > 8192 ? nil : text
+            }
+        }
+        let delegation: Delegation?
+        let delegation_id: String?
         let type: String
         let reason: String?
         let event: Nested?
@@ -312,9 +353,18 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             guard phase == .talking, let text = message.delta else { return }
             transcript.append(user: message.type == "session.input_transcript.delta",
                               text: text, id: message.event_id, start: message.start_ms, end: message.end_ms)
+        case "session.delegation.created" where phase == .talking:
+            transcript.beginDelegation(message.delegation?.id ?? message.delegation_id)
         case "response.event":
             switch message.event?.type {
+            case "response.created" where phase == .talking:
+                transcript.beginDelegation(message.delegation_id)
+            case "response.output_item.done" where phase == .talking:
+                if let text = message.event?.item?.finalText {
+                    transcript.acceptReply(text, delegation: message.delegation_id)
+                }
             case "response.failed", "response.incomplete", "response.cancelled":
+                if phase == .talking && !transcript.cancelDelegation(message.delegation_id) { return }
                 notice = Self.delegationNotice
             case "response.completed" where notice == Self.delegationNotice:
                 notice = ""
@@ -326,11 +376,20 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    #if DEBUG && targetEnvironment(simulator)
+    // Exercise the real event decoder without connecting or opening the mic.
+    func simulateTalking() {
+        precondition(phase == .idle && peer == nil)
+        phase = .talking
+    }
+    #endif
+
     private func beginTalking() {
         guard phase == .connecting else { return }
         timer?.cancel()
         guard UIApplication.shared.applicationState == .active else { finish(); return }
         phase = .talking
+        applyReplyAudio()
         startedAt = Date()
         let audio = AVAudioSession.sharedInstance()
         if audio.currentRoute.outputs.contains(where: { $0.portType == .builtInReceiver }) {
@@ -525,6 +584,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             let packet = RTCDataBuffer(data: Data(#"{"type":"session.close"}"#.utf8), isBinary: false)
             if events.sendData(packet), !immediate {
                 phase = .closing
+                applyReplyAudio()
                 timer?.cancel()
                 timer = Task {
                     do { try await Task.sleep(for: .seconds(15)) } catch { return }
@@ -665,7 +725,16 @@ extension LiveCall: RTCPeerConnectionDelegate, RTCDataChannelDelegate {
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
-    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {
+        Task { @MainActor [weak self] in
+            if self?.peer === pc { self?.applyReplyAudio() }
+        }
+    }
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams: [RTCMediaStream]) {
+        Task { @MainActor [weak self] in
+            if self?.peer === pc { self?.applyReplyAudio() }
+        }
+    }
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
     nonisolated func peerConnectionShouldNegotiate(_ pc: RTCPeerConnection) {}
     nonisolated func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}

@@ -12,6 +12,39 @@ struct LiveTranscript {
 
     private(set) var turns: [Turn] = []
     private var recentIDs: [String] = []
+    private var delegationID: String?
+    private var recentDelegations: [String] = []
+    private var provisionalReply: Turn?
+    private var hasSpokenReply = false
+
+    // A delegated answer can precede a spoken transcript or be the only
+    // answer. Only show it in Talk & read, until the first spoken delta.
+    func visibleTurns(repliesOnly: Bool) -> [Turn] {
+        guard repliesOnly else { return turns }
+        var replies = turns.filter { !$0.user }
+        if let provisionalReply { replies.append(provisionalReply) }
+        return replies
+    }
+
+    mutating func beginDelegation(_ id: String?) {
+        guard let id, (1...256).contains(id.utf8.count), !recentDelegations.contains(id) else { return }
+        if recentDelegations.count == 128 { recentDelegations.removeFirst() }
+        recentDelegations.append(id)
+        delegationID = id
+        provisionalReply = nil
+    }
+
+    mutating func acceptReply(_ text: String, delegation: String?) {
+        guard let delegation, delegation == delegationID, !hasSpokenReply else { return }
+        provisionalReply = Turn(user: false, text: text)
+    }
+
+    mutating func cancelDelegation(_ id: String?) -> Bool {
+        guard id == nil || id == delegationID else { return false }
+        delegationID = nil
+        provisionalReply = nil
+        return true
+    }
 
     mutating func append(user: Bool, text: String, id: String?, start: Int?, end: Int?) {
         guard !text.isEmpty, text.utf8.count <= 8192 else { return }
@@ -20,6 +53,11 @@ struct LiveTranscript {
             if recentIDs.count == 128 { recentIDs.removeFirst() }
             recentIDs.append(id)
         }
+        // An interruption retires the previous answer. Late events for the
+        // old delegation must not replace the new request's reply.
+        if user { delegationID = nil }
+        hasSpokenReply = !user
+        provisionalReply = nil
         if let i = turns.lastIndex(where: { $0.user == user }) {
             let continues: Bool
             if let start, let last = turns[i].end, last >= 0, last <= Int.max - 1500 {
@@ -103,6 +141,7 @@ struct PhoneCanvas: Decodable {
 
 struct TranscriptCard: View {
     let transcript: LiveTranscript
+    var repliesOnly = false
     @State private var expanded = false
 
     var body: some View {
@@ -111,7 +150,7 @@ struct TranscriptCard: View {
                 expanded.toggle()
             } label: {
                 HStack {
-                    Label("Transcript", systemImage: "captions.bubble")
+                    Label(repliesOnly ? "Replies" : "Transcript", systemImage: "captions.bubble")
                     Spacer()
                     Text(expanded ? "Latest" : "Expand")
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
@@ -120,12 +159,15 @@ struct TranscriptCard: View {
                 .contentShape(Rectangle())
             }
             .accessibilityValue(expanded ? "Expanded" : "Latest turns")
-            ForEach(transcript.turns.suffix(expanded ? 24 : 2)) { turn in
+            let visible = transcript.visibleTurns(repliesOnly: repliesOnly)
+            ForEach(visible.suffix(expanded ? 24 : (repliesOnly ? 1 : 2))) { turn in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(turn.user ? "You" : "Scubadive")
-                        .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+                    if !repliesOnly {
+                        Text(turn.user ? "You" : "Scubadive")
+                            .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+                    }
                     Text(verbatim: turn.text)
-                        .lineLimit(expanded ? nil : 3).truncationMode(.head)
+                        .lineLimit(expanded ? nil : (repliesOnly ? 6 : 3)).truncationMode(.head)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }

@@ -55,7 +55,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var heard = ""
     @Published private(set) var spoken = ""
     @Published private(set) var review: Review?
-    @Published private(set) var memory = LiveMemory(UserDefaults.standard.stringArray(forKey: LiveMemory.key) ?? [])
+    @Published private(set) var memory = LiveMemory()
     private static let screenPreference = "live.sharePrimary"
     private static var defaultScreen: Bool { UserDefaults.standard.object(forKey: screenPreference) as? Bool ?? true }
     @Published var allowDesktop = LiveSession.defaultScreen
@@ -91,7 +91,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var phoneFrames = 0
     private var liveCanvas: (id: UUID, document: LiveCanvas)?
     @Published var allowMemory = UserDefaults.standard.bool(forKey: LiveMemory.enabledKey) {
-        didSet { UserDefaults.standard.set(allowMemory, forKey: LiveMemory.enabledKey) }
+        didSet { UserDefaults.standard.set(allowMemory, forKey: LiveMemory.enabledKey); refreshSampler(); cancelStandby() }
     }
     @Published var allowBrowsing = false
     private var directions = LiveDirections()
@@ -134,7 +134,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         guard instantConnect, phase == .idle, allowDesktop, standby == nil,
               LiveShortcuts.shared.desktopActive, CGPreflightScreenCaptureAccess(),
               let key = try? LiveKeychain.read(interactive: false) else { return }
-        let config = LiveProtocol(desktop: true, memory: allowMemory, browsing: allowBrowsing, behavior: .local())
+        let config = LiveProtocol(desktop: true, memory: storeReady && allowMemory, browsing: allowBrowsing, behavior: .local(),
+                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
         guard let session = config.start()["session"] as? JSON else { return }
         let peer = LiveRTC()
         standby = peer
@@ -160,6 +161,35 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var command: Task<Void, Never>?
     private var shortcutTask: Task<Void, Never>?
     private var expiredDelegations = Set<String>()
+    private var arrowDelegation: String?
+    private var interruptedArrows = Set<String>()
+    private var redirectWords = ""
+    private var redirectEnd = 0
+
+    // A game loop can otherwise hold a review through several new speech
+    // turns. A change of task can cancel arrows, never approve any input.
+    private func interruptArrows(_ event: JSON) {
+        guard let id = arrowDelegation, let delta = event["delta"] as? String else { return }
+        if let start = event["start_ms"] as? Int, start - redirectEnd > 1500 { redirectWords = "" }
+        redirectEnd = event["end_ms"] as? Int ?? redirectEnd
+        redirectWords = String((redirectWords + delta).suffix(240))
+        guard Self.changesTask(redirectWords) else { return }
+        interruptedArrows.insert(id)
+        arrowDelegation = nil
+        redirectWords = ""
+        history.diagnostic("Interrupted arrow sequence on a new request")
+        if let review, review.preview != nil { decide(review.id, allow: false, source: "new request") }
+    }
+
+    static func changesTask(_ text: String) -> Bool {
+        let words = text.lowercased().split { !$0.isLetter }.joined(separator: " ")
+        guard !["after that", "when you finish", "when done"].contains(where: words.contains) else { return false }
+        let padded = " " + words + " "
+        return ["stop", "wait", "cancel", "pause", "instead", "open", "settings", "switch to",
+                "go to", "start over", "new game", "go back", "check my", "look up"].contains {
+            padded.contains(" " + $0 + " ")
+        }
+    }
     private var responseTimer: Task<Void, Never>?
     private var responseProgress = ContinuousClock.now
     private var responseStart: (delegation: String, time: ContinuousClock.Instant)? {
@@ -178,23 +208,122 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var finishMessage = ""
     private init() {}
 
+    @Published private(set) var memoryWarning = ""
+    @Published private(set) var observations: [LiveMemoryStore.Observation] = []
+    @Published private(set) var contextApps = Set(UserDefaults.standard.stringArray(forKey: "live.context.apps") ?? [])
+    private var sampler: Task<Void, Never>?
+    private var storeReady = false
+
+    func loadMemory() {
+        let store = LiveMemoryStore.shared
+        do {
+            var notes = try store.notes()
+            let defaults = UserDefaults.standard
+            if let legacy = defaults.stringArray(forKey: LiveMemory.key) {
+                if notes.isEmpty && !legacy.isEmpty {
+                    try store.saveNotes(legacy)
+                    notes = try store.notes()
+                }
+                // Only retire a legacy copy after a verified, exact migration.
+                guard notes == legacy else { throw LiveProtocol.Failure.invalid }
+                defaults.removeObject(forKey: LiveMemory.key)
+            }
+            memory = LiveMemory(notes)
+            storeReady = true
+            observations = try store.observations()
+            memoryWarning = ""
+            refreshSampler()
+        } catch { storeFailure() }
+    }
+
+    private func storeFailure() {
+        storeReady = false
+        sampler?.cancel()
+        memoryWarning = "Memory unavailable. Unlock Keychain and try again."
+    }
+
+    @discardableResult private func persist(_ edited: LiveMemory) -> Bool {
+        guard storeReady else { return false }
+        do {
+            try LiveMemoryStore.shared.saveNotes(edited.notes)
+            memory = edited
+            return true
+        } catch { storeFailure(); return false }
+    }
+
     func forget(_ value: String) {
         guard phase == .idle else { return }
-        memory.remove(value)
-        UserDefaults.standard.set(memory.notes, forKey: LiveMemory.key)
+        var updated = memory
+        updated.remove(value)
+        persist(updated)
     }
 
     func clearTaskMemory() {
         guard phase == .idle else { return }
-        memory = LiveMemory()
-        UserDefaults.standard.removeObject(forKey: LiveMemory.key)
+        persist(LiveMemory())
     }
 
     func addTaskMemory(_ text: String) {
         guard phase == .idle, LiveMemory.valid(text), !memory.contains(text),
               memory.notes.count < LiveMemory.capacity else { return }
-        memory.add(text)
-        UserDefaults.standard.set(memory.notes, forKey: LiveMemory.key)
+        var updated = memory
+        updated.add(text)
+        persist(updated)
+    }
+
+    func forgetContext(_ id: Int64?) {
+        guard phase == .idle, storeReady else { return }
+        do {
+            let store = LiveMemoryStore.shared
+            if let id { try store.forget(id) } else { try store.clearObservations() }
+            observations = try store.observations()
+        } catch { storeFailure() }
+    }
+
+    func useContext(_ app: String, enabled: Bool) {
+        guard LiveContext.apps[app] != nil else { return }
+        if enabled { contextApps.insert(app) } else { contextApps.remove(app) }
+        UserDefaults.standard.set(Array(contextApps), forKey: "live.context.apps")
+        refreshSampler()
+    }
+
+    private func refreshSampler() {
+        sampler?.cancel()
+        guard storeReady, allowMemory, !contextApps.isEmpty else { return }
+        sampler = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                self?.sampleContext()
+            }
+        }
+    }
+
+    private func sampleContext() {
+        guard storeReady, allowMemory, !fromPhone, phase == .idle,
+              LiveShortcuts.shared.desktopActive,
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) >= 5,
+              let value = LiveContext.read(allowed: contextApps),
+              contextApps.contains(value.app), LiveMemory.valid(value.text),
+              !(observations.first?.text == value.text && observations.first?.app == value.app)
+        else { return }
+        do {
+            observations = try LiveMemoryStore.shared.observe(app: value.app, text: value.text)
+        } catch { storeFailure() }
+    }
+
+    private func contextHints() -> [String] {
+        let cutoff = Date().addingTimeInterval(-30 * 86400)
+        return observations.compactMap { item in
+            guard item.date >= cutoff, contextApps.contains(item.app),
+                  let name = LiveContext.apps[item.app] else { return nil }
+            let prefix = name + " · "
+            var hint = prefix
+            for character in item.text {
+                guard hint.utf8.count + character.utf8.count <= 160 else { break }
+                hint.append(character)
+            }
+            return hint
+        }
     }
 
     private func arm(_ seconds: Int, _ action: @escaping @MainActor () -> Void) {
@@ -205,7 +334,27 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
-    func start(key: String) {
+    private var pendingHandoff: String?
+    private var phonePairID: String?
+    private var activePair: String? {
+        guard let id = phonePairID, let key = controllingPhone?.trustedKey(), PhoneLive.pairID(key) == id else { return nil }
+        return id
+    }
+    private var memoryAvailable: Bool {
+        guard storeReady, allowMemory, wire.memory else { return false }
+        if !fromPhone { return true }
+        guard let pair = activePair else { return false }
+        return wire.phoneMemory && UserDefaults.standard.string(forKey: LiveMemory.phoneKey) == pair
+    }
+
+    func handoff(_ message: String) -> Bool {
+        guard !fromPhone, LiveProtocol.typed(message) != nil else { return false }
+        if phase != .idle { return submitText(message) }
+        ScubadiveHome.shared.startLive(handoff: message)
+        return phase == .connecting
+    }
+
+    func start(key: String, handoff: String? = nil) {
         guard phase == .idle else { return }
         let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
@@ -215,13 +364,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         let id = UUID()
         run = id
         history.start(screen: allowDesktop)
-        textMode = UserDefaults.standard.bool(forKey: "live.textMode")
+        pendingHandoff = handoff
+        textMode = handoff != nil || UserDefaults.standard.bool(forKey: "live.textMode")
         voiceMuted = false
         if readMode { quietReplies = true }
         muted = textMode
         audio.quietReplies = textMode || quietReplies
         lastOutbound = ""
-        wire = LiveProtocol(desktop: allowDesktop, memory: allowMemory, browsing: allowBrowsing, behavior: .local())
+        wire = LiveProtocol(desktop: allowDesktop, memory: storeReady && allowMemory, browsing: allowBrowsing, behavior: .local(),
+                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
         history.diagnostic(wire.behavior.modelDiagnostic)
         history.add(.approval, "Mac action reviews · " + wire.behavior.approvals.label)
         if handsFree && wire.behavior.quickDecisions { history.diagnostic("Decisions · game move trigger requested") }
@@ -492,6 +643,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         phase = .talking
         status = fromPhone ? "Listening on iPhone" : idleStatus
         history.connected()
+        if let message = pendingHandoff {
+            pendingHandoff = nil
+            if !submitText(message) { status = "Couldn’t send the handoff." }
+        }
         if wire.desktop {
             desktop.watchInput(includeMotion: handsFree) { [weak self] in
                 self?.directions.invalidateDecision()
@@ -770,6 +925,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   command == nil, !working, !desktop.userBusy, let move = directions.decision(event) else { return }
             if queueDirections([move], received: .now) { history.diagnostic("Decisions · local game move") }
         case "session.input_transcript.delta":
+            interruptArrows(event)
             if handleDirections(event) { return }
             if writtenReplies, !spoken.isEmpty {
                 spoken = ""
@@ -849,6 +1005,18 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                         history.diagnostic("Response start to tool request · " + String(milliseconds(since: responseStart.time)) + " ms")
                     }
                     responseStart = nil
+                    if case .desktop(let id, _, let actions) = call, let delegation,
+                       actions.allSatisfy(LiveDesktop.plainArrow) {
+                        if interruptedArrows.contains(delegation) {
+                            recoverTool(id, reason: "Arrow sequence cancelled by caller. Stop this task. Do not retry.")
+                            return
+                        }
+                        if arrowDelegation != delegation { redirectWords = "" }
+                        arrowDelegation = delegation
+                    } else if case .desktop(_, 0, _) = call {
+                        // A refreshed game frame still belongs to the same loop.
+                        if delegation != arrowDelegation { arrowDelegation = nil }
+                    } else { arrowDelegation = nil }
                     dispatch(call)
                 }
             } catch LiveProtocol.Failure.taskLimit(let id, let first) {
@@ -964,6 +1132,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             if (current || direct != nil) && !takeover {
                 do {
+                    if arrows && arrowDelegation == nil {
+                        return try LiveProtocol.result(id, fields: ["applied":false, "reason":"Task changed. Stop."])
+                    }
                     if let direct {
                         snapshotTimer?.cancel()
                         history.add(.approval, wire.behavior.approvals.label + " · " + direct)
@@ -1097,13 +1268,49 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 history.add(.error, "Workspace page unavailable")
                 return try LiveProtocol.result(id, fields: ["error": "Page unavailable. Ask the user before retrying."])
             }
+        case .direct(let id, let request):
+            guard !fromPhone || (request.availableFromPhone && activePair != nil) else {
+                return try LiveProtocol.result(id, fields: ["error": "Unavailable from phone. Stop."])
+            }
+            if let detail = request.reviewDetail {
+                guard await confirm(request.activity + "?", detail, button: "Allow once") else {
+                    return try LiveProtocol.result(id, fields: ["approved": false, "reason": "Denied. Stop."])
+                }
+            }
+            try Task.checkCancellation()
+            guard LiveShortcuts.shared.desktopActive else { throw CancellationError() }
+            if request.reviewDetail != nil { desktop.discard() }
+            let fields = try await request.run(approved: true)
+            try Task.checkCancellation()
+            history.add(.result, fields["error"] == nil ? "Direct Mac tool finished" : "Mac tool unavailable")
+            return try LiveProtocol.result(id, fields: fields)
+        case .google(let id, let request):
+            guard wire.google, LiveGoogle.sources.contains(request.source),
+                  !fromPhone || LiveGoogle.phoneEnabled(activePair),
+                  await confirm(request.summary + "?", request.preview, button: "Share once"),
+                  !fromPhone || LiveGoogle.phoneEnabled(activePair) else {
+                return try LiveProtocol.result(id, fields: ["approved": false, "reason": "Not approved. Stop."])
+            }
+            try Task.checkCancellation()
+            do {
+                let fields = try await LiveGoogle.run(request)
+                try Task.checkCancellation()
+                history.add(.result, request.summary + " completed")
+                return try LiveProtocol.result(id, fields: fields)
+            } catch is CancellationError { throw CancellationError() }
+            catch {
+                history.add(.error, "Google read unavailable")
+                return try LiveProtocol.result(id, fields: ["error": "Check Google in Live settings. Do not retry."])
+            }
         case .find(let id, let query):
-            guard !fromPhone, allowMemory else { throw LiveProtocol.Failure.invalid }
-            let matches = memory.lookup(query)
+            guard memoryAvailable else { return try LiveProtocol.result(id, fields: ["available": false]) }
+            let recent = wire.recall && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)
+                ? history.recallCandidates() : []
+            let matches = memory.lookup(query, recent: recent + contextHints())
             history.add(.result, "Memory matches · " + String(matches.count))
             return try LiveProtocol.result(id, fields: ["memories": matches])
         case .remember(let id, let text):
-            guard !fromPhone, allowMemory else { throw LiveProtocol.Failure.invalid }
+            guard memoryAvailable else { return try LiveProtocol.result(id, fields: ["available": false]) }
             if memory.contains(text) {
                 history.add(.result, "Already remembered")
                 return try LiveProtocol.result(id, fields: ["saved": true])
@@ -1114,12 +1321,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             let save = await confirm("Remember this on your Mac?", text, button: "Save on Mac")
             try Task.checkCancellation()
-            if save {
-                memory.add(text)
+            if save && memoryAvailable {
+                var edited = memory
+                edited.add(text)
+                guard persist(edited) else { return try LiveProtocol.result(id, fields: ["saved": false]) }
                 history.add(.result, "Memory saved")
-                UserDefaults.standard.set(memory.notes, forKey: LiveMemory.key)
             }
-            return try LiveProtocol.result(id, fields: ["saved": save])
+            return try LiveProtocol.result(id, fields: ["saved": save && memoryAvailable])
         }
     }
 
@@ -1249,7 +1457,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func confirm(_ title: String, _ detail: String, button: String,
                          preview: LiveDesktop.Preview? = nil) async -> Bool {
         reviewInterrupted = false
-        history.add(.approval, button == "Visit once" ? title : title + "\n" + detail)
+        history.add(.approval, ["Visit once", "Share once"].contains(button) ? title : title + "\n" + detail)
         return await withCheckedContinuation { continuation in
             decision = continuation
             review = Review(title: title, detail: detail, approve: button, preview: preview)
@@ -1261,7 +1469,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         let expired = current.preview.map { $0.expires <= .now } ?? false
         let accepted = allow && !expired && phase == .talking
         reviewInterrupted = source == "manual input"
-        let outcome = reviewInterrupted ? "Manual takeover" : phase != .talking ? "Cancelled" : expired ? "Approval expired" :
+        let outcome = source == "new request" ? "Task changed" : reviewInterrupted ? "Manual takeover" : phase != .talking ? "Cancelled" : expired ? "Approval expired" :
             (accepted ? "Approved" : "Declined") + " on " + source
         history.add(.approval, outcome + " · " + current.approve)
         history.diagnostic(outcome)
@@ -1272,9 +1480,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private func stopLocal() {
+        pendingHandoff = nil
+        phonePairID = nil
         responseStart = nil
         cancelVoiceInput()
         expiredDelegations.removeAll()
+        arrowDelegation = nil
+        interruptedArrows.removeAll()
+        redirectWords = ""
+        redirectEnd = 0
         directions = LiveDirections()
         cancelStandby()
         if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
@@ -1363,14 +1577,27 @@ extension LiveSession {
     func configurePhone(_ phone: PhoneLive) {
         // Keep the configuration used for the offer if preferences change during negotiation.
         var offeredBehavior = LiveBehavior()
-        phone.macSession = { [weak self] handsFree in
+        var offeredWire: LiveProtocol?
+        var offeredPair: String?
+        phone.macSession = { [weak self, weak phone] handsFree in
             guard let self, self.phase == .idle, self.desktopReady else { return nil }
             offeredBehavior = LiveBehavior.local().forPhone(handsFree: handsFree)
-            return LiveProtocol.phoneConfiguration(behavior: offeredBehavior)
+            guard let secret = phone?.trustedKey() else { return nil }
+            let pairID = PhoneLive.pairID(secret)
+            offeredPair = pairID
+            let memory = self.storeReady && self.allowMemory && UserDefaults.standard.string(forKey: LiveMemory.phoneKey) == pairID
+            offeredWire = LiveProtocol(desktop: true, memory: memory, behavior: offeredBehavior, phoneMemory: memory,
+                                       google: LiveGoogle.phoneEnabled(pairID),
+                                       recall: !self.contextApps.isEmpty || (self.history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
+            return offeredWire?.phoneOffer()
         }
         phone.macAttach = { [weak self, weak phone] key, sessionID in
             guard let self, let phone, self.phase == .idle, self.desktopReady,
-                  let url = LiveProtocol.sideband(sessionID) else { return false }
+                  let url = LiveProtocol.sideband(sessionID), let config = offeredWire,
+                  let secret = phone.trustedKey(), offeredPair == PhoneLive.pairID(secret) else { return false }
+            self.phonePairID = offeredPair
+            offeredWire = nil
+            offeredPair = nil
             self.history.start(screen: true, phone: true)
             self.phoneFrames = 0
             self.lastOutbound = ""
@@ -1378,7 +1605,8 @@ extension LiveSession {
             self.controllingPhone = phone
             self.textMode = false
             self.run = UUID()
-            self.wire = LiveProtocol(desktop: true, memory: false, behavior: offeredBehavior)
+            self.wire = config
+            self.memory = LiveMemory(self.memory.notes)
             self.history.add(.approval, "Phone action reviews · " + offeredBehavior.approvals.label)
             self.history.diagnostic(offeredBehavior.modelDiagnostic)
             self.desktop = LiveDesktop()

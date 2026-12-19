@@ -1018,7 +1018,7 @@ private struct NotchMenuButton: View {
         .accessibilityLabel("Scubadive menu")
         .help("Scubadive menu")
         .popover(isPresented: $state.menuOpen, arrowEdge: .top) {
-            ControlPanel(session: .shared, live: .shared)
+            ControlPanel(session: .shared, live: .shared, fromNotch: true)
         }
     }
 }

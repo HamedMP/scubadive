@@ -73,7 +73,25 @@ extension LiveSession {
             let replay = await session.phoneRequest(decision)
             precondition(replay["status"] as? Int == 409)
         }
-        print("PASS phone review, marked preview before approval, decline and replay rejection")
+        session.arrowDelegation = "game"
+        let stale = Task {
+            await session.confirm("Press left?", "Arrow", button: "Allow once", preview: preview)
+        }
+        for _ in 0..<100 where session.review == nil { await Task.yield() }
+        guard let old = session.review else { fatalError("Missing arrow review") }
+        precondition(!LiveSession.changesTask("left then right"))
+        precondition(!LiveSession.changesTask("after that open Calendar"))
+        session.handle(["type":"session.input_transcript.delta", "delta":"So let's "])
+        precondition(session.review != nil)
+        session.handle(["type":"session.input_transcript.delta", "delta":"go to settings"])
+        let allowed = await stale.value
+        precondition(!allowed && session.review == nil && session.interruptedArrows.contains("game"))
+        session.decide(old.id, allow:true)
+        precondition(session.review == nil && session.phase == .talking)
+        precondition(LiveHandoff.message(instruction:"", selection:"secret") == nil)
+        precondition(LiveHandoff.message(instruction:"Hello", selection:"") == "Hello")
+        precondition(LiveHandoff.message(instruction:"ask", selection:String(repeating:"a", count:2048)) == nil)
+        print("PASS phone review, marked preview, decline, replay rejection, changed goal and handoff limits")
     }
 
     func previewReply() {

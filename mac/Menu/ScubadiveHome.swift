@@ -90,7 +90,7 @@ import SwiftUI
         LiveSession.shared.finish()
     }
 
-    func startLive() {
+    func startLive(handoff: String? = nil) {
         let live = LiveSession.shared
         guard live.phase == .idle else {
             if live.phase != .closing { returnToBubble() }
@@ -99,7 +99,7 @@ import SwiftUI
         guard let token = access.takeKey() else { show(.settings); return }
         Session.shared.liveAuthorization?.cancel()
         returnToBubble()
-        live.start(key: token)
+        live.start(key: token, handoff: handoff)
     }
 
     func returnToBubble() {

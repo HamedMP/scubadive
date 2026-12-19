@@ -13,6 +13,6 @@ trap 'rm -f "$work/LiveDesktop.swift" "$work/probe"; rmdir "$work"' EXIT
 # Swift private declarations are accessible to same-file extensions.
 cat mac/Menu/LiveDesktop.swift tests/LiveInputProbe.swift > "$work/LiveDesktop.swift"
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
-    ios/Scubadive/CanvasVector.swift mac/Menu/{LiveProtocol,LiveCanvas,LiveBrowser,LiveWriting,LiveDirections}.swift \
+    ios/Scubadive/CanvasVector.swift mac/Menu/{LiveProtocol,LiveDirect,LiveGoogle,LiveCanvas,LiveBrowser,LiveWriting,LiveDirections}.swift \
     "$work/LiveDesktop.swift" -o "$work/probe"
 "$work/probe"

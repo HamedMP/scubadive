@@ -140,6 +140,7 @@ enum DiveMask {
             #endif
             NSApp.setActivationPolicy(.regular)
             Session.shared.configurePhoneLive = { LiveSession.shared.configurePhone($0) }
+            LiveSession.shared.loadMemory()
             LiveShortcuts.shared.start()
             LiveHUD.shared.resume()
         }
@@ -203,31 +204,49 @@ struct MenuApp: App {
 @MainActor struct ControlPanel: View {
     @ObservedObject var session: Session
     @ObservedObject var live: LiveSession
-    @State private var quickControls = false
+    var fromNotch = false
     @AppStorage(LivePlacement.key) private var placement = LivePlacement.notch
 
+    private var launcherVisible: Bool {
+        fromNotch && (live.phase == .idle || live.phase == .closing)
+    }
+
+    private func shortcut(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 40, height: 40).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                ScubadiveAvatar(size: 26)
-                Text("Scubadive").font(.title3.bold())
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
+                Button { ScubadiveHome.shared.show(.live) } label: {
+                    HStack(spacing: 8) {
+                        ScubadiveAvatar(size: 26)
+                        Text("Scubadive").font(.title3.bold())
+                    }.frame(minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(session.dryRun)
+                .accessibilityLabel("Scubadive Home").help("Home")
                 Spacer()
                 if session.dryRun {
                     Text("Self-test").foregroundStyle(.secondary)
                 } else {
-                    Button { ScubadiveHome.shared.show() } label: {
-                        Label("Home", systemImage: "house").labelStyle(.titleOnly)
+                    shortcut("History", "clock.arrow.circlepath") { ScubadiveHome.shared.show(.history) }
+                    shortcut("Getting started", "questionmark.circle") { GettingStarted.shared.show() }
+                    if !launcherVisible {
+                        shortcut("Settings", "gearshape") { ScubadiveHome.shared.show(.settings) }
                     }
-                    .buttonStyle(.link)
-                    Button { GettingStarted.shared.show() } label: {
-                        Label("Getting started", systemImage: "questionmark.circle")
-                    }
-                    .buttonStyle(.link)
                 }
             }
             if !session.dryRun {
                 HStack {
-                    if live.phase == .idle || placement != .menuBar {
+                    if !launcherVisible && (live.phase == .idle || placement != .menuBar) {
                         Button { ScubadiveHome.shared.startLive() } label: {
                             Label(live.phase == .idle ? (ScubadiveHome.shared.access.ready ? "Start Live" : "Set up Live") :
                                   "Back to Live", systemImage: "waveform")
@@ -239,6 +258,7 @@ struct MenuApp: App {
                     }
                     if live.phase != .idle {
                         Button("End Live", role: .destructive) { live.stop() }
+                            .disabled(live.phase == .closing)
                     }
                 }
                 if live.phase != .idle {
@@ -261,13 +281,12 @@ struct MenuApp: App {
                 }
                 if live.phase == .idle {
                     Toggle("Share primary screen and allow actions", isOn: $live.sharePreference)
-                    LiveApprovalPicker(live: live)
-                    Text("Live uses your paid OpenAI project.").font(.caption)
+                        .toggleStyle(.switch).controlSize(.small)
+                    if !launcherVisible {
+                        LiveApprovalPicker(live: live)
+                        Text("Live uses your paid OpenAI project.").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                HStack {
-                    Button("History") { ScubadiveHome.shared.show(.history) }
-                    Button("Settings…") { ScubadiveHome.shared.show(.settings) }
-                }.buttonStyle(.link)
             }
             Divider()
             if session.dryRun || (session.busy && session.phase != .paired) {
@@ -279,15 +298,23 @@ struct MenuApp: App {
                               systemImage: "iphone")
                         Spacer()
                         Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
+                    }.frame(minHeight: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                if session.screen && session.phase == .paired && !quickControls {
-                    Label("Sharing the entire primary screen", systemImage: "display")
-                    Button("Stop sharing") { session.toggleScreen() }.disabled(session.changingScreen)
+                .help("Pairing, screen sharing and audio controls")
+                if session.rememberedPairID != nil {
+                    PhoneLiveAccess(pairing: session, compact: true)
                 }
-                DisclosureGroup("Phone controls", isExpanded: $quickControls) {
-                    PhoneControls(session: session, compact: true).padding(.top, 8)
+                if session.phase == .paired && (session.screen || (session.trusted && !session.storageError)) {
+                    HStack {
+                        if session.screen {
+                            Button("Stop sharing screen") { session.toggleScreen() }.disabled(session.changingScreen)
+                                .help("Stop sharing your primary screen with your phone")
+                        }
+                        if session.trusted && !session.storageError {
+                            Button("Disconnect") { session.disconnect() }
+                        }
+                    }
                 }
             }
             Divider()
@@ -295,7 +322,7 @@ struct MenuApp: App {
                 .keyboardShortcut("q")
                 .buttonStyle(.plain)
         }
-        .padding(18)
+        .padding(.horizontal, 18).padding(.vertical, 12)
         .frame(width: 336, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }

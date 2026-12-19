@@ -220,6 +220,8 @@ import CoreImage.CIFilterBuiltins
         if !dryRun {
             do {
                 UserDefaults.standard.removeObject(forKey: PhoneLive.handsFreePreference)
+                UserDefaults.standard.removeObject(forKey: LiveMemory.phoneKey)
+                UserDefaults.standard.removeObject(forKey: LiveGoogle.phoneKey)
                 UserDefaults.standard.set(true, forKey: "pendingRemoval")
                 try store.remove()
                 UserDefaults.standard.removeObject(forKey: "pendingRemoval")

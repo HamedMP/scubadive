@@ -5,12 +5,14 @@ import Combine
 
 private enum LiveShortcut: String, CaseIterable {
     case start = "Start or stop Live"
+    case handoff = "Hand off at cursor"
     case mute = "Mute or unmute"
     case stop = "End Live"
 
     var keyCode: UInt32 {
         switch self {
         case .start: return UInt32(kVK_Space)
+        case .handoff: return UInt32(kVK_ANSI_J)
         case .mute: return UInt32(kVK_ANSI_M)
         case .stop: return UInt32(kVK_Escape)
         }
@@ -19,6 +21,7 @@ private enum LiveShortcut: String, CaseIterable {
     func displayName(alternateStart: Bool) -> String {
         switch self {
         case .start: return alternateStart ? "Control + Option + Space" : "Control + Space"
+        case .handoff: return "Control + Option + J"
         case .mute: return "Control + Option + M"
         case .stop: return "Control + Option + Escape"
         }
@@ -106,6 +109,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
     }
 
     private func unregister() {
+        LiveHandoff.shared.dismiss()
         wakeCheck?.cancel()
         wakeCheck = nil
         for (_, ref) in registrations.values { UnregisterEventHotKey(ref) }
@@ -135,7 +139,12 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
 
     private func register() {
         let target = GetApplicationEventTarget()
-        let wanted = LiveShortcut.allCases.filter { $0 == .start ? enabled : LiveSession.shared.phase != .idle }
+        let wanted = LiveShortcut.allCases.filter { action in
+            switch action {
+            case .start, .handoff: return enabled
+            case .mute, .stop: return LiveSession.shared.phase != .idle
+            }
+        }
         for (id, binding) in registrations where !wanted.contains(binding.0) {
             UnregisterEventHotKey(binding.1)
             registrations.removeValue(forKey: id)
@@ -187,6 +196,8 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             guard enabled else { return noErr }
             if live.phase == .idle { ScubadiveHome.shared.startLive() }
             else { live.stop() }
+        case .handoff:
+            if enabled { LiveHandoff.shared.toggle() }
         case .mute:
             if live.phase == .talking { live.toggleMute() }
         case .stop:
@@ -228,7 +239,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             }
         }
         Section("Keyboard shortcuts") {
-            Toggle("Enable global shortcut to start or stop Live", isOn: $shortcuts.enabled)
+            Toggle("Enable global shortcuts for Live and handoff", isOn: $shortcuts.enabled)
             Text("Starting Live can turn on your microphone, use your sharing settings and incur OpenAI API charges.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(LiveShortcut.allCases, id: \.self) { action in
@@ -241,11 +252,13 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
                         Text(action.displayName(alternateStart: shortcuts.alternateStart))
                     }
                 }
-                .opacity(action == .start && !shortcuts.enabled ? 0.65 : 1)
+                .opacity((action == .start || action == .handoff) && !shortcuts.enabled ? 0.65 : 1)
             }
             Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if shortcuts.enabled {
+                Text("Select text in an editor and press Control + Option + J. Review the selection and tell Live what to do. Nothing is sent until you choose Send.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Toggle("Use Control + Option + Space to start or stop", isOn: $shortcuts.alternateStart)
                 Text("Control + Space may switch keyboard input sources on your Mac. Choose the alternative above to keep that shortcut.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

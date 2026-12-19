@@ -64,6 +64,7 @@ import CryptoKit
         h.diagnostic("First frame")
         h.clear()
         try check(h.sessions.count == 1, "Cannot erase active call")
+        try check(h.recallCandidates().isEmpty, "Do not recall an active session")
         let crashed = reopen()
         try check(crashed.sessions.first?.outcome == "Interrupted", "Interrupted session recovery")
         h.finish("")
@@ -71,6 +72,8 @@ import CryptoKit
         guard let call = saved.sessions.first, call.ended != nil else { throw Failure("No history saved") }
         let transcript = call.events.filter { $0.kind == .user || $0.kind == .assistant }.map(\.text)
         try check(transcript == ["Repeat repeat", "I heard you", "Next", "Still here"], "Overlapping transcript, duplicate IDs and pauses")
+        try check(saved.recallCandidates() == ["Repeat repeat"], "Recall only prior eligible caller turns")
+        try check(saved.recallCandidates(now: Date().addingTimeInterval(31 * 86400)).isEmpty, "Recall expiry")
         let report = saved.diagnostics(for: call)
         try check(report.contains("First frame") && !report.contains("Repeat") && !report.contains("Example Editor") &&
             !call.events.contains { $0.text.contains("syntheticsecret") } &&
@@ -352,18 +355,23 @@ import CryptoKit
         try check(saved.notes == ["REPORTS"], "Forget location")
 
         var notes = LiveMemory()
-        for index in 0..<10 { notes.add("Reports folder " + String(index)) }
-        try check(notes.notes.count == 8 && notes.notes.last == "Reports folder 2", "Eight-note cap")
+        for index in 0..<(LiveMemory.capacity + 2) { notes.add("Reports folder " + String(index)) }
+        try check(notes.notes.count == LiveMemory.capacity && notes.notes.last == "Reports folder 2", "Approved note cap")
         try check(notes.lookup("where is my").isEmpty, "Unrelated lookup")
         notes.add("Annual reports in Numbers")
         let first = notes.lookup("Where are my annual reports?")
         let second = notes.lookup("reports")
-        try check(first == ["Annual reports in Numbers", "Reports folder 9"], "Rank and two-note cap")
+        try check(first == ["Annual reports in Numbers", "Reports folder " + String(LiveMemory.capacity + 1)], "Rank and two-note cap")
         try check(second.count == 2 && Set(first + second).count == 4, "No repeated notes")
         try check(notes.lookup("reports").isEmpty, "Four-note session cap")
         var next = LiveMemory(notes.notes)
         try check(next.lookup("reports") == first, "A new session gets a new budget")
 
+        let recent = ["Sketch the design review.", "Check the calendar."]
+        var recall = LiveMemory(["Project notes in Pages"])
+        try check(recall.lookup("design", recent: recent) == [recent[0]], "Relevant excerpt")
+        try check(recall.lookup("resume", recent: recent) == [recent[1]], "Resume without duplicates")
+        try check(recall.notes.count == 1, "Excerpts must not become confirmed preferences")
         var habits = LiveMemory(["Drafts in Pages", "Weekly résumé drafts in Notes", "I prefer short emails"])
         try check(habits.contains("DRAFTS  in pages"), "Duplicate recognition")
         try check(habits.lookup("résumé weekly drafts") == ["Weekly résumé drafts in Notes", "Drafts in Pages"], "Workflow ranking")
@@ -377,6 +385,11 @@ import CryptoKit
     }
 
     private static func configuration() throws {
+        let paired = LiveProtocol(desktop: true, memory: true, phoneMemory: true, recall: true)
+        let offer = String(describing: paired.phoneOffer())
+        try check(offer.contains("find_memory") && offer.contains("remember_memory") &&
+                  offer.contains("free_space") && !offer.contains("run_shortcut") &&
+                  !offer.contains("find_files"), "Phone tool scope and opt-in memory")
         let safe: [JSON] = [["type":"scroll", "keys":[String]()], ["type":"move", "keys":[String]()]]
         try check(!LiveBehavior().permitsNavigation(safe), "Routine mode must be opt-in")
         let routine = LiveBehavior(approvals: .routine)
@@ -453,7 +466,7 @@ import CryptoKit
                 let phoneData = try JSONSerialization.data(withJSONObject: phone)
                 let payload = String(decoding: phoneData, as: UTF8.self)
                 try check(!payload.contains("find_memory") && !payload.contains("remember_memory"), "Phone exposed Mac memory")
-                if desktop { expected += ["mac_desktop", "write_text", "open_app", "annotate_screen"] }
+                if desktop { expected += ["mac_desktop", "mac_direct", "write_text", "open_app", "annotate_screen"] }
                 let names = tools.compactMap { $0["name"] as? String }
                 try check(names.sorted() == expected.sorted(), "Tool opt-in")
                 try check(backend["parallel_tool_calls"] as? Bool == false, "Parallel tools enabled")

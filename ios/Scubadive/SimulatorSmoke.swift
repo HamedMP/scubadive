@@ -87,6 +87,7 @@ import UIKit
     else { throw URLError(.badServerResponse) }
 
     try companionSmoke(token)
+    try talkAndReadSmoke()
     let call = LiveCall()
     for kind in ["response.failed", "response.incomplete", "response.cancelled"] {
         let failure = try JSONSerialization.data(withJSONObject: [
@@ -97,6 +98,43 @@ import UIKit
         call.receive(Data(#"{"type":"response.event","event":{"type":"response.completed"}}"#.utf8))
         guard call.notice.isEmpty else { throw URLError(.badServerResponse) }
     }
+}
+
+@MainActor private func talkAndReadSmoke() throws {
+    let call = LiveCall()
+    call.setTalkAndRead(true)
+    call.simulateTalking()
+    func send(_ text: String) { call.receive(Data(text.utf8)) }
+    func replies() -> [String] { call.transcript.visibleTurns(repliesOnly: true).map(\.text) }
+    let final = #"{"type":"response.event","delegation_id":"first","event":{"type":"response.output_item.done","item":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Opened."}]}}}"#
+    send(#"{"type":"session.input_transcript.delta","delta":"Open Finder."}"#)
+    send(#"{"type":"session.delegation.created","delegation":{"id":"first"}}"#)
+    send(final.replacingOccurrences(of: "message", with: "function_call"))
+    send(final.replacingOccurrences(of: "assistant", with: "user"))
+    guard replies().isEmpty else { throw URLError(.badServerResponse) }
+    send(final)
+    send(final)
+    guard replies() == ["Opened."], call.transcript.visibleTurns(repliesOnly: false).map(\.text) == ["Open Finder."]
+    else { throw URLError(.badServerResponse) }
+    send(#"{"type":"session.output_transcript.delta","delta":"Finder "}"#)
+    send(#"{"type":"session.output_transcript.delta","delta":"is open."}"#)
+    send(final)
+    guard replies() == ["Finder is open."] else { throw URLError(.badServerResponse) }
+    send(#"{"type":"session.input_transcript.delta","delta":"Next."}"#)
+    send(#"{"type":"response.event","delegation_id":"second","event":{"type":"response.created"}}"#)
+    send(final)
+    guard replies() == ["Finder is open."] else { throw URLError(.badServerResponse) }
+    send(final.replacingOccurrences(of: "first", with: "second"))
+    guard replies() == ["Finder is open.", "Opened."] else { throw URLError(.badServerResponse) }
+    let card = TranscriptCard(transcript: call.transcript, repliesOnly: true).frame(width: 276)
+    guard ImageRenderer(content: card).uiImage?.size.width == 276 else { throw URLError(.badServerResponse) }
+    send(#"{"type":"response.event","delegation_id":"second","event":{"type":"response.cancelled"}}"#)
+    send(final.replacingOccurrences(of: "first", with: "second"))
+    guard replies() == ["Finder is open."] else { throw URLError(.badServerResponse) }
+    call.setTalkAndRead(false)
+    guard call.muted else { throw URLError(.badServerResponse) }
+    call.stop(immediate: true)
+    guard call.transcript.turns.isEmpty, replies().isEmpty else { throw URLError(.badServerResponse) }
 }
 
 @MainActor private func companionSmoke(_ nonce: String) throws {

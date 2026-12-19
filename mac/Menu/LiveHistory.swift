@@ -3,7 +3,7 @@ import CryptoKit
 import LocalAuthentication
 import Security
 
-/// One encrypted file per call. History is never supplied to Live as context.
+/// One encrypted file per call. Only opt-in, bounded user excerpts are eligible for recall.
 @MainActor final class LiveHistory: ObservableObject {
     static let shared = LiveHistory()
     enum Kind: String, Codable {
@@ -207,6 +207,25 @@ import Security
         sessions[0].events.append(Entry(time: Date(), kind: kind, text: Self.clean(text)))
         if kind == .user { speech.removeValue(forKey: .user) }
         schedule()
+    }
+
+    // Derive candidates on demand. Deleting a record removes its candidates.
+    // No assistant output, tool results, screenshots or active-call data.
+    func recallCandidates(now: Date = Date()) -> [String] {
+        guard enabled else { return [] }
+        var result = [String]()
+        let cutoff = now.addingTimeInterval(-30 * 86400)
+        for record in sessions.prefix(21) where record.ended != nil && record.started >= cutoff {
+            var count = 0
+            for event in record.events.suffix(600).reversed() where event.kind == .user {
+                let text = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard LiveContext.safe(text), !result.contains(text) else { continue }
+                result.append(text)
+                count += 1
+                if count == 4 { break }
+            }
+        }
+        return result
     }
 
     func app(_ name: String?) {

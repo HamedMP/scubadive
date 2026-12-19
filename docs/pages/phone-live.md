@@ -5,7 +5,7 @@
 ## Set up the Mac once
 
 1. On Mac, open **Getting started** and check Screen Recording and Accessibility. Grant both to Scubadive and restart the app if macOS asks. Hide sensitive windows and notifications.
-2. In **Settings → Live**, save your OpenAI API key in Keychain. Turn on **Live control from trusted phone** only for devices you own. Anyone holding the remembered pairing credential can start paid calls and see this screen while the Mac is awake and unlocked.
+2. In **Settings → Live**, save your OpenAI API key in Keychain. Turn on **Allow Live from a trusted phone** only for devices you own. Anyone holding the remembered pairing credential can start paid calls and see this screen while the Mac is awake and unlocked.
 3. In **Phone**, use WebRTC pairing with remembering enabled. On iPhone, choose **Pair Mac**, scan the QR code and confirm the six digits on the Mac. Skip this step if the devices already remember each other.
 
 The Mac host currently needs a [virtual microphone](/docs/audio) for phone pairing. Live uses the iPhone microphone directly. You can leave Skydive closed and your Mac speakers muted. Browser receivers and private HTTPS connections cannot start Live.
@@ -18,17 +18,23 @@ Your phone displays the primary screen and sends this video with your voice to O
 
 ## Use Hands-free from your phone
 
-In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. Your iPhone remembers your choice. The Mac checks it at the start of each call. If the Mac refuses Hands-free, check both app versions and the Mac setting before trying again.
+On Mac build 38 or later, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18 or later, choose **Mac actions → Hands-free** before starting Live. Choose **Ask every time** to restore reviews. Your iPhone remembers your choice. The Mac checks it at the start of each call. If the Mac refuses Hands-free, check both app versions and the Mac setting before trying again.
 
 Hands-free lets Live open apps, type, click and use shortcuts without pausing for confirmation. Mistakes can change or disclose data. Close sensitive windows first. Move your mouse to pause input or end the call to stop. Turning off the Mac permission ends phone control. Unpairing removes the grant.
 
 ## End a call
 
-Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Live control from trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
+Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Allow Live from a trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
 
 **Mac preview build 19** saves these sessions in [History](/docs/privacy#local-history-in-mac-preview-build-19) by default. To skip saving, turn off **History → Save future sessions** on the Mac before starting. Camera-only calls stay out of History.
 
 If setup fails, check that the Mac is reachable and unlocked, no other call is running and the saved key is available. Keep both device clocks accurate. Wait at least 45 seconds between signed starts. The app does not automatically retry a paid call.
+
+## Speak and read replies
+
+On iPhone build 21 choose **Talk & read** to keep your mic on and see only written replies. The speaker control switches spoken replies back on. These controls affect playback and captions. They do not change Mac History or action permissions.
+
+On Mac build 45, turn on **Settings → Assistant → Use memory on this Mac → Share memory with this paired phone** to allow Mac memory lookups from your current phone. Only turn this on for a phone you trust.
 
 ## See the conversation and Canvas
 

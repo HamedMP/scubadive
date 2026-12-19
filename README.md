@@ -58,7 +58,9 @@ Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with
 - **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A mint pointer shows where Scubadive is acting. Move your mouse to take over.
 - **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. For [iPhone control](docs/pages/phone-live.md), enable Hands-free separately on both devices.
 - **Draw over your work.** Ask for a diagram, a checklist or a mark on the screen. In Mac build 39, [Canvas](docs/pages/canvas.md) draws [layered illustrations](docs/images/green-tree.svg) with RGB colors, filled curves and labels. Sketch on top with the pen, then save an SVG. You can also write and draw without a call.
-- **Keep a little context.** Add custom instructions, save a few preferences or locations, then inspect or clear them. [Task memory](docs/live.md#memory-and-context) is separate from your conversation history.
+- **Pick up where you left off.** In Mac preview build 45, press **Control + Option + J** to hand a selection to Live. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.
+- **Use direct tools.** Check free space, search filenames, run an Apple Shortcut or [connect Gmail and Calendar](docs/google-tools.md) for read-only lookups.
+- **Speak and read the reply.** Choose **Talk & read** on Mac or iPhone preview build 21. Your mic stays on and Live answers in text.
 - **Read in the background.** Opt into a separate reader for approved public pages while your foreground app stays put.
 - **Use quick controls.** In Hands-free, say “left, right, right” in a focused 2048 browser game. The Mac turns short spoken directions into arrow keys as the transcript arrives. Optional OpenAI Decisions handles less direct phrases and may cost extra.
 

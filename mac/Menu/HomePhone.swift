@@ -15,9 +15,17 @@ import SwiftUI
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Phone").font(.title.bold()).accessibilityAddTraits(.isHeader)
                         if session.phase == .idle && !session.trusted && !session.storageError {
-                            Text("Use your phone as a Mac microphone.").foregroundStyle(.secondary)
+                            Text("Talk to Live on this Mac from your iPhone.").foregroundStyle(.secondary)
                         }
                     }
+                }
+                if session.rememberedPairID != nil {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Label("Scubadive Live", systemImage: "waveform").font(.headline)
+                        PhoneLiveAccess(pairing: session)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(20).oceanGlass()
                 }
                 PhoneControls(session: session, compact: false)
             }

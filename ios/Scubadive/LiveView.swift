@@ -51,6 +51,7 @@ struct LiveView: View {
     @State private var previewPosition = ScreenPosition()
     @State private var invite = ""
     @State private var details = false
+    @AppStorage("live.talkAndRead") private var talkAndRead = false
     @AppStorage("live.showTranscript") private var showTranscript = true
     @AppStorage("live.showCanvas") private var showCanvas = true
     @State private var hint = LiveHint.load()
@@ -108,10 +109,10 @@ struct LiveView: View {
                         }
                         .accessibilityLabel("Live settings")
                     }
-                } else if call.phase == .talking {
+                } else if call.phase == .talking && (call.controlsMac || !talkAndRead) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Toggle("Transcript", isOn: $showTranscript)
+                            if !talkAndRead { Toggle("Transcript", isOn: $showTranscript) }
                             if call.controlsMac { Toggle("Canvas", isOn: $showCanvas) }
                         } label: {
                             Image(systemName: "ellipsis.circle")
@@ -125,6 +126,7 @@ struct LiveView: View {
         .fontDesign(.rounded)
         .preferredColorScheme(.dark)
         .tint(liveAqua)
+        .onChange(of: talkAndRead, initial: true) { _, value in call.setTalkAndRead(value) }
         .onChange(of: phase) { _, value in
             if value == .background {
                 invite = ""
@@ -182,12 +184,20 @@ struct LiveView: View {
                 }
                 .pickerStyle(.segmented)
                 Text(handsFree
-                     ? "Your Mac can click and type without asking. Enable Allow Hands-free on your Mac first."
+                     ? "Enable Hands-free once in Scubadive → Phone on your Mac to click and type without review."
                      : "Review Mac actions here before they run.")
                     .font(.callout)
             } else if source == .camera && session.hasMacPairing {
-                Text("Choose **Allow one phone camera call** on your Mac. Share the rear camera during Live without controlling your Mac.")
+                Text("Open **Phone camera calls** in Scubadive Settings → Live on your Mac. Allow one call to share your camera without controlling your Mac.")
                     .font(.callout)
+            }
+            if hosted || session.hasMacPairing {
+                Picker("Live mode", selection: $talkAndRead) {
+                    Text("Voice").tag(false)
+                    Text("Talk & read").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityHint("Talk & read keeps your microphone on and shows only written replies.")
             }
             if !call.notice.isEmpty { notice }
             if !hint.isEmpty {
@@ -246,16 +256,16 @@ struct LiveView: View {
             Form {
                 LiveAccountSection()
                 Section {
-                    Toggle("Transcript", isOn: $showTranscript)
+                    Toggle("Transcript in voice mode", isOn: $showTranscript)
                     Toggle("Canvas", isOn: $showCanvas)
                 } header: {
                     Text("Call display")
                 } footer: {
-                    Text("Show recent speech and the latest Canvas from your Mac. Both clear from this phone when the call ends.")
+                    Text("Talk & read always shows written replies and hides your speech. Replies and Canvas clear from this phone when the call ends.")
                 }
                 Section("Calls") {
-                    Text("Keep your Mac unlocked. Pair over WebRTC and remember the phone. In Scubadive Settings, save your OpenAI API key and enable **Live control from trusted phone**.")
-                    Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. To skip action reviews, enable Allow Hands-free for this phone in Mac Settings → Live, then select Hands-free before calling. Choose Ask every time to restore reviews.")
+                    Text("Keep your Mac unlocked. Pair over WebRTC and remember the phone. In Scubadive Settings, save your OpenAI API key and enable **Allow Live from a trusted phone**.")
+                    Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. To skip action reviews, open Phone in Scubadive on your Mac, enable Allow Hands-free from this phone, then choose Hands-free on iPhone. Choose Ask every time to restore reviews.")
                     Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Mac control uses your Mac’s call timer. Camera calls and preview invites stop after 10 minutes. Leaving the app ends any call.")
                     Link("OpenAI pricing", destination: URL(string: "https://developers.openai.com/api/docs/models/gpt-live-1.2")!)
                 }
@@ -304,6 +314,17 @@ struct LiveView: View {
                 }
                 .accessibilityLabel(call.muted ? "Unmute microphone" : "Mute microphone")
                 .accessibilityHint(call.controlsMac || call.camera != nil ? "Video continues while muted." : "")
+                Button { talkAndRead.toggle() } label: {
+                    Image(systemName: talkAndRead ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        .font(.headline)
+                        .frame(width: 52, height: 52)
+                        .foregroundStyle(talkAndRead ? liveAqua : .white)
+                        .background(.white.opacity(0.14), in: Circle())
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(talkAndRead ? "Unmute spoken replies" : "Mute spoken replies")
+                .accessibilityValue(talkAndRead ? "Talk and read" : "Voice")
+                .accessibilityHint("Keeps your microphone unchanged.")
             }
             let title = call.phase == .talking ? "End call" : call.phase == .closing ? "Ending…" : "Cancel"
             Button(role: .destructive) { call.stop() } label: {
@@ -422,13 +443,16 @@ struct LiveView: View {
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
             }
+            if let request = call.review, call.controlsMac { approval(request) }
+            if phase == .active, talkAndRead, !call.transcript.visibleTurns(repliesOnly: true).isEmpty {
+                TranscriptCard(transcript: call.transcript, repliesOnly: true)
+            }
             if call.controlsMac {
-                if let request = call.review { approval(request) }
                 if call.review?.preview != true { macScreen }
                 else { Text("Mac screen sharing continues").font(.caption).foregroundStyle(.secondary) }
             }
             if phase == .active {
-                if showTranscript && !call.transcript.turns.isEmpty {
+                if !talkAndRead && showTranscript && !call.transcript.turns.isEmpty {
                     TranscriptCard(transcript: call.transcript)
                 }
                 if showCanvas, let canvas = call.canvas {

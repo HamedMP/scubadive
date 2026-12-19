@@ -124,7 +124,7 @@ Open **History** on the Mac to review a call. Saving is **on by default** for ne
 - Choose **Activity** to follow the timeline of tool requests, approval decisions, results and errors. Screen-enabled calls also show the foreground apps with approximate timestamps.
 - End Live before changing or deleting history. Turn off **Save future sessions** to prevent new entries. Use the trash icon to delete one call, or choose **Clear all** to remove every session, including those hidden by a search.
 
-History stays on this Mac. It does not intentionally save raw audio, screenshots, video or API keys. The text can still reveal private details or secrets. History and remembered locations are separate. Deleting one leaves the other intact.
+History is stored locally. Optional memory lookups can share matching requests with OpenAI. It does not intentionally save raw audio, screenshots, video or API keys. The text can still reveal private details or secrets. History and remembered locations are separate. Deleting one leaves the other intact.
 
 ### Troubleshoot a call
 
@@ -134,11 +134,35 @@ Diagnostic events stay on your Mac. Choose **Copy diagnostics** to put a report 
 
 ## Memory and context
 
-On Mac preview build 23, turn on **Settings → Assistant → Use memory on this Mac** to remember preferences, locations and workflows across Mac calls. Ask “Remember that I use Calendar for weekly planning.” Review the proposed note or add it manually. Under **Saved notes**, forget a note or clear task memory. History is separate and never automatically added to the prompt. Calls started on a phone cannot query these notes.
+In Mac build 45, enable **Settings → Assistant → Use memory on this Mac**. You can use any combination of three sources.
 
-Desktop location hints are opt-in. Try “Remember that my receipts are in Documents, then Expenses.” Check the proposed wording and approve it locally. A maximum of eight hints of 160 UTF-8 bytes each stay in local preferences. A lookup returns at most two keyword matches. The session returns up to four distinct hints total. Forget entries in settings. The iPhone supports one manually written hint of up to 300 UTF-8 bytes. The field’s current contents go to the selected host and OpenAI at startup, even without saving. **Remember** stores it on the phone for future calls. **Clear** removes it.
+- **Saved notes** hold up to 64 confirmed preferences or locations of 160 UTF-8 bytes each. Try “Remember that I keep meeting notes in Obsidian.” Review the proposed note or add it yourself. Forget individual notes or clear them all.
+- **Learn from writing apps** lets you select TextEdit, Notes, Pages, Word, iA Writer, Byword or Bear. Grant Accessibility to Scubadive. While Live is idle and the Mac is unlocked, Scubadive checks every 15 seconds for a short visible line near the caret after a pause in typing. It skips protected fields and filters likely secrets, links and numbers. Filters can miss private text. Choose only apps where you are comfortable with this. Turn an app off to pause both collection and recall. Review or delete captured lines separately.
+- **Recall recent requests from History** searches eligible user requests from the last 30 days of saved calls. Try “Pick up where we left off.” Deleting a call removes it as a source. The lookup excludes assistant replies, tool output and screen images.
 
-Hints are fallible clues. They never authorize input. The service manages the live conversation context.
+The Mac stores notes and up to 100 captured lines in `~/Library/Application Support/Scubadive/Memory/memory.sqlite3`. Each record’s content is encrypted with AES-GCM using a device-only Keychain key. Row IDs and record types are visible. Captured lines expire after 30 days and are pruned on use. Confirmed notes persist until forgotten.
+
+Live can request up to two matches per lookup and four distinct results per call. Matching runs locally using keywords and recency. Matching text goes to OpenAI. Treat results as clues that may be outdated. A note never authorizes an action. **Share memory with this paired phone** separately permits lookups during Mac control from the current pairing.
+
+Windows and Linux keep up to eight confirmed hints in preferences. For a standalone iPhone call, a manually written hint of up to 300 UTF-8 bytes goes to the selected host and OpenAI at startup, even without saving. **Remember** stores it on the phone for future calls. **Clear** removes it.
+
+### Hand off a task at the cursor
+
+Enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + Option + J** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft.
+
+### Direct tools
+
+During a screen-enabled Mac call, ask for free disk space, battery status, local time, macOS version or the Wi-Fi network. These tools can answer without navigating the screen, including from a paired iPhone. macOS can hide the network name. Normal video sharing continues.
+
+From the Mac, ask “Find names containing budget in Downloads” or “Run my Morning Briefing shortcut.” Approve each request locally. Search looks only at top-level names in Desktop, Documents or Downloads. A named Apple Shortcut runs without opening Terminal and may change files, send data or keep running after the call. There is no general shell access.
+
+To look up messages or events directly, [connect Google Calendar or Gmail](google-tools.md). Each lookup requires approval. Paired iPhone access has its own switch.
+
+### Memory design references
+
+[Goldfish describes foreground Accessibility reads and local storage](https://docs.goldfish.sh/privacy/), a [cursor shortcut](https://docs.goldfish.sh/guides/the-goldfish-key/) and [local access for AI clients](https://docs.goldfish.sh/guides/ai-clients/). Scubadive uses its own SQLite implementation with a per-editor opt-in. The public description does not specify the ranking algorithm.
+
+[Mem0](https://docs.mem0.ai/core-concepts/memory-operations/add) extracts facts from conversations. [Graphiti](https://github.com/getzep/graphiti) tracks how relationships change over time. [Claude-Mem](https://github.com/thedotmack/claude-mem) compresses observations across coding sessions. Scubadive keeps short, reviewable excerpts and performs lookup without a separate model call or external memory service.
 
 ## Design references
 
