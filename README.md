@@ -57,6 +57,8 @@ Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with
 
 In Mac preview build 52, click the display icon or choose **Give it a screen** during a longer task. The [separate workspace](docs/pages/live.md#give-a-task-its-own-screen) pauses primary screen sharing and Mac actions while the reader, Canvas and connected lookups keep working. Open Mac apps stay on your desktop.
 
+With Mac build 53 and iPhone build 22, you can also pause Mac input and video from your phone while Canvas and connected lookups keep working. To exclude specific windows from video and tool snapshots, use **Settings → Privacy → Hide an app…** on the Mac before you connect. [Teach Live your browser shortcuts](docs/live.md#memory-and-context) under **Settings → Assistant**.
+
 <p align="center">
   <img src="docs/images/mac-task-screen.png" width="570" alt="Notch preview showing the reader and Canvas side by side, with Bring it here and Stop controls">
 </p>

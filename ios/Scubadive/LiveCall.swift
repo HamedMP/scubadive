@@ -52,6 +52,26 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var preview: UIImage?
     @Published private(set) var deciding = false
     @Published private(set) var frame: UIImage?
+    struct Workspace: Decodable, Equatable {
+        let workspaceID: UUID
+        let away: Bool
+        let canSwitch: Bool
+    }
+    @Published private(set) var workspace: Workspace?
+    @Published private(set) var switchingScreen = false
+    private var pendingWorkspace: Workspace?
+    private var frameEpoch = 0
+
+    func switchWorkspace() {
+        guard controlsMac, attached != nil, phase == .talking, review == nil, !deciding,
+              !switchingScreen, let workspace, workspace.canSwitch else { return }
+        guard videoPump?.setSharing(false) == true else { stop(); return }
+        switchingScreen = true
+        pendingWorkspace = workspace
+        frameEpoch += 1
+        frame = nil
+    }
+
     private var videoPump: MacVideo?
     private var frameTask: Task<Void, Never>?
     private var earlyStart = false
@@ -418,8 +438,14 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             do {
                 while attached === link, phase == .talking {
                     let started = ContinuousClock.now
+                    let epoch = frameEpoch
                     let (status, data) = try await link.request("/live/frame", headers: [:], body: nil)
                     try Task.checkCancellation()
+                    if status == 204 || (status == 200 && (switchingScreen || epoch != frameEpoch || workspace?.away == true)) {
+                        frame = nil
+                        try await Task.sleep(for: .milliseconds(500))
+                        continue
+                    }
                     guard UIApplication.shared.applicationState == .active, status == 200,
                           let image = video.push(data) else { throw URLError(.badServerResponse) }
                     frame = image
@@ -457,6 +483,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     struct Update: Decodable {
+        let workspace: Workspace?
         let review: Review?
         let canvas: PhoneCanvas?
         let canvasID: UUID?
@@ -465,6 +492,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         private enum CodingKeys: CodingKey { case review, canvas, canvasID, canvasCleared }
 
         init(from decoder: Decoder) throws {
+            workspace = try? Workspace(from: decoder)
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             review = try fields.decodeIfPresent(Review.self, forKey: .review)
             guard review?.valid != false else { throw URLError(.badServerResponse) }
@@ -483,6 +511,13 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         reviewTask = Task {
             do {
                 while attached === link, phase == .talking {
+                    if let current = pendingWorkspace {
+                        pendingWorkspace = nil
+                        let headers = ["X-Workspace-ID": current.workspaceID.uuidString, "X-Workspace-Away": String(!current.away)]
+                        let (status, _) = try await link.request("/live/workspace", headers: headers, body: nil)
+                        try Task.checkCancellation()
+                        guard status == 204 || status == 409 else { throw URLError(.badServerResponse) }
+                    }
                     if let (request, allow) = pendingDecision {
                         pendingDecision = nil
                         guard request == review else { throw URLError(.cancelled) }
@@ -500,6 +535,19 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                     try Task.checkCancellation()
                     guard status == 200 else { throw URLError(.badServerResponse) }
                     let update = try JSONDecoder().decode(Update.self, from: bytes)
+                    if pendingWorkspace == nil {
+                        if workspace?.workspaceID != update.workspace?.workspaceID {
+                            frameEpoch += 1
+                            frame = nil
+                        }
+                        if switchingScreen || workspace?.away != update.workspace?.away {
+                            guard let route = update.workspace, videoPump?.setSharing(!route.away) == true else {
+                                throw URLError(.badServerResponse)
+                            }
+                        }
+                        workspace = update.workspace
+                        switchingScreen = false
+                    }
                     if update.canvasCleared {
                         canvasID = nil
                         canvas = nil
@@ -526,7 +574,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                             preview = snapshot
                         }
                     }
-                    for _ in 0..<5 where pendingDecision == nil {
+                    for _ in 0..<5 where pendingDecision == nil && pendingWorkspace == nil {
                         try await Task.sleep(for: .milliseconds(100))
                     }
                 }
@@ -549,6 +597,10 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         transcript = LiveTranscript()
         canvas = nil
         canvasID = nil
+        workspace = nil
+        pendingWorkspace = nil
+        switchingScreen = false
+        frameEpoch += 1
         earlyStart = false
         pendingDecision = nil
         frameTask?.cancel()

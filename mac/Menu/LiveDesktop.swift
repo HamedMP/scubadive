@@ -518,19 +518,7 @@ import QuartzCore
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == id }),
               display.width > 0, display.height > 0 else { throw Failure("Primary display unavailable.") }
-        let own = content.applications.filter { $0.processID == getpid() }
-        // A menu-only app may have no entry in applications. In that case
-        // exclude its visible windows directly by their WindowServer IDs.
-        let filter: SCContentFilter
-        if own.isEmpty {
-            let ids = Set(NSApp.windows.map(\.windowNumber))
-            let windows = content.windows.filter {
-                $0.owningApplication?.processID == getpid() || ids.contains(Int($0.windowID))
-            }
-            filter = SCContentFilter(display: display, excludingWindows: windows)
-        } else {
-            filter = SCContentFilter(display: display, excludingApplications: own, exceptingWindows: [])
-        }
+        let filter = try ScreenPrivacy.current.filter(content, display: display, excluding: getpid())
         let config = SCStreamConfiguration()
         config.width = min(forVideo ? 1152 : 1440, display.width)
         config.height = max(1, config.width * display.height / display.width)
@@ -592,7 +580,7 @@ import QuartzCore
         "↩":"enter", "⌫":"backspace", "⌦":"delete", "⇥":"tab", "␣":"space"
     ]
     private static func keyName(_ input: String) -> String {
-        let lower = input.lowercased()
+        let lower = input == " " ? input : input.lowercased().trimmingCharacters(in: .whitespaces)
         if let key = keyAliases[lower] { return key }
         guard lower.contains("arrow") else { return lower }
         let alias = lower.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "-", with: " ")
@@ -619,6 +607,14 @@ import QuartzCore
         while let first = chord.first, "⌘⌥⌃⇧".contains(first) {
             result.append(String(chord.removeFirst()))
         }
+        // Spoken chords can arrive as "command-option-down" or "cmd opt arrow down".
+        if !chord.contains("+") {
+            while let separator = chord.firstIndex(where: { $0 == "-" || $0 == " " }),
+                  ["command","cmd","control","ctrl","option","opt","alt","shift","fn","meta","super"].contains(chord[..<separator].lowercased()) {
+                result.append(String(chord[..<separator]))
+                chord = String(chord[chord.index(after: separator)...]).trimmingCharacters(in: .whitespaces)
+            }
+        }
         if chord.count > 1, chord.contains("+") {
             let plus = chord.hasSuffix("++")
             if plus { chord.removeLast(2) }
@@ -637,10 +633,20 @@ import QuartzCore
 
     private static func browserTab(_ code: CGKeyCode, _ flags: CGEventFlags) -> Bool {
         if code == CGKeyCode(kVK_Tab) { return flags == .maskControl || flags == [.maskControl,.maskShift] }
+        if flags == [.maskCommand,.maskAlternate] { return code == codes["up"] || code == codes["down"] }
         return flags == [.maskCommand,.maskShift] && (code == codes["["] || code == codes["]"])
     }
 
-    private static func parse(_ actions: [[String: Any]], frame: Frame?) throws -> [Command] {
+    // Reuse the event parser for frame-free tab navigation. A malformed
+    // chord or any extra field must never enter the direct dispatch path.
+    static func tabKey(_ action: [String: Any]) -> Bool {
+        guard action["type"] as? String == "keypress",
+              let command = try? parse([action], frame: nil, inspectKey: true).first,
+              case .key(let code) = command.input else { return false }
+        return browserTab(code, command.flags)
+    }
+
+    private static func parse(_ actions: [[String: Any]], frame: Frame?, inspectKey: Bool = false) throws -> [Command] {
         let invalid = Failure("Unsupported or invalid desktop action. Request a smaller, supported batch.")
         guard (1...8).contains(actions.count) else { throw invalid }
         var textBytes = 0, dragSteps = 0, dragPoints = 0
@@ -653,7 +659,7 @@ import QuartzCore
                 try fields()
                 return Command(input: .capture, label: "Capture primary screen", point: nil, flags: [])
             }
-            guard let frame else { throw Failure("Request a screenshot before sending input.") }
+            guard frame != nil || (inspectKey && kind == "keypress") else { throw Failure("Request a screenshot before sending input.") }
             func number(_ key: String, _ range: ClosedRange<Int>, in source: [String: Any]? = nil) throws -> Int {
                 guard let value = (source ?? action)[key] as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID(),
                       let n = Int(exactly: value.doubleValue), range.contains(n) else { throw invalid }
@@ -702,6 +708,7 @@ import QuartzCore
                 return Command(input: .key(key.1), label: "Press " + prefix + key.0 + (global ? " (system shortcut)" : ""),
                                point: nil, flags: flags)
             }
+            guard let frame else { throw invalid }
             if kind == "type" {
                 try fields("text")
                 guard let text = action["text"] as? String, !text.isEmpty,
@@ -828,6 +835,8 @@ import QuartzCore
     private func check(_ frame: Frame) throws {
         guard frame.revision == activity.revision else { throw Takeover() }
         try Task.checkCancellation()
+        guard !ScreenPrivacy.current.blocked(NSRunningApplication(processIdentifier: frame.desktop.front)?.bundleIdentifier)
+        else { throw Failure("This app is hidden from Live. No input sent.") }
         guard !IsSecureEventInputEnabled() else { throw Failure("Leave secure input before continuing.") }
         guard frame.expires > .now,
               try Self.desktop() == frame.desktop, frame.desktop.front != getpid(),
@@ -1138,6 +1147,19 @@ import QuartzCore
         return try await Self.captureDisplay(focus.display, forVideo: true)
     }
 
+    func prepareTab(_ action: [String: Any], in pid: pid_t) -> String? {
+        guard !busy, !userBusy, !interrupted, Self.tabKey(action),
+              let current = try? Self.desktop(), current.front == pid else { return nil }
+        let keyboard = Frame(desktop: current, width: current.pixelsWide, height: current.pixelsHigh,
+                             taken: .now, revision: activity.revision)
+        guard let command = try? Self.parse([action], frame: keyboard).first, (try? check(keyboard)) != nil,
+              let target = Self.resolve(command, frame: keyboard), target.info.browser else { return nil }
+        discard()
+        frame = keyboard
+        handsFreeTargets = [target]
+        return command.label
+    }
+
     func prepareWebArrows(_ actions: [[String: Any]],
                           gamePage: ((String, URL) -> Bool)? = nil, validateOnly: Bool = false,
                           matching focus: GameFocus? = nil, onFocus: ((GameFocus) -> Void)? = nil) -> String? {
@@ -1178,6 +1200,13 @@ import QuartzCore
 
     // Called only for a locally enabled session, after preview validated the whole batch.
     // Saved targets are one-shot and tied to the same snapshot as execute().
+    func bindBrowserTab(_ actions: [[String: Any]]) throws {
+        guard actions.count == 1, Self.tabKey(actions[0]), permitsHandsFree(actions) else {
+            discard()
+            throw Failure("Focus the browser before switching tabs.")
+        }
+    }
+
     func permitsHandsFree(_ actions: [[String: Any]]) -> Bool {
         handsFreeTargets = nil
         guard let frame, jpeg == nil, (try? check(frame)) != nil,
@@ -1631,6 +1660,10 @@ import QuartzCore
             (["ctrl","shift","tab"], 48, [.maskControl,.maskShift], app),
             (["cmd","shift","["], 33, [.maskCommand,.maskShift], app),
             (["cmd","shift","]"], 30, [.maskCommand,.maskShift], app),
+            (["option","command","arrow down"], 125, [.maskAlternate,.maskCommand], app),
+            (["Command-Option-Up"], 126, [.maskAlternate,.maskCommand], app),
+            (["⌥⌘↓"], 125, [.maskAlternate,.maskCommand], app),
+            (["cmd opt arrow up"], 126, [.maskAlternate,.maskCommand], app),
             (["option","arrowleft"], 123, .maskAlternate, app),
             (["meta","+"], 24, [.maskCommand,.maskShift], app),
             (["⌘⇧/"], 44, [.maskCommand,.maskShift], app),
@@ -1748,6 +1781,9 @@ import QuartzCore
               !eligible(click, "AXButton", app: settings, title: "delete details"),
               !eligible(click, "AXButton", "AXCloseButton", app: settings, title: "details"),
               !eligible(click, "AXSwitch", app: settings, title: "details"),
+              eligible(key("cmd","opt","ArrowDown"), "AXWebArea", app: "org.example.custom", handler: true),
+              !eligible(key("cmd","opt","ArrowDown"), "AXWebArea", app: "org.example.custom"),
+              !eligible(key("cmd","opt","ArrowUp"), "AXTextField", "AXSecureTextField", app: "com.apple.Safari"),
               eligible(key("Down Arrow"), "AXWebArea", app: "org.example.custom", handler: true),
               eligible(key("ArrowUp"), "AXCanvas", app: "org.example.custom"),
               !eligible(key("ArrowLeft"), "AXSecureTextField", "AXSecureTextField", app: "com.apple.Safari"),

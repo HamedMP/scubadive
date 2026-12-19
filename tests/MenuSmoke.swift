@@ -33,12 +33,22 @@ import CoreImage
         let nonce = UUID().uuidString
         var sawPreview = false
         var approved = false
+        var workspaceID = UUID().uuidString
+        var away = false
         session.configurePhoneLive = { phone in
             phone.simulatedControl = { message in
                 switch message["path"] as? String {
+                case "/live/workspace":
+                    guard approved, message["workspaceID"] as? String == workspaceID,
+                          message["away"] as? Bool == !away else { return ["status": 409] }
+                    workspaceID = UUID().uuidString
+                    away.toggle()
+                    return ["status": 204]
                 case "/live/review":
+                    if approved { return ["status": 200, "workspaceID": workspaceID, "away": away, "canSwitch": true] }
                     return ["status": 200, "review": ["nonce": nonce, "text": "Click example", "preview": true] as [String:Any]]
                 case "/live/frame", "/live/preview":
+                    if away { return ["status": 204] }
                     let preview = message["path"] as? String == "/live/preview"
                     if preview { sawPreview = true }
                     let size = CGSize(width: preview ? 960 : 640, height: 360)

@@ -7,7 +7,9 @@ struct LiveDirections {
     // Keep destinations fixed. No URL, path, or text supplied by the
     // transcript can reach LaunchServices through this shortcut.
     enum Shortcut: String {
-        case browser, google, storage, open2048
+        case browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
+
+        var tab: Bool { [.nextTab, .previousTab, .optionDown, .optionUp].contains(self) }
 
         init?(_ text: String) {
             var phrase = text.lowercased().replacingOccurrences(of: "’", with: "'")
@@ -17,7 +19,13 @@ struct LiveDirections {
                 if let prefix = options.first(where: { phrase.hasPrefix($0) }) { phrase.removeFirst(prefix.count) }
             }
             if phrase.hasSuffix(" please") { phrase.removeLast(7) }
-            if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the) )?(?:default )?(?:web )?browser/#) != nil {
+            if phrase.wholeMatch(of: #/(?:(?:go to|switch to|show) (?:the )?)?(?:next|another) (?:browser )?tab/#) != nil {
+                self = .nextTab
+            } else if phrase.wholeMatch(of: #/(?:(?:go (?:back )?to|switch to|show) (?:the )?)?previous (?:browser )?tab/#) != nil {
+                self = .previousTab
+            } else if phrase.wholeMatch(of: #/(?:(?:yeah )?do it again |press |use )?(?:(?:command|cmd)[ +\-]+(?:option|alt)|(?:option|alt)[ +\-]+(?:command|cmd))[ +\-]+(?:arrow )?(?:down|up)(?: arrow)?/#) != nil {
+                self = phrase.contains("down") ? .optionDown : .optionUp
+            } else if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the) )?(?:default )?(?:web )?browser/#) != nil {
                 self = .browser
             } else if phrase.wholeMatch(of: #/(?:in a new tab )?(?:open|go to) google(?:\.com)?(?: in a new tab)?/#) != nil {
                 self = .google

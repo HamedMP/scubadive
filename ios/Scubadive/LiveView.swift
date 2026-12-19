@@ -359,15 +359,28 @@ struct LiveView: View {
 
     private var macScreen: some View {
         VStack(spacing: 8) {
-            Label("Sharing Mac screen with OpenAI", systemImage: "display")
-                .font(.subheadline.bold()).foregroundStyle(liveAqua)
-            if let frame = call.frame, phase == .active {
-                ScreenView(frame: frame, position: screenPosition)
-                    .aspectRatio(frame.size.width / max(frame.size.height, 1), contentMode: .fit)
-                    .frame(maxHeight: 288).clipShape(RoundedRectangle(cornerRadius: 14))
-                    .privacySensitive()
-            } else {
-                ProgressView("Waiting for Mac screen…").frame(minHeight: 130)
+            if let workspace = call.workspace {
+                Button { call.switchWorkspace() } label: {
+                    Label(call.switchingScreen ? "Switching…" : workspace.away ? "Resume Mac sharing" : "Give it a screen",
+                          systemImage: workspace.away ? "display" : "rectangle.on.rectangle")
+                }.buttonStyle(.bordered).tint(liveAqua)
+                    .disabled(call.switchingScreen || !workspace.canSwitch || call.review != nil)
+            }
+            if call.workspace?.away == true {
+                Label("Mac video and input paused", systemImage: "rectangle.on.rectangle")
+                    .font(.subheadline.bold()).foregroundStyle(liveAqua)
+                Text("Live can still use Canvas and connected lookups.").font(.caption).foregroundStyle(.secondary)
+            } else if !call.switchingScreen {
+                Label("Sharing Mac screen with OpenAI", systemImage: "display")
+                    .font(.subheadline.bold()).foregroundStyle(liveAqua)
+                if let frame = call.frame, phase == .active {
+                    ScreenView(frame: frame, position: screenPosition)
+                        .aspectRatio(frame.size.width / max(frame.size.height, 1), contentMode: .fit)
+                        .frame(maxHeight: 288).clipShape(RoundedRectangle(cornerRadius: 14))
+                        .privacySensitive()
+                } else {
+                    ProgressView("Waiting for Mac screen…").frame(minHeight: 130)
+                }
             }
         }
     }
@@ -439,7 +452,7 @@ struct LiveView: View {
                     Text(call.startedAt, style: .timer).monospacedDigit()
                     if call.controlsMac {
                         Text("·")
-                        Text(call.handsFree ? "Hands-free" : "Ask every time")
+                        Text(call.workspace?.away == true ? "Separate workspace" : call.handsFree ? "Hands-free" : "Ask every time")
                     }
                 }.font(.subheadline).foregroundStyle(.secondary)
             }

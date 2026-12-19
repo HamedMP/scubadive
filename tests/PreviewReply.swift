@@ -31,6 +31,13 @@ extension LiveSession {
         precondition(session.command == nil && session.working && session.phase == .talking)
         response("fresh", "response.completed")
         precondition(session.canSubmitText && session.responseTimer == nil)
+        response("interrupted", "response.created")
+        response("interrupted", "response.cancelled")
+        precondition(session.canSubmitText && session.phase == .talking)
+        response("corrected", "response.created")
+        response("interrupted", "response.failed")
+        precondition(session.working && session.phase == .talking)
+        response("corrected", "response.completed")
         print("PASS cancelled shortcut, timeout recovery, stale tools and completion isolation")
     }
 
@@ -144,6 +151,9 @@ extension LiveSession {
         session.desktopCommand = false
         session.moveTask()
         precondition(session.offscreen && !session.handsFree)
+        let paused = await session.phoneRequest(["path":"/live/frame"])
+        session.phoneDeadline?.cancel()
+        precondition(paused["status"] as? Int == 204 && paused["jpeg"] == nil)
         session.handle(["type":"session.input_transcript.delta", "delta":"Open my browser"])
         precondition(session.shortcutTask == nil)
         let shortcut = LiveDirect(["action":"run_shortcut", "text":"Offline fixture", "folder":""])!

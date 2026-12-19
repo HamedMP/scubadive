@@ -95,7 +95,7 @@ jobs:
       - name: Check Live tool calls, memory and synthetic audio
         if: runner.os == 'macOS'
         run: |
-          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/AudioDevices.swift ios/Scubadive/CanvasVector.swift mac/Menu/{LiveAudio,LiveDesktop,LiveWriting,LiveHistory,LiveContext,LiveProtocol,LiveDirect,LiveGoogle,PhoneLive,LiveAccess,LiveCanvas,LiveBrowser,NotchLayout}.swift tests/LiveSmoke.swift -o target/live-smoke && target/live-smoke
+          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/AudioDevices.swift ios/Scubadive/CanvasVector.swift mac/Menu/{LiveAudio,LiveDesktop,ScreenPrivacy,LiveWriting,LiveHistory,LiveContext,LiveProtocol,LiveDirect,LiveGoogle,PhoneLive,LiveAccess,LiveCanvas,LiveBrowser,NotchLayout}.swift tests/LiveSmoke.swift -o target/live-smoke && target/live-smoke
           swiftc -parse-as-library -swift-version 5 mac/Menu/LiveDirect.swift tests/LiveDirectSmoke.swift -o target/direct && target/direct
           swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/{LiveGoogle,GoogleSettings}.swift tests/LiveGoogleSmoke.swift -o target/google && target/google
           xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/LiveContext.swift tests/LiveContextSmoke.swift -o target/LiveContextSmoke && target/LiveContextSmoke

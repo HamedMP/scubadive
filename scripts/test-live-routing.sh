@@ -13,6 +13,6 @@ xcrun swiftc -parse-as-library -swift-version 5 mac/Menu/LiveDirections.swift te
 xcrun swiftc -parse-as-library -O -swift-version 5 mac/Menu/LiveBoard.swift tests/LiveBoardSmoke.swift -o "$work/board"
 "$work/board"
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
-    ios/Scubadive/CanvasVector.swift mac/Menu/{LiveProtocol,LiveDirect,LiveGoogle,LiveCanvas,LiveBrowser,LiveDesktop,LiveWriting}.swift \
+    ios/Scubadive/CanvasVector.swift mac/Menu/{LiveProtocol,LiveDirect,LiveGoogle,LiveCanvas,LiveBrowser,LiveDesktop,ScreenPrivacy,LiveWriting}.swift \
     tests/LiveRoutingSmoke.swift -o "$work/routing"
 "$work/routing"

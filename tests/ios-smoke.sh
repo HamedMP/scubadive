@@ -6,7 +6,7 @@ device=${1:?Pass a booted test simulator ID}
 bundle=dev.scubadive.ios
 ./mac/build.sh
 ./tests/build-ios.sh
-swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" mac/AudioDevices.swift mac/Menu/{Relay,Session,TrustedPhone,PhoneLive}.swift tests/MenuSmoke.swift -o target/release/MenuSmoke
+swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" mac/AudioDevices.swift ios/Scubadive/CanvasVector.swift mac/Menu/{Relay,Session,TrustedPhone,PhoneLive,LiveProtocol,LiveDirect,LiveGoogle,LiveCanvas,LiveBrowser,LiveDesktop,ScreenPrivacy,LiveWriting}.swift tests/MenuSmoke.swift -o target/release/MenuSmoke
 xcrun simctl install "$device" target/DerivedData/Build/Products/Debug-iphonesimulator/Scubadive.app
 dir="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$dir"

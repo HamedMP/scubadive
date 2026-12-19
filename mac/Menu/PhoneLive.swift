@@ -160,7 +160,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private func control(_ message: [String: Any], path: String) async -> [String: Any] {
         let gone = ["status": 410]
         guard let id = attached, let macControl,
-              ["/live/review", "/live/preview", "/live/frame", "/live/decision", "/live/end"].contains(path)
+              ["/live/review", "/live/preview", "/live/frame", "/live/workspace", "/live/decision", "/live/end"].contains(path)
         else { return gone }
         guard mayControl else { disconnect(); return gone }
         let reply = await macControl(message)

@@ -120,7 +120,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var taskReply = ""
     var offscreen: Bool { taskScreen == .away }
     var canMoveTask: Bool {
-        phase == .talking && wire.desktop && !fromPhone && review == nil && !desktopCommand &&
+        phase == .talking && wire.desktop && review == nil && !desktopCommand &&
             arrowTask == nil && autoplay == nil && !changingMic
     }
     var canBringBack: Bool { canMoveTask && command == nil }
@@ -129,6 +129,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         return liveCanvas?.document
     }
 
+    private var workspaceID = UUID()
     private var offerTimer: Task<Void, Never>?
     private var offered = false
     private var lastToolNeedsDesktop = false
@@ -166,7 +167,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     func moveTask() {
         guard canMoveTask, !offscreen, LiveWorkspace.shared.separateScreen() else { return }
-        guard rtc?.setScreenShared(false) == true else {
+        guard fromPhone || rtc?.setScreenShared(false) == true else {
             LiveWorkspace.shared.bringBack()
             stop("Couldn’t pause sharing. Live stopped.")
             return
@@ -180,6 +181,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         LiveAnnotation.clear()
         if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver) }
         appObserver = nil
+        workspaceID = UUID()
+        phoneScreen.discard()
         taskScreen = .away
         spoken = ""
         needsDesktop = false
@@ -189,11 +192,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     func bringTaskHere() {
         guard offscreen, canBringBack else { return }
-        guard rtc?.setScreenShared(true) == true else {
+        guard fromPhone || rtc?.setScreenShared(true) == true else {
             stop("Couldn’t resume screen sharing. Live stopped.")
             return
         }
         desktop = LiveDesktop()
+        workspaceID = UUID()
         taskScreen = .here
         needsDesktop = false
         observeDesktop()
@@ -309,6 +313,46 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var contextApps = Set(UserDefaults.standard.stringArray(forKey: "live.context.apps") ?? [])
     private var sampler: Task<Void, Never>?
     private var storeReady = false
+    @Published private(set) var hiddenApps = ScreenPrivacy.current.apps
+
+    func hideApp(_ id: String, name: String?) {
+        guard phase == .idle, Session.shared.phase == .idle, id != Bundle.main.bundleIdentifier else { return }
+        hiddenApps[id] = name
+        UserDefaults.standard.set(hiddenApps, forKey: ScreenPrivacy.key)
+        cancelStandby()
+    }
+
+    @Published var learnPreferences = UserDefaults.standard.bool(forKey: LiveMemory.learnKey) {
+        didSet { UserDefaults.standard.set(learnPreferences, forKey: LiveMemory.learnKey) }
+    }
+
+    private func learn(_ record: LiveHistory.Record) {
+        guard storeReady, allowMemory, learnPreferences, history.enabled else { return }
+        var updated = memory
+        for note in LiveHistory.lessons(record) where LiveMemory.valid(note) {
+            if let divider = note.range(of: " tabs · ") {
+                let app = String(note[..<divider.lowerBound])
+                for old in LiveHistory.TabShortcut.allCases { updated.remove(old.note(for: app)) }
+            }
+            if updated.notes.count < LiveMemory.capacity && !updated.contains(note) { updated.add(note) }
+        }
+        if updated.notes != memory.notes { persist(updated) }
+    }
+
+    func learnRecentPreferences() {
+        guard phase == .idle, UserDefaults.standard.bool(forKey: LiveMemory.recallKey) else { return }
+        let cutoff = Date().addingTimeInterval(-30 * 86400)
+        for record in history.sessions.prefix(20).reversed() where record.mode == "Mac + screen" &&
+            record.started >= cutoff && record.ended != nil { learn(record) }
+    }
+
+    private func tabKeys(next: Bool, app: String) -> [String] {
+        if memoryAvailable, let match = LiveHistory.TabShortcut.allCases.first(where: { memory.contains($0.note(for: app)) }) {
+            history.add(.result, "Using saved tab shortcut")
+            return match.keys(next: next)
+        }
+        return LiveHistory.TabShortcut.brackets.keys(next: next)
+    }
 
     func loadMemory() {
         let store = LiveMemoryStore.shared
@@ -328,6 +372,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             storeReady = true
             observations = try store.observations()
             memoryWarning = ""
+            if defaults.bool(forKey: "live.taskMemory.learnRecentOnce") {
+                learnRecentPreferences()
+                if storeReady { defaults.removeObject(forKey: "live.taskMemory.learnRecentOnce") }
+            }
             refreshSampler()
         } catch { storeFailure() }
     }
@@ -398,7 +446,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         guard storeReady, allowMemory, !fromPhone, phase == .idle,
               LiveShortcuts.shared.desktopActive,
               CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) >= 5,
-              let value = LiveContext.read(allowed: contextApps),
+              let value = LiveContext.read(allowed: contextApps.filter { !ScreenPrivacy.current.blocked($0) }),
               contextApps.contains(value.app), LiveMemory.valid(value.text),
               !(observations.first?.text == value.text && observations.first?.app == value.app)
         else { return }
@@ -410,7 +458,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func contextHints() -> [String] {
         let cutoff = Date().addingTimeInterval(-30 * 86400)
         return observations.compactMap { item in
-            guard item.date >= cutoff, contextApps.contains(item.app),
+            guard item.date >= cutoff, contextApps.contains(item.app), !ScreenPrivacy.current.blocked(item.app),
                   let name = LiveContext.apps[item.app] else { return nil }
             let prefix = name + " · "
             var hint = prefix
@@ -805,6 +853,18 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   !changingMic, !muted, !textMode, review == nil, command == nil,
                   desktop.activity.revision == revision, !desktop.userBusy, desktopReady,
                   directions.shortcut == shortcut else { return }
+            var localTab: JSON?
+            if shortcut.tab {
+                guard let front = NSWorkspace.shared.frontmostApplication else { return }
+                let next = shortcut == .nextTab || shortcut == .optionDown
+                let keys = shortcut == .optionDown || shortcut == .optionUp
+                    ? LiveHistory.TabShortcut.optionArrows.keys(next: next)
+                    : tabKeys(next: next, app: front.localizedName ?? "")
+                let action: JSON = ["type": "keypress", "keys": keys]
+                guard let label = desktop.prepareTab(action, in: front.processIdentifier) else { return }
+                history.add(.approval, "Hands-free · " + label)
+                localTab = action
+            }
             directions.claim()
             if let pending = responseStart {
                 directions.retire(pending.delegation)
@@ -816,7 +876,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             history.add(.action, "Voice shortcut · " + shortcut.rawValue)
             command = Task {
                 guard run == id, !Task.isCancelled else { return }
-                let result = await runShortcut(shortcut)
+                let result = await runShortcut(shortcut, localTab: localTab)
                 guard run == id, phase == .talking, !Task.isCancelled else { return }
                 command = nil
                 working = responseStart != nil
@@ -832,8 +892,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
-    private func runShortcut(_ shortcut: LiveDirections.Shortcut) async -> String {
+    private func runShortcut(_ shortcut: LiveDirections.Shortcut, localTab: JSON?) async -> String {
         switch shortcut {
+        case .nextTab, .previousTab, .optionDown, .optionUp:
+            guard let action = localTab else { return "Tab shortcut paused." }
+            do {
+                try await desktop.execute([action])
+                history.add(.result, "Tab shortcut dispatched")
+                return "Tab shortcut sent."
+            } catch { return "Tab change unverified." }
         case .storage:
             let home = FileManager.default.homeDirectoryForCurrentUser
             guard let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
@@ -1181,7 +1248,17 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     responseStart = nil
                     if command == nil { working = false }
                 }
-                if ["response.failed", "response.cancelled", "response.incomplete"].contains(nested) {
+                if nested == "response.cancelled" || nested == "response.incomplete" {
+                    if let delegation { expiredDelegations.insert(delegation) }
+                    if responseStart?.delegation == delegation {
+                        responseStart = nil
+                        working = command != nil
+                        if command == nil { desktop.discard() }
+                    }
+                    history.diagnostic("Delegated turn ended · still listening")
+                    return
+                }
+                if nested == "response.failed" {
                     if let response = body["response"] as? JSON, let error = response["error"] as? JSON {
                         let failure = LiveProtocol.failure(error, after: lastOutbound)
                         history.diagnostic(failure.summary)
@@ -1232,7 +1309,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                       stop("Invalid tool event. Live stopped.")
                       return
                   }
-                  recoverTool(id, reason: "Unsupported tool or arguments. No action was taken. Do not repeat this call.")
+                  recoverTool(id, reason: wire.desktop
+                      ? "No input dispatched. Correct the arguments. For shortcuts request screenshot alone with frame_id 0, then keypress with all modifiers and one key on the returned frame."
+                      : "Unsupported tool or arguments. No action was taken. Do not repeat this call.")
               }
         default: break
         }
@@ -1312,11 +1391,19 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         if offscreen, let id = call.needsMacScreen {
             needsDesktop = true
             history.add(.result, "Mac input and capture paused")
+            let tools = fromPhone ? "update_canvas or read-only tools" : "browse_workspace for known public pages, update_canvas or read-only tools"
             return try LiveProtocol.result(id, fields: ["applied": false,
-                "reason": "Separate screen. No Mac access. Continue the same goal with browse_workspace for known public pages, update_canvas or read-only tools. If a Mac app is required, explain briefly and wait. Do not retry."])
+                "reason": "Separate screen. No Mac access. Continue the same goal with \(tools). If a Mac app is required, explain briefly and wait. Do not retry."])
         }
         switch call {
-        case .desktop(let id, let frameID, let actions):
+        case .desktop(let id, let frameID, let requested):
+            var actions = requested
+            let front = NSWorkspace.shared.frontmostApplication
+            let kind = requested.first?["type"] as? String
+            let semanticTab = kind == "next_tab" || kind == "previous_tab"
+            if semanticTab {
+                actions = [["type": "keypress", "keys": tabKeys(next: kind == "next_tab", app: front?.localizedName ?? "")]]
+            }
             // A standalone wait requests a fresh view without desktop input.
             let wait = actions.count == 1 && actions[0].count == 1 && actions[0]["type"] as? String == "wait"
             if wait { try await Task.sleep(for: .milliseconds(500)) }
@@ -1328,6 +1415,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             if !current && frameID > 0 { history.diagnostic("Stale target · refreshed without input") }
             let arrows = !actions.isEmpty && actions.allSatisfy(LiveDesktop.plainArrow)
             var direct: String?
+            if frameID == 0, !takeover, usesTargetChecks, actions.count == 1,
+               LiveDesktop.tabKey(actions[0]), let pid = front?.processIdentifier {
+                direct = desktop.prepareTab(actions[0], in: pid)
+            }
             if arrows && !takeover && usesTargetChecks && (frameID == 0 || current) {
                 // A numbered snapshot still needs its own review path.
                 // Probe focus without replacing the snapshot in that case.
@@ -1348,7 +1439,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     if let direct {
                         snapshotTimer?.cancel()
                         history.add(.approval, wire.behavior.approvals.label + " · " + direct)
-                    } else if try await !reviewActions(actions) {
+                    } else if try await !reviewActions(actions, requireBrowser: semanticTab) {
                         desktop.discard()
                         return try LiveProtocol.result(id, fields: ["approved": false, "applied": false,
                             "reason": "Not approved. Stop this task. Do not retry or use a different tool."])
@@ -1357,7 +1448,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     try await desktop.execute(actions)
                     applied = true
                     history.add(.result, "Desktop input dispatched")
-                    if direct != nil && !desktop.userBusy {
+                    if direct != nil && arrows && !desktop.userBusy {
                         return try LiveProtocol.result(id, fields: ["applied": true, "keys_dispatched": actions.count,
                             "note": "Requested arrow keys dispatched. Do not replay. Request a fresh frame only if further visual work is required."])
                     }
@@ -1407,6 +1498,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             history.add(.result, note.isEmpty ? "Annotations cleared" : "Screen marked for 10 seconds")
             return try LiveProtocol.result(id, fields: ["displayed": !note.isEmpty, "cleared": note.isEmpty])
         case .write(let id, let text):
+            guard !ScreenPrivacy.current.blocked(NSWorkspace.shared.frontmostApplication?.bundleIdentifier) else {
+                return try LiveProtocol.result(id, fields: ["inserted": false, "error": "App hidden from Live."])
+            }
             do {
                 let revision = desktop.activity.revision
                 let busy = desktop.userBusy || desktop.interrupted
@@ -1462,7 +1556,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             if visible { workspace.show() } else { workspace.hide() }
             return try LiveProtocol.result(id, fields: ["displayed": workspace.canvasVisible])
         case .browse(let id, let arguments):
-            guard allowBrowsing || offscreen else {
+            guard !fromPhone, allowBrowsing || offscreen else {
                 return try LiveProtocol.result(id, fields: ["error": "Reader disabled on primary screen. Do not retry."])
             }
             if let url = try LiveBrowser.preview(arguments) {
@@ -1655,12 +1749,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         return true
     }
 
-    private func reviewActions(_ actions: [JSON]) async throws -> Bool {
+    private func reviewActions(_ actions: [JSON], requireBrowser: Bool = false) async throws -> Bool {
         guard let preview = try desktop.preview(actions) else { return false }
+        // preview consumes the JPEG before we can bind input to an AX target.
+        if requireBrowser { try desktop.bindBrowserTab(actions) }
         let navigation = wire.behavior.permitsNavigation(actions)
         // Prefer native Accessibility actions when available. Hands-free
         // also permits the validated event path used by manual approvals.
-        let native = usesTargetChecks && !navigation && desktop.permitsHandsFree(actions)
+        let native = usesTargetChecks && !navigation && (requireBrowser || desktop.permitsHandsFree(actions))
         let automatic = navigation || native || handsFree
         let allowed = try await allowRoutineOrReview(automatic,
             "Allow these Mac actions?", preview.labels, button: "Allow once", preview: preview)
@@ -1775,6 +1871,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     func finish(_ message: String = "") {
+        let source = memoryAvailable && history.sessions.first?.ended == nil ? history.sessions.first : nil
         run = UUID()
         phase = .idle
         stopLocal()
@@ -1793,6 +1890,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         textMode = UserDefaults.standard.bool(forKey: "live.textMode")
         changingMic = false
         history.finish(message)
+        if let source { learn(source) }
         status = message
         if !message.isEmpty && message != "Live ended." { ScubadiveHome.shared.show(.live) }
     }
@@ -1831,6 +1929,7 @@ extension LiveSession {
             offeredPair = nil
             self.history.start(screen: true, phone: true)
             self.phoneFrames = 0
+            self.workspaceID = UUID()
             self.lastOutbound = ""
             self.cancelStandby()
             self.controllingPhone = phone
@@ -1879,8 +1978,15 @@ extension LiveSession {
         case "/live/end":
             stop()
             return ["status": 204]
+        case "/live/workspace":
+            guard fromPhone, activePair != nil, canMoveTask,
+                  message["workspaceID"] as? String == workspaceID.uuidString,
+                  let away = message["away"] as? Bool, away != offscreen else { return ["status": 409] }
+            if away { moveTask() } else { bringTaskHere() }
+            return ["status": away == offscreen ? 204 : 409]
         case "/live/review":
-            var result: JSON = ["status": 200]
+            var result: JSON = ["status": 200, "workspaceID": workspaceID.uuidString,
+                                "away": offscreen, "canSwitch": offscreen ? canBringBack : canMoveTask]
             if let review {
                 result["review"] = ["nonce": review.id.uuidString, "text": review.title + "\n" + review.detail,
                                     "approve": review.approve, "preview": review.preview != nil] as JSON
@@ -1899,9 +2005,15 @@ extension LiveSession {
             return result
         case "/live/frame":
             // Keep the changing display independent of the frozen action frame.
-            let id = run
-            guard let frame = try? await phoneScreen.screenshot(jpegLimit: 160 * 1024, forVideo: true),
-                  id == run, controllingPhone != nil, desktopReady else {
+            if offscreen {
+                watchPhone(seconds: 15)
+                return ["status": 204]
+            }
+            let id = run, requestedScreen = workspaceID
+            let snapshot = try? await phoneScreen.screenshot(jpegLimit: 160 * 1024, forVideo: true)
+            guard id == run, controllingPhone != nil else { return ["status": 410] }
+            guard requestedScreen == workspaceID, !offscreen else { return ["status": 204] }
+            guard let frame = snapshot, desktopReady else {
                 if id == run { stop() }
                 return ["status": 410]
             }

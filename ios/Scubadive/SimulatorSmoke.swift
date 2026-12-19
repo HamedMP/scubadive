@@ -309,8 +309,7 @@ import UIKit
             let pump = MacVideo(sender: sender)
             guard let display = pump.push(frame), display.size.width / display.size.height > 1.7,
                   sender.track?.trackId == "mac-display" else { throw URLError(.badServerResponse) }
-            pump.stop()
-            peer.close()
+            defer { pump.stop(); peer.close() }
             stage = "Mac action review"
             let (reviewStatus, data) = try await link.request("/live/review", headers: [:], body: nil)
             let update = try JSONDecoder().decode(LiveCall.Update.self, from: data)
@@ -324,6 +323,19 @@ import UIKit
             else { throw URLError(.badServerResponse) }
             stage = "Mac approval and end"
             let (allow, _) = try await link.request("/live/decision", headers: choice, body: nil)
+            stage = "workspace switch, replay and frame pause"
+            for away in [true, false] {
+                let (_, packet) = try await link.request("/live/review", headers: [:], body: nil)
+                guard let route = try JSONDecoder().decode(LiveCall.Update.self, from: packet).workspace,
+                      route.canSwitch, route.away != away else { throw URLError(.badServerResponse) }
+                let headers = ["X-Workspace-ID": route.workspaceID.uuidString, "X-Workspace-Away": String(away)]
+                let (changed, _) = try await link.request("/live/workspace", headers: headers, body: nil)
+                let (replay, _) = try await link.request("/live/workspace", headers: headers, body: nil)
+                let (frameStatus, pixels) = try await link.request("/live/frame", headers: [:], body: nil)
+                guard changed == 204, replay == 409, frameStatus == (away ? 204 : 200),
+                      pixels.isEmpty == away, pump.setSharing(!away), (sender.track == nil) == away,
+                      (pump.push(away ? frame : pixels) == nil) == away else { throw URLError(.badServerResponse) }
+            }
             let (end, _) = try await link.request("/live/end", headers: [:], body: nil)
             guard allow == 204, end == 204 else { throw URLError(.badServerResponse) }
             try await check("/ping", turn: 1)

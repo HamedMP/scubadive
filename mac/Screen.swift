@@ -9,6 +9,8 @@ import ScreenCaptureKit
         }
         guard CGPreflightScreenCaptureAccess() else { exit(1) }
         let initialID = CGMainDisplayID()
+        let raw = ProcessInfo.processInfo.environment[ScreenPrivacy.environmentKey] ?? "{}"
+        let privacy = ScreenPrivacy(apps: try JSONDecoder().decode([String:String].self, from: Data(raw.utf8)))
         var filter: SCContentFilter?
         let config = SCStreamConfiguration()
         config.showsCursor = true
@@ -16,10 +18,11 @@ import ScreenCaptureKit
         while let command = await Task.detached(operation: { readLine() }).value {
             guard command == "frame", CGMainDisplayID() == initialID,
                   CGDisplayIsActive(initialID) != 0, CGPreflightScreenCaptureAccess() else { break }
-            if filter == nil {
+            if filter == nil || !privacy.apps.isEmpty {
                 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                 guard let display = content.displays.first(where: { $0.displayID == initialID }) else { break }
-                filter = SCContentFilter(display: display, excludingWindows: [])
+                filter = privacy.apps.isEmpty ? SCContentFilter(display: display, excludingWindows: [])
+                    : try privacy.filter(content, display: display, excluding: getpid())
                 config.width = min(1280, display.width)
                 config.height = config.width * display.height / display.width
             }

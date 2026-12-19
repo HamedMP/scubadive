@@ -88,6 +88,18 @@ import CryptoKit
         try check(unreadable.sessions.isEmpty && !unreadable.errorMessage.isEmpty, "Reject damaged history")
         saved.delete(call.id)
         try check(reopen().sessions.isEmpty, "Delete history")
+        saved.start(screen: true)
+        saved.app("Test Browser")
+        saved.add(.user, "Next tab")
+        saved.add(.user, "You need to use Command option up or command option down")
+        saved.add(.assistant, "Use control tab")
+        saved.add(.user, "I prefer concise replies.")
+        saved.add(.user, "I prefer secret API keys.")
+        saved.finish("")
+        let lessons = LiveHistory.lessons(reopen().sessions[0])
+        try check(lessons == ["Test Browser tabs · ⌥⌘↓ next, ⌥⌘↑ previous", "I prefer concise replies."], "Caller-only learning")
+        try check(LiveHistory.TabShortcut.correction("Don't use Command option down") == nil, "Negated preference")
+        saved.clear()
         saved.start(screen:true, phone:true)
         saved.finish("Network error")
         let phone = reopen()
@@ -289,6 +301,10 @@ import CryptoKit
         try LiveWriting.selfTest()
         try NotchLayout.selfTest()
         try checkHistory()
+        let privacy = ScreenPrivacy(apps: ["org.example.Hidden": "Hidden"])
+        try check(privacy.blocked("org.example.hidden") && privacy.blocked("org.example.Hidden.Renderer")
+            && privacy.blocked(nil) && privacy.blocked("") && !privacy.blocked("org.example.HiddenOther")
+            && !ScreenPrivacy(apps: [:]).blocked(nil), "App screen privacy scope")
         try memory()
         try configuration()
         try calls()
@@ -560,7 +576,17 @@ import CryptoKit
               moves.count == 3, moves.allSatisfy(LiveDesktop.plainArrow),
               case nil = try local.call(envelope(desktop("ordered", actions: arrows)))
         else { throw Failure("Hands-free arrow sequence") }
+        for (index, action) in [
+            #"[{"type":"next_tab"}]"#, #"[{"type":"previous_tab"}]"#,
+            #"[{"type":"keypress","keys":["Command-Option-Down"]}]"#,
+            #"[{"type":"keypress","keys":["⌥⌘↑"]}]"#
+        ].enumerated() {
+            guard case .desktop(_, 0, _)? = try local.call(envelope(desktop("tab-" + String(index), actions: action)))
+            else { throw Failure("Hands-free browser tabs") }
+        }
         for (index, action) in [shortcut, click,
+            #"[{"type":"keypress","keys":["cmd","opt","q"]}]"#,
+            #"[{"type":"next_tab"},{"type":"keypress","keys":["down"]}]"#,
             #"[{"type":"keypress","keys":["up","down"]}]"#,
             #"[{"type":"keypress","keys":["enter"]}]"#,
             #"[{"type":"keypress","keys":["down"]},{"type":"keypress","keys":["cmd","up"]}]"#].enumerated() {

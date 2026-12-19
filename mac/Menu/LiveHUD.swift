@@ -1313,7 +1313,7 @@ private struct TaskScreenView: View {
                 Circle().fill(live.needsDesktop ? .orange : .mint).frame(width: 7, height: 7)
                 Text(state).fontWeight(.semibold)
                 Spacer(minLength: 0)
-                if !live.textMode {
+                if !live.textMode && !live.fromPhone {
                     Button { LiveHUD.shared.previewTask(true); live.setTextMode(true) } label: {
                         Image(systemName: "keyboard").frame(width: 26, height: 30)
                     }.help("Switch to text")

@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 #if canImport(ScubadiveAccount)
 import ScubadiveAccount
 #endif
@@ -87,7 +88,7 @@ struct LiveSettings: View {
     @ObservedObject var access: LiveAccess
     @ObservedObject private var pairing = Session.shared
     @State private var confirmForget = false
-    @State private var showingMemory = false
+    @State private var showingMemory = true
     @State private var memoryDraft = ""
     @AppStorage(LiveMemory.phoneKey) private var memoryPair = ""
     @AppStorage(LiveMemory.recallKey) private var recall = false
@@ -254,8 +255,17 @@ struct LiveSettings: View {
                     Label("Learn from writing apps (\(live.contextApps.count) enabled)", systemImage: "hand.raised")
                 }.buttonStyle(.link)
                 Toggle("Recall recent requests from History", isOn: $recall)
+                Toggle("Save preferences I teach Live", isOn: $live.learnPreferences)
+                if live.learnPreferences {
+                    Text("With History on, Live saves recognized preferences and browser tab corrections after calls. Saved notes stay until you forget them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if recall {
+                        Button("Learn from recent Mac calls") { live.learnRecentPreferences(); showingMemory = true }
+                            .buttonStyle(.link)
+                    }
+                }
                 if recall {
-                    Text("Searches your last 30 days of saved requests. To forget a request, delete its call in History.")
+                    Text("Searches up to 30 days of requests. Delete a call to remove it from search.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 if let id = pairing.rememberedPairID {
@@ -264,7 +274,7 @@ struct LiveSettings: View {
                         set: { memoryPair = $0 ? id : "" }))
                 }
             }
-            Text("Live can send up to four matching notes, excerpts or requests to OpenAI per call. You approve new saved notes.")
+            Text("Live can send up to four matching notes, excerpts or requests to OpenAI per call. Model suggestions need approval.")
                 .font(.callout).foregroundStyle(.secondary)
             if !live.observations.isEmpty {
                 DisclosureGroup("Recent excerpts (\(live.observations.count))") {
@@ -418,10 +428,43 @@ struct LiveSettings: View {
 @MainActor struct LivePrivacy: View {
     @ObservedObject var live: LiveSession
     @AppStorage(LiveContext.pauseKey) private var pausedUntil = 0.0
+    @ObservedObject private var pairing = Session.shared
+    @State private var invalidApp = false
     private let indefinite = Date.distantFuture.timeIntervalSince1970
+
+    private func pickApp() {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.applicationBundle]
+        picker.directoryURL = URL(fileURLWithPath: "/Applications")
+        picker.prompt = "Hide app"
+        guard picker.runModal() == .OK else { return }
+        guard let url = picker.url, let id = Bundle(url: url)?.bundleIdentifier,
+              !id.isEmpty, id != Bundle.main.bundleIdentifier else { invalidApp = true; return }
+        invalidApp = false
+        live.hideApp(id, name: url.deletingPathExtension().lastPathComponent)
+    }
 
     var body: some View {
         Form {
+            Section("Hide apps from screen sharing") {
+                Text("Hide these apps’ windows from Mac video, snapshots and paired phone views. Copies in notifications or other apps may still appear.")
+                    .font(.callout).foregroundStyle(.secondary)
+                ForEach(live.hiddenApps.keys.sorted(), id: \.self) { id in
+                    HStack {
+                        Text(verbatim: live.hiddenApps[id] ?? id)
+                        Spacer()
+                        Button("Remove") { live.hideApp(id, name: nil) }
+                    }
+                }
+                HStack {
+                    Button { pickApp() } label: { Label("Hide an app…", systemImage: "plus") }
+                    if live.phase != .idle || pairing.phase != .idle {
+                        Text("End Live and disconnect the phone to edit.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                if invalidApp { Text("Choose an installed app other than Scubadive.").font(.callout) }
+            }
+            .disabled(live.phase != .idle || pairing.phase != .idle)
             Section("Background memory") {
                 Toggle("Use memory on this Mac", isOn: $live.allowMemory)
                     .disabled(live.phase != .idle)
@@ -460,7 +503,7 @@ struct LiveSettings: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Label("Screen sharing", systemImage: "display").font(.headline)
-                    Text("These choices only affect memory. Screen sharing sends video and snapshots of the primary display to OpenAI, including visible apps. Adjust sharing in Live.")
+                    Text("Live shares the primary display with OpenAI. Hidden apps are also skipped for writing excerpts. Turn screen sharing off for audio only.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }

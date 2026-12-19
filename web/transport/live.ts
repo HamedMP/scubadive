@@ -1,4 +1,4 @@
-import {readCanvas, readReview, type LiveControl, type LiveOffer, type LiveReview, type Reply, type RequestMessage} from "./protocol.ts";
+import {validCanvasID, readCanvas, readReview, type LiveControl, type LiveOffer, type LiveReview, type Reply, type RequestMessage} from "./protocol.ts";
 
 export type NativeControl = (command: LiveControl) => Promise<unknown>;
 
@@ -12,7 +12,7 @@ export function liveRelay(
   control?: NativeControl,
 ) {
   let closed = false, opening = false, ending = false;
-  let call: {review?: LiveReview; seen?: string; reviewing: boolean; streaming: boolean} | undefined;
+  let call: {workspaceID?:string; review?: LiveReview; seen?: string; reviewing: boolean; streaming: boolean} | undefined;
 
   async function handle(request: RequestMessage & ({path:"/live"} | LiveControl)) {
     const {id,key:_,...command} = request;
@@ -47,6 +47,10 @@ export function liveRelay(
       active.streaming = true;
     } else {
       if (active.reviewing) return status(409);
+      if (command.path === "/live/workspace") {
+        if (active.review || active.workspaceID !== command.workspaceID) return status(409);
+        active.workspaceID = undefined;
+      }
       if ("nonce" in command && command.nonce !== active.review?.nonce) return status(409);
       if (command.path === "/live/preview" && !active.review?.preview) return status(409);
       if (command.path === "/live/decision") {
@@ -61,17 +65,23 @@ export function liveRelay(
       const result = await control(command);
       if (!connected() || closed || (!end && call !== active)) return;
       if (!result || typeof result !== "object") return status(503);
-      const {status:code,review,jpeg,canvas,canvasID,canvasCleared} = result as Record<string,unknown>;
+      const {status:code,review,jpeg,canvas,canvasID,canvasCleared,workspaceID,away,canSwitch} = result as Record<string,unknown>;
       if (code === 410) call = undefined;
       if (typeof code !== "number" || !Number.isInteger(code)) return status(503);
       if (code >= 400 && code <= 599) return status(code);
-      if (end || command.path === "/live/decision") return status(code === 204 ? 204 : 503);
+      if (frame && code === 204) return status(204);
+      if (end || command.path === "/live/workspace" || command.path === "/live/decision") return status(code === 204 ? 204 : 503);
       if (code !== 200) return status(503);
       if (command.path === "/live/review") {
         const next = review === undefined ? undefined : readReview(review);
         if (next?.nonce !== active.review?.nonce) active.seen = undefined;
         active.review = next;
         const message = {id,status:200,...(next && {review:next})};
+        active.workspaceID = undefined;
+        if (validCanvasID(workspaceID) && typeof away === "boolean" && typeof canSwitch === "boolean") {
+          if (canSwitch && !next) active.workspaceID = workspaceID;
+          Object.assign(message,{workspaceID,away,canSwitch:!!active.workspaceID});
+        }
         if (canvas !== undefined || canvasID !== undefined) {
           // iOS accepts 25 KiB including JSON escaping. Never crowd out a
           // decision. The next poll gets the current document again.

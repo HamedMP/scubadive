@@ -228,6 +228,69 @@ import Security
         return result
     }
 
+    enum TabShortcut: String, CaseIterable {
+        func note(for app: String) -> String {
+            let pair: String
+            switch self {
+            case .optionArrows: pair = "⌥⌘↓ next, ⌥⌘↑ previous"
+            case .brackets: pair = "⇧⌘] next, ⇧⌘[ previous"
+            case .controlTab: pair = "Control-Tab next, Control-Shift-Tab previous"
+            }
+            return "\(app) tabs · " + pair
+        }
+
+        case optionArrows, brackets, controlTab
+
+        func keys(next: Bool) -> [String] {
+            switch self {
+            case .optionArrows: return ["command", "option", next ? "down" : "up"]
+            case .brackets: return ["command", "shift", next ? "]" : "["]
+            case .controlTab: return next ? ["control", "tab"] : ["control", "shift", "tab"]
+            }
+        }
+
+        // Derive only a closed choice from an explicit correction. No transcript
+        // text becomes an action or a new saved note.
+        static func correction(_ text: String) -> Self? {
+            guard text.utf8.count <= 320 else { return nil }
+            let words = text.lowercased().replacingOccurrences(of: "⌘", with: " command ")
+                .replacingOccurrences(of: "⌥", with: " option ").replacingOccurrences(of: "↑", with: " up ")
+                .replacingOccurrences(of: "↓", with: " down ").replacingOccurrences(of: "⇧", with: " shift ")
+                .split(whereSeparator: { !$0.isLetter }).joined(separator: " ")
+            guard !words.contains("don t"), !words.contains("not use"), !words.contains("never"),
+                  let start = words.range(of: #"\b(?:use|prefer|press|try) "#, options: [.regularExpression, .backwards])
+            else { return nil }
+            let chord = String(words[start.upperBound...])
+            if chord.range(of: #"^(?:(?:cmd|command) (?:option|alt)|(?:option|alt) (?:cmd|command)) (?:arrow )?(?:down|up)\b"#, options: .regularExpression) != nil { return .optionArrows }
+            if chord.range(of: #"^(?:cmd|command) shift (?:left |right )?bracket\b"#, options: .regularExpression) != nil { return .brackets }
+            if chord.range(of: #"^(?:ctrl|control) (?:shift )?tab\b"#, options: .regularExpression) != nil { return .controlTab }
+            return nil
+        }
+    }
+
+    // Use completed caller turns only. Never copy assistant replies, tool
+    // results, window titles, or dictation into persistent preferences.
+    static func lessons(_ record: Record) -> [String] {
+        var app = "", tabs: Date?, notes = [String]()
+        for event in record.events.suffix(600) {
+            if event.kind == .app { app = event.text; tabs = nil }
+            guard event.kind == .user else { continue }
+            let text = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.range(of: #"(?i)\btabs?\b"#, options: .regularExpression) != nil { tabs = event.time }
+            if let tabs, (0...60).contains(event.time.timeIntervalSince(tabs)),
+               !app.isEmpty, app.utf8.count <= 60, app.allSatisfy({ $0.isLetter || " -".contains($0) }),
+               let shortcut = TabShortcut.correction(text) {
+                notes.removeAll { $0.hasPrefix(app + " tabs · ") }
+                notes.append(shortcut.note(for: app))
+            } else if LiveContext.safe(text),
+                      text.range(of: #"(?i)^(?:remember (?:that )?)?(?:i (?:prefer|always use|usually use|keep|usually save)|my (?:default|preferred) (?:browser|editor|language) is) "#, options: .regularExpression) != nil,
+                      !text.contains("?") {
+                notes.append(text)
+            }
+        }
+        return notes
+    }
+
     func app(_ name: String?) {
         guard active != nil, let name, lastApp != name else { return }
         lastApp = name

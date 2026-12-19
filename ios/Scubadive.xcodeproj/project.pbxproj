@@ -97,7 +97,7 @@
 				CLERK_PUBLISHABLE_KEY = "$(inherited)";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "$(CLERK_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				INFOPLIST_FILE = Info.plist;
                 LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;
@@ -116,7 +116,7 @@
 				CLERK_PUBLISHABLE_KEY = "$(inherited)";
 				"CODE_SIGN_ENTITLEMENTS[sdk=iphone*]" = "$(CLERK_ENTITLEMENTS)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				INFOPLIST_FILE = Info.plist;
                 LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 0.1.0;

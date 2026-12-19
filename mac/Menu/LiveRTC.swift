@@ -491,23 +491,15 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         startStream = Task {
             do {
+                let priorApps = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 try check(pc)
                 guard generation == videoGeneration else { return }
                 guard CGPreflightScreenCaptureAccess(), CGMainDisplayID() == primary,
                       let screen = content.displays.first(where: { $0.displayID == primary }),
                       screen.width > 0, screen.height > 0 else { throw Failure("Primary display unavailable.") }
-                let own = content.applications.filter { $0.processID == getpid() }
-                let filter: SCContentFilter
-                if own.isEmpty {
-                    // A menu-only process can be absent from the returned app
-                    // list. Include only known other processes, never new panels.
-                    let others = content.applications.filter { $0.processID != getpid() }
-                    guard !others.isEmpty else { throw Failure("No shareable apps.") }
-                    filter = SCContentFilter(display: screen, including: others, exceptingWindows: [])
-                } else {
-                    filter = SCContentFilter(display: screen, excludingApplications: own, exceptingWindows: [])
-                }
+                let privacy = ScreenPrivacy.current
+                let filter = try privacy.filter(content, display: screen, excluding: getpid())
                 let config = SCStreamConfiguration()
                 let size = LiveVideo.size(width: screen.width, height: screen.height)
                 config.width = size.width
@@ -537,7 +529,24 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 display = output
                 stream = capture
                 try await capture.startCapture()
-                if peer !== pc || ending || generation != videoGeneration { try? await capture.stopCapture() }
+                if peer !== pc || ending || generation != videoGeneration {
+                    try? await capture.stopCapture()
+                    return
+                }
+                // New processes start outside the filter. Refresh the allowed
+                // set after launches so new, permitted apps become visible.
+                guard !privacy.apps.isEmpty else { return }
+                var known = priorApps
+                while !Task.isCancelled, peer === pc, !ending, generation == videoGeneration {
+                    try await Task.sleep(for: .seconds(1))
+                    let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+                    guard running != known else { continue }
+                    let fresh = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    guard peer === pc, !ending, generation == videoGeneration,
+                          let display = fresh.displays.first(where: { $0.displayID == primary }) else { throw Failure("Screen unavailable.") }
+                    try await capture.updateContentFilter(privacy.filter(fresh, display: display, excluding: getpid()))
+                    known = running
+                }
             } catch {
                 if peer === pc && !ending && generation == videoGeneration { fail("Couldn’t share the primary display. Check Screen Recording access.") }
             }

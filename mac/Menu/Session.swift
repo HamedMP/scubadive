@@ -483,6 +483,7 @@ import CoreImage.CIFilterBuiltins
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
         env["SCUBADIVE_AUDIO_UID"] = virtualUID
+        env[ScreenPrivacy.environmentKey] = String(decoding: try JSONEncoder().encode(ScreenPrivacy.current.apps), as: UTF8.self)
         snapshot.apply(to: &env)
         let clips = Pipe()
         if host { env["SCUBADIVE_TEST_PIPE"] = "1" }

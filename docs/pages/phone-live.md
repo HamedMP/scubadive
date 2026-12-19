@@ -22,6 +22,10 @@ On Mac build 38 or later, enable **Settings → Live → Allow Hands-free from t
 
 Hands-free lets Live open apps, type, click and use shortcuts without pausing for confirmation. Mistakes can change or disclose data. Close sensitive windows first. Move your mouse to pause input or end the call to stop. Turning off the Mac permission ends phone control. Unpairing removes the grant.
 
+## Pause Mac sharing without ending Live
+
+With Mac build 53 and iPhone build 22, tap **Give it a screen** during a paired Mac call. Scubadive stops sending Mac frames and pauses desktop actions. Audio, billing, Canvas and connected lookups continue. Tap **Resume Mac sharing** to return. Native apps stay on your Mac. The separate public web reader is available on Mac-started calls.
+
 ## End a call
 
 Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Allow Live from a trusted phone** on the Mac or unpair. Disconnect keeps the pairing.

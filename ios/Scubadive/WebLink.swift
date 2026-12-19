@@ -156,7 +156,7 @@ final class WebLink: NSObject, Transport {
     func request(_ path: String, headers: [String: String], body: Data?) async throws -> (Int, Data) {
         try Task.checkCancellation()
         guard !closed, ["/pair", "/ping", "/live", "/start", "/test-start", "/skydive/mute", "/mute", "/audio", "/frame", "/end", "/disconnect",
-                        "/live/review", "/live/preview", "/live/frame", "/live/decision", "/live/end",
+                        "/live/review", "/live/preview", "/live/frame", "/live/workspace", "/live/decision", "/live/end",
                         "/skydive/open", "/skydive/stop", "/skydive/input-mac", "/skydive/input-phone"].contains(path),
               (path == "/pair") != paired else { throw URLError(.badURL) }
         if !live && (path == "/pair" || path == "/ping") { try await connect() }
@@ -174,6 +174,11 @@ final class WebLink: NSObject, Transport {
             guard let body, body.count <= LiveCall.bodyLimit else { throw URLError(.dataLengthExceedsMaximum) }
             let offer = try JSONDecoder().decode(LiveCall.Offer.self, from: body)
             message["live"] = Self.signedOffer(offer, pairingKey: secret)
+        } else if path == "/live/workspace" {
+            guard let id = headers["X-Workspace-ID"].flatMap(UUID.init(uuidString:)),
+                  let away = headers["X-Workspace-Away"].flatMap(Bool.init) else { throw URLError(.badURL) }
+            message["workspaceID"] = id.uuidString
+            message["away"] = away
         } else if path == "/live/review", let known = headers["X-Live-Canvas-ID"],
                   let id = UUID(uuidString: known) {
             message["knownCanvasID"] = id.uuidString
@@ -198,7 +203,7 @@ final class WebLink: NSObject, Transport {
         case "/pair": seconds = 65
         case "/ping": seconds = 4
         case "/live": seconds = 28
-        case "/live/frame", "/live/review", "/live/decision", "/live/end": seconds = 4
+        case "/live/frame", "/live/workspace", "/live/review", "/live/decision", "/live/end": seconds = 4
         case "/audio", "/mute", "/end", "/disconnect": seconds = 2
         default: seconds = 10
         }

@@ -33,6 +33,12 @@ In Mac preview build 19, the mask stays beside the notch while Scubadive is runn
 
 On a Mac with multiple displays, build 19 moves the controls to the display under your pointer. **The shared screen stays on the primary display**, even when the controls appear on an external monitor. OpenAI can receive video and snapshots of that screen during sharing. Desktop actions require approval by default.
 
+## Hide apps from sharing
+
+In Mac build 53, end Live and disconnect the phone, then choose **Settings → Privacy → Hide an app…**. Select the app in Applications. Its windows will be excluded from screen video, tool snapshots and paired phone views. Remove it from the list to share it again.
+
+Other apps can still show copies, notifications or previews. Hidden windows can reveal windows behind them. Use voice only to keep the whole screen private.
+
 ## Give a task its own screen
 
 In Mac preview build 52, click the display icon in the Live controls to move work into a separate Scubadive workspace. During longer requests, **Give it a screen** can appear after 12 seconds. **Not now** dismisses the offer for this call. Wait for any current Mac action or review to finish before switching.

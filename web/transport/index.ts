@@ -239,7 +239,7 @@ export function hostBridge(secret: string, deliver: Delivery = fetch, onDisconne
             onDisconnect?.();
           }
           if (msg.path === "/live" || msg.path === "/live/review" || msg.path === "/live/preview" ||
-              msg.path === "/live/frame" || msg.path === "/live/decision" || msg.path === "/live/end") {
+              msg.path === "/live/workspace" || msg.path === "/live/frame" || msg.path === "/live/decision" || msg.path === "/live/end") {
             await live.handle(msg);
             return;
           }

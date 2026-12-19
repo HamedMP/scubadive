@@ -37,6 +37,12 @@ import CoreImage
         return image
     }
 
+    func setSharing(_ enabled: Bool) -> Bool {
+        track.isEnabled = enabled
+        sender.track = enabled ? track : nil
+        return enabled ? sender.track?.trackId == track.trackId : sender.track == nil
+    }
+
     func stop() {
         track.isEnabled = false
         sender.track = nil

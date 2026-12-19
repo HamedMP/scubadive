@@ -301,3 +301,39 @@ test("escaped review and canvas share one iPhone message budget, with priority f
   assert.deepEqual(await poll({review:largeReview,canvasID,canvas:largeCanvas}),{status:200,review:largeReview});
   assert.deepEqual(await poll({canvasID,canvas:largeCanvas}),{status:200,canvasID,canvas:largeCanvas});
 });
+
+test("paired workspace switches require current permission and never send a paused frame", async t=>{
+  const {hostBridge}=await relay();
+  let workspaceID=review.nonce,away=false,canSwitch=false;
+  const host=hostBridge(key,undefined,undefined,true,async ()=>"v=0 answer",async command=>{
+    if(command.path==="/live/review")return {status:200,workspaceID,away,canSwitch};
+    if(command.path==="/live/workspace"){
+      away=command.away;
+      workspaceID=crypto.randomUUID();
+      return {status:204};
+    }
+    if(command.path==="/live/frame" && away)return {status:204};
+    throw Error("Unexpected request");
+  });
+  t.after(()=>host.onClose());
+  const {request,replies,images}=connect(host);
+  await request(1,{live:mac});
+  const move={path:"/live/workspace",workspaceID,away:true};
+  await request(2,{path:"/live/review"});
+  await request(3,move);
+  assert.equal(replies.at(-1).status,409);
+  canSwitch=true;
+  await request(4,{path:"/live/review"});
+  await request(5,move);
+  assert.equal(replies.at(-1).status,204);
+  await request(6,{path:"/live/frame"});
+  assert.deepEqual(replies.at(-1),{id:6,status:204});
+  assert.equal(images.length,0);
+  await request(7,{path:"/live/review"});
+  assert.deepEqual(replies.at(-1),{id:7,status:200,workspaceID,away:true,canSwitch:true});
+  await request(8,move);
+  assert.equal(replies.at(-1).status,409);
+  await request(9,{...move,workspaceID,away:false});
+  assert.equal(replies.at(-1).status,204);
+  assert.equal(away,false);
+});

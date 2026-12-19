@@ -20,6 +20,7 @@ type CanvasMark = {
 type LiveCanvas = {title:string; text:string; style:"numbered" | "checklist"; items:string[]; drawing:CanvasMark[]};
 export type LiveControl =
   | {path: "/live/review"; knownCanvasID?:string}
+  | {path: "/live/workspace"; workspaceID:string; away:boolean}
   | {path: "/live/frame" | "/live/end"}
   | {path: "/live/preview"; nonce:string}
   | {path: "/live/decision"; nonce:string; approved:boolean};
@@ -160,7 +161,7 @@ function readMark(raw:unknown): CanvasMark {
     ...(fill !== undefined && {fill}), ...(width !== undefined && {width}), ...(d !== undefined && {d})};
 }
 
-function validCanvasID(value:unknown): value is string {
+export function validCanvasID(value:unknown): value is string {
   return typeof value === "string" && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value);
 }
 
@@ -198,6 +199,9 @@ export function readRequest(value: unknown): RequestMessage {
     }
     case "/live/review":
       return validCanvasID(value.knownCanvasID) ? {id,key,path,knownCanvasID:value.knownCanvasID} : {id,key,path};
+    case "/live/workspace":
+      valid(validCanvasID(value.workspaceID) && typeof value.away === "boolean");
+      return {id,key,path,workspaceID:value.workspaceID,away:value.away};
     case "/live/frame": case "/live/end":
       return {id,key,path};
     case "/live/preview":
