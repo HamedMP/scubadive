@@ -132,6 +132,10 @@ import UIKit
     let bad = tree.replacingOccurrences(of: "M10", with: "M999")
     guard let treePage = drawing.canvas, treePage.drawing.first?.vector != nil,
           try decoder.decode(LiveCall.Update.self, from: Data(bad.utf8)).canvas == nil else { throw URLError(.badServerResponse) }
+    let cleared = try decoder.decode(LiveCall.Update.self, from: Data(#"{"canvasCleared":true}"#.utf8))
+    let unchanged = try decoder.decode(LiveCall.Update.self, from: Data(#"{"status":200}"#.utf8))
+    guard cleared.canvasCleared, !unchanged.canvasCleared, !valid.canvasCleared, !invalid.canvasCleared
+    else { throw URLError(.badServerResponse) }
     let cards = VStack {
         PhoneCanvasCard(page: treePage)
         TranscriptCard(transcript: captions)
@@ -149,6 +153,8 @@ import UIKit
     if CommandLine.arguments.contains("--scuba-live-test") {
         let output = URL.documentsDirectory.appendingPathComponent("scuba-live-result")
         do {
+            guard let badge = UIImage(named: "badge"), badge.size.width == badge.size.height,
+                  badge.size.width >= 256 else { throw URLError(.cannotDecodeContentData) }
             try liveSmoke(session)
             try "PASS".write(to: output, atomically: true, encoding: .utf8)
         } catch {

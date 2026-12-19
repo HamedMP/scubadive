@@ -154,7 +154,7 @@ struct LiveView: View {
     private func settings(compact: Bool) -> some View {
         VStack(spacing: compact ? 12 : 20) {
             Spacer(minLength: 4)
-            LiveOrb(size: compact ? 76 : 108)
+            LiveAvatar(size: compact ? 76 : 108)
             Text("What can I help with?")
                 .font(.largeTitle.bold()).tracking(-0.7)
                 .accessibilityAddTraits(.isHeader)
@@ -444,8 +444,8 @@ struct LiveView: View {
             if !call.controlsMac && call.camera == nil {
                 Button { call.toggleMute() } label: {
                     Circle().fill(.clear).frame(width: 146, height: 146)
-                        .overlay { LiveOrb(size: 146).saturation(call.muted ? 0.15 : 1) }
-                        .contentShape(Circle())
+                        .overlay { LiveAvatar(size: 146).saturation(call.muted ? 0.15 : 1) }
+                        .contentShape(RoundedRectangle(cornerRadius: 34))
                 }
                 .buttonStyle(DivePressStyle())
                 .accessibilityHidden(true) // Same action as the pinned microphone control.
@@ -459,53 +459,25 @@ struct LiveView: View {
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.large)
             }
         } else {
-            LiveOrb(size: 116).padding(.top, 42)
+            LiveAvatar(size: 116).padding(.top, 42)
             ProgressView().tint(.white).controlSize(.large)
             Text(call.phase == .closing ? "Finishing call…" : call.phase == .reconnecting ? "Connecting to your Mac…" : "Connecting…")
         }
     }
 }
 
-private struct LiveOrb: View {
+private struct LiveAvatar: View {
     let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var floating = false
-
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(RadialGradient(colors: [.white.opacity(0.08), .cyan.opacity(0.23),
-                                              .cyan.opacity(0.65), .white.opacity(0.85)],
-                                     center: .center, startRadius: 0, endRadius: size / 2))
-                .overlay(Circle().strokeBorder(.white.opacity(0.62), lineWidth: 1))
-                .shadow(color: .cyan.opacity(0.32), radius: size / 6)
-            Circle().trim(from: 0.58, to: 0.76)
-                .stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: size * 0.04, lineCap: .round))
-                .padding(size * 0.065)
-            Circle().trim(from: 0.08, to: 0.25)
-                .stroke(.white.opacity(0.60), style: StrokeStyle(lineWidth: size * 0.025, lineCap: .round))
-                .padding(size * 0.05)
-            DiveMask()
-                .stroke(LinearGradient(colors: [.white, liveAqua], startPoint: .top, endPoint: .bottom),
-                        style: StrokeStyle(lineWidth: size * 0.055, lineCap: .round, lineJoin: .round))
-                .frame(width: size * 0.78, height: size * 0.70)
-            drop(size * 0.15, x: 0.50, y: -0.31)
-            drop(size * 0.08, x: 0.39, y: -0.49)
-            drop(size * 0.09, x: -0.53, y: 0.14)
+        let avatar = ScubadiveAvatar(size: size).allowsHitTesting(false)
+        if reduceMotion {
+            avatar
+        } else {
+            avatar.phaseAnimator([false, true]) { image, raised in
+                image.offset(y: raised ? -2 : 2)
+            } animation: { _ in .easeInOut(duration: 2.2) }
         }
-        .frame(width: size, height: size)
-        .allowsHitTesting(false)
-        .offset(y: reduceMotion ? 0 : floating ? -2 : 2)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: floating)
-        .onAppear { floating = true }
-        .accessibilityHidden(true)
-    }
-
-    private func drop(_ diameter: CGFloat, x: CGFloat, y: CGFloat) -> some View {
-        Circle().fill(LinearGradient(colors: [.white, .cyan.opacity(0.6)], startPoint: .topLeading, endPoint: .bottom))
-            .overlay(Circle().stroke(.white.opacity(0.8)))
-            .frame(width: diameter, height: diameter)
-            .offset(x: size * x, y: size * y)
     }
 }
 

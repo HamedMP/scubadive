@@ -95,7 +95,7 @@ function template(page,i,list) {
     <div class="meta"><span>${esc(group)}</span><button id="copy" aria-live="polite">Copy page</button></div>
     <article>
       <h1>${esc(title)}</h1><div class="lead">${lead}</div>
-      ${i===0?'<div class="banner"><img src="/docs/mask.png" alt=""></div>':""}
+      ${i===0?'<div class="banner"><img src="/shots/badge.png" width="512" height="512" alt=""></div>':""}
       ${toc?'<details><summary>On this page</summary>'+toc+'</details>':""}
       ${html}
     </article>
@@ -128,6 +128,6 @@ export async function buildDocs(root) {
   await writeFile(dir+"/search.json",JSON.stringify(all.map(({title,path,group,text})=>({title,path,group,text}))));
   await writeFile(root+"/llms.txt","# Scubadive\n\n"+all.map(p=>`- [${p.title}](${origin}${p.path}.md)`).join("\n")+"\n");
   await writeFile(root+"/sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["",...all.map(p=>p.path)].map(path=>"<url><loc>"+origin+path+"</loc></url>").join("")}</urlset>`);
-  for (const asset of ["mask.png","instrument-sans.woff2","instrument-sans-OFL.txt"]) await copyFile("docs/"+asset,dir+"/"+asset);
+  for (const asset of ["instrument-sans.woff2","instrument-sans-OFL.txt"]) await copyFile("docs/"+asset,dir+"/"+asset);
   await build({entryPoints:["web/docs/guide.ts","web/docs/guide.css"],outdir:dir,bundle:true,minify:true,format:"esm",external:["/docs/*","/scubadive-live.jpg"]});
 }

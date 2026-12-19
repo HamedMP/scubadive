@@ -465,8 +465,6 @@ private struct LiveControls: View {
 }
 
 private struct ModeBubble: View {
-    private static let mask = Bundle.main.url(forResource: "LiveMask", withExtension: "png")
-        .flatMap { NSImage(contentsOf: $0) }
     @ObservedObject var live: LiveSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
@@ -476,18 +474,14 @@ private struct ModeBubble: View {
             LiveHUD.shared.releaseComposer()
             live.setTextMode(!live.textMode)
         } label: {
-            Group {
-                if let mask = Self.mask {
-                    Image(nsImage: mask).resizable().scaledToFit()
-                } else {
-                    WaterBadge(phase: 0.35, pop: 1, speaking: false)
-                }
-            }
+            ScubadiveAvatar(size: 50)
+                .frame(width: 56, height: 56)
+                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .offset(y: -5)
                 .frame(width: 80, height: 72)
                 .opacity(live.muted && !live.textMode ? 0.6 : 1)
                 .scaleEffect(entered || reduceMotion ? 1 : 0.72)
                 .offset(y: entered || reduceMotion ? 0 : -14)
-                .contentShape(Circle().inset(by: 8))
         }
         .buttonStyle(.plain)
         .disabled(live.phase != .talking || live.changingMic || live.review != nil)
@@ -729,7 +723,7 @@ private struct BadgeBubble: View {
                 .saturation(muted ? 0.12 : 1)
                 .scaleEffect(0.78)
                 .offset(y: muted ? 0 : CGFloat(sin(phase * 2 * .pi)) * 1.2)
-                .frame(width: 52, height: 52).contentShape(Circle())
+                .frame(width: 52, height: 52).contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(muted ? "Unmute microphone" : "Mute microphone")
@@ -812,6 +806,22 @@ private struct BadgeControls: View {
     }
 }
 
+/// Shared with the companion and website. Decode once, including on the
+/// animation timeline. The menu bar status item keeps its template tint.
+struct ScubadiveAvatar: View {
+    private static let icon = Bundle.main.url(forResource: "LiveMask", withExtension: "png")
+        .flatMap { NSImage(contentsOf: $0) }
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: Self.icon ?? NSApp.applicationIconImage)
+            .resizable().interpolation(.high).scaledToFit()
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.18), radius: size * 0.1, y: size * 0.05)
+            .accessibilityHidden(true)
+    }
+}
+
 // Analytic spring and ballistic drops share the timeline with the idle
 // bob. A settled value of 1 also makes reduced-motion previews deterministic.
 struct WaterBadge: View {
@@ -826,15 +836,11 @@ struct WaterBadge: View {
 
     var body: some View {
         ZStack {
-            ZStack {
-                WaterDrop(size: 63)
-                    .scaleEffect(speaking ? 1.025 + 0.024 * sin(phase * 16 * .pi) : 1)
-                    .shadow(color: .black.opacity(0.08), radius: 2.5, y: 1.5)
-                AquaMask(phase: phase).scaleEffect(0.74).offset(y: 1)
-            }
-            .scaleEffect(scale)
-            .offset(y: -8 * pow(1 - pop, 4))
-            .opacity(min(1, pop * 4))
+            ScubadiveAvatar(size: 60)
+                .scaleEffect(speaking ? 1.025 + 0.024 * sin(phase * 16 * .pi) : 1)
+                .scaleEffect(scale)
+                .offset(y: -8 * pow(1 - pop, 4))
+                .opacity(min(1, pop * 4))
             if pop < 1 {
                 ForEach(0..<8, id: \.self) { i in splash(i) }
             }
@@ -878,71 +884,6 @@ private struct WaterDrop: View {
     }
 }
 
-private struct Lens: Shape {
-    func path(in rect: CGRect) -> Path {
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + rect.width * x / 80, y: rect.minY + rect.height * y / 50)
-        }
-        var path = Path()
-        path.move(to: p(0, 27))
-        path.addCurve(to: p(28, 0), control1: p(0, 6), control2: p(9, 0))
-        path.addLine(to: p(52, 0))
-        path.addCurve(to: p(80, 27), control1: p(71, 0), control2: p(80, 6))
-        path.addCurve(to: p(60, 50), control1: p(80, 42), control2: p(74, 50))
-        path.addCurve(to: p(40, 37), control1: p(47, 50), control2: p(47, 37))
-        path.addCurve(to: p(20, 50), control1: p(33, 37), control2: p(33, 50))
-        path.addCurve(to: p(0, 27), control1: p(6, 50), control2: p(0, 42))
-        return path
-    }
-}
-
-private struct AquaMask: View {
-    let phase: Double
-
-    var body: some View {
-        ZStack {
-            Lens()
-                .fill(LinearGradient(colors: [Color(red: 0.72, green: 1, blue: 1),
-                                              Color(red: 0.06, green: 0.88, blue: 0.95),
-                                              Color(red: 0, green: 0.44, blue: 0.69)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(Lens().stroke(.white.opacity(0.82), lineWidth: 1.1))
-                .frame(width: 76, height: 47)
-                .shadow(color: .black.opacity(0.10), radius: 3, y: 1.5)
-                .shadow(color: .cyan.opacity(0.38), radius: 7)
-            Lens()
-                .fill(LinearGradient(colors: [Color(red: 0, green: 0.33, blue: 0.63),
-                                              Color(red: 0, green: 0.73, blue: 0.89),
-                                              Color(red: 0.24, green: 1, blue: 0.92)],
-                                     startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay {
-                    ZStack {
-                        Ellipse().fill(LinearGradient(colors: [.white.opacity(0.87), .white.opacity(0.05)],
-                                                      startPoint: .top, endPoint: .bottom))
-                            .frame(width: 74, height: 26).offset(y: -14)
-                        Capsule().fill(.white.opacity(0.98)).frame(width: 16, height: 4)
-                            .rotationEffect(.degrees(-39)).offset(x: -20, y: -9)
-                        Circle().fill(.white.opacity(0.9)).frame(width: 3).offset(x: -28, y: -1)
-                        Ellipse().fill(.white.opacity(0.6)).frame(width: 16, height: 3)
-                            .rotationEffect(.degrees(-22)).offset(x: 20, y: 14)
-                    }.frame(width: 67, height: 39).clipShape(Lens())
-                }
-                .overlay(Lens().stroke(Color(red: 0, green: 0.27, blue: 0.48).opacity(0.5), lineWidth: 1))
-                .frame(width: 67, height: 39)
-            ForEach(0..<4, id: \.self) { i in bubble(i) }
-        }
-    }
-
-    private func bubble(_ index: Int) -> some View {
-        let age = (phase + Double(index) * 0.25).truncatingRemainder(dividingBy: 1)
-        let size = CGFloat(index == 1 ? 10 : index == 3 ? 5 : 7)
-        let x = CGFloat(48 + 6 * sin(age * 5 + Double(index) * 2))
-        return WaterDrop(size: size)
-            .opacity(min(1, sin(.pi * age) * 2))
-            .offset(x: x, y: CGFloat(-2 - age * 45))
-    }
-}
-
 @MainActor private final class NotchState: ObservableObject {
     @Published var expanded = false
     @Published var menuOpen = false
@@ -957,8 +898,7 @@ private struct NotchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                WaterBadge(phase: 0.35, pop: 1, speaking: false)
-                    .scaleEffect(min(0.44, (layout.height - 6) / 63))
+                ScubadiveAvatar(size: min(28, layout.height - 6))
                     .frame(width: 48, height: layout.height)
                     .accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: layout.gap, height: layout.height)
@@ -1050,8 +990,8 @@ private struct IdleBubble: View {
 
     var body: some View {
         Button { state.menuOpen.toggle() } label: {
-            WaterBadge(phase: 0.35, pop: 1, speaking: false)
-                .scaleEffect(0.75).frame(width: 56, height: 56).contentShape(Circle())
+            ScubadiveAvatar(size: 44)
+                .frame(width: 56, height: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Scubadive menu")

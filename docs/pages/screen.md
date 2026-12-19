@@ -31,7 +31,7 @@ An approval can cover up to eight actions. The app checks the display and foregr
 
 ## Choose when Live asks on Mac
 
-In Mac preview build 32, choose **Mac actions** on Home or in **Settings → Assistant**. The choice stays on this Mac between calls. Calls started on your iPhone still ask for approval.
+In Mac preview build 32, choose **Mac actions** on Home or in **Settings → Assistant**. The choice stays on this Mac between calls. Paired iPhone calls ask for approval by default. From Mac build 38 and iPhone build 18, you can separately [enable Hands-free for the remembered phone](/docs/phone-live#use-hands-free-from-your-phone).
 
 - **Ask every time** is the default for new installs. Check the proposed input before you allow it.
 - **Routine actions** can open the default browser, launch built-in apps, scroll, move the pointer and insert plain text in TextEdit.

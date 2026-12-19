@@ -75,6 +75,7 @@ enum OceanSound {
 }
 
 struct OceanBackdrop: View {
+    var paused = false
     private static let surface = Bundle.main.url(forResource: "Ocean", withExtension: "jpg")
         .flatMap { NSImage(contentsOf: $0) }
 
@@ -87,7 +88,7 @@ struct OceanBackdrop: View {
                     Image(nsImage: image).resizable().scaledToFill()
                         .frame(width: area.size.width, height: area.size.height, alignment: .top)
                         .clipped()
-                    OceanShoal()
+                    OceanShoal(paused: paused)
                 }
                 LinearGradient(stops: [
                     .init(color: depth.opacity(0.32), location: 0),
@@ -104,6 +105,7 @@ struct OceanBackdrop: View {
 
 // Keep the water still and redraw only the band the fish swim through.
 private struct OceanShoal: View {
+    let paused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.controlActiveState) private var activity
     @State private var start = Date()
@@ -111,7 +113,7 @@ private struct OceanShoal: View {
     var body: some View {
         GeometryReader { area in
             TimelineView(.animation(minimumInterval: activity == .inactive ? 1/12 : 1/25,
-                                    paused: reduceMotion)) { tick in
+                                    paused: paused || reduceMotion)) { tick in
                 let elapsed = reduceMotion ? 0 : tick.date.timeIntervalSince(start)
                 Canvas { context, _ in
                     context.translateBy(x: 0, y: -area.size.height * 0.15)

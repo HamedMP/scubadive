@@ -9,6 +9,25 @@ const shots: Record<string, [string,string]> = {
 };
 
 export function openSite(fragment: string) {
+  // Browsers can eagerly fetch lazy images when the landing template is
+  // mounted. Start loading only as the visitor approaches the screenshots.
+  const previews = document.querySelectorAll<HTMLImageElement>("#site img[data-src]");
+  const load = (img: HTMLImageElement) => {
+    // A user may already have chosen another tab in the Mac preview.
+    if (!img.hasAttribute("src")) img.src = img.dataset.src!;
+    delete img.dataset.src;
+  };
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        load(entry.target as HTMLImageElement);
+      }
+    }, { rootMargin: "640px 0px" });
+    previews.forEach(img => observer.observe(img));
+  } else previews.forEach(load);
+
   const shot = document.querySelector<HTMLImageElement>("#shot")!;
   const caption = document.querySelector(".mac-preview figcaption span")!;
   const choices = document.querySelectorAll<HTMLButtonElement>("#site [data-shot]");
@@ -29,6 +48,7 @@ export function openSite(fragment: string) {
 
   if (fragment === "features" || fragment === "guides") document.getElementById(fragment)?.scrollIntoView();
   const surface = document.querySelector<HTMLElement>("#surface")!;
+  const meniscus = document.querySelector<HTMLElement>("#meniscus")!;
   const canvas = surface.querySelector("canvas")!;
   const motion = document.querySelector("#motion")!;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -80,12 +100,14 @@ export function openSite(fragment: string) {
   function depth() {
     frame = 0;
     const height = surface.offsetHeight;
+    const belowWaterline = window.scrollY > height + meniscus.offsetHeight;
     const distance = window.scrollY / height;
     const progress = (window.scrollY - height) / Math.max(1, descent.offsetHeight);
     const hidden = distance <= 0 || document.getElementById("guides")!.getBoundingClientRect().top <= 0;
     const paused = document.body.classList.contains("paused");
     const still = paused || reduced.matches;
     dive(distance, progress, still);
+    surface.classList.toggle("below", belowWaterline);
     headline.classList.toggle("below", distance > .48);
     // The waterline rises through the view, so the surface only fades at the very end.
     const blend = still ? Number(distance >= 1) : Math.max(0, Math.min(1, (distance - .9) / .1));

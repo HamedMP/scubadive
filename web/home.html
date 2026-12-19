@@ -8,7 +8,7 @@
       <symbol id="social-x" viewBox="0 0 24 24"><path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"/></symbol>
     </svg>
     <nav class="horizon" aria-label="Main">
-      <a class="brand" href="#explore" aria-label="Scubadive"><span>Scubadive</span></a>
+      <a class="brand" href="#explore" aria-label="Scubadive"><img src="/shots/badge.png" width="36" height="36" alt=""><span>Scubadive</span></a>
       <a href="#features">Features</a>
       <a href="/docs">Docs</a>
       <div class="social">
@@ -24,7 +24,7 @@
           <div class="utterance">Open Calendar
             <span class="meter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
           </div>
-          <img src="/shots/badge.png" width="540" height="480" alt="" fetchpriority="high">
+          <img src="/shots/badge.png" width="40" height="40" alt="" fetchpriority="high">
         </div>
         <h1 aria-label="Talk to your computer at the speed of your thoughts.">
           <span class="spoken" aria-hidden="true">Talk to your <span class="device-words">
@@ -34,7 +34,7 @@
         </h1>
       </div>
       <div class="start">
-        <p>Speak or type a request. Scubadive follows along on screen and asks before it clicks or types.</p>
+        <p>Speak or type a request. Scubadive follows along on screen. By default, you review clicks and typing.</p>
         <div class="actions">
           <a id="download" href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -95,12 +95,12 @@
     <section class="depth" id="features" aria-label="Scubadive features">
 
       <div class="thought">
-        <img class="glass" width="540" height="480" loading="lazy" src="/shots/badge.png" alt="">
+        <img class="glass" width="240" height="240" loading="lazy" src="/shots/badge.png" alt="">
         <div class="thought-copy">
           <h2>One request, two apps.</h2>
           <p>Move a meeting in Calendar and book a room in Safari. Ask once, then follow along as Scubadive works through each step.</p>
           <figure class="live-demo">
-            <div class="demo-head"><img width="540" height="480" loading="lazy" src="/shots/badge.png" alt=""><span>Scubadive Live</span><span class="left">Example</span></div>
+            <div class="demo-head"><img width="30" height="30" loading="lazy" src="/shots/badge.png" alt=""><span>Scubadive Live</span><span class="left">Example</span></div>
             <blockquote>“Move Friday’s review to three and book a room for it.”</blockquote>
             <ol>
               <li>Opened Calendar</li>
@@ -117,7 +117,7 @@
       <div class="control">
         <div class="control-copy">
           <h2>See the next click.</h2>
-          <p>Scubadive marks the click target and shows what it plans to type. Approve the request once, or decline and tell it what to change.</p>
+          <p>By default, Scubadive shows you where it plans to click and what it will type. Approve once or tell it what to change. In the Mac preview, choose Hands-free to skip these prompts.</p>
           <ul>
             <li><b>Choose voice only</b> to keep your screen private.</li>
             <li><b>Mac Keychain</b> stores your OpenAI key if you save it.</li>
@@ -139,7 +139,7 @@
             <ol><li>Click “Reserve” on Fjord</li><li>Press Return to confirm</li></ol>
             <div class="choice"><span>Decline</span><span class="yes">Allow once</span></div>
           </div>
-          <figcaption>Each request shows the exact target before anything happens.</figcaption>
+          <figcaption>In this example, the marker shows which room Scubadive will reserve.</figcaption>
         </figure>
       </div>
       <div class="tour">
@@ -175,13 +175,13 @@
         </div>
         <figure class="mac-preview">
           <div class="window-frame">
-            <img id="shot" width="920" height="640" loading="lazy" src="/shots/live.png" alt="Scubadive Live Home on Mac with the Start Live button">
+            <img id="shot" width="920" height="640" decoding="async" data-src="/shots/live.png" alt="Scubadive Live Home on Mac with the Start Live button">
           </div>
           <figcaption>Mac preview · <span aria-live="polite">Live</span></figcaption>
         </figure>
       </div>
       <div class="paper">
-        <img loading="lazy" src="/shots/canvas.png" alt="A sample packing checklist in the transparent Mac Canvas" width="690" height="716">
+        <img decoding="async" data-src="/shots/canvas.png" alt="A sample packing checklist in the transparent Mac Canvas" width="690" height="716">
         <div>
           <h2>Draw over any app.</h2>
           <p>Ask for a packing list while you read your itinerary. Canvas floats over the page so you can check items off, edit a line or sketch a route.</p>
@@ -195,12 +195,12 @@
           <p>Pair before you leave. Open Scubadive in your phone’s browser, scan the QR code and confirm the six digits on your Mac.</p>
           <p>Keep the Mac awake and the phone page open. Tap the mic to speak, zoom in on a shared screen or switch back to your Mac’s usual input.</p>
           <a href="/pair">Pair in your browser →</a>
-          <p>In the <a href="/docs/phone-live">iPhone Live preview</a>, speak into your phone, watch your Mac screen and see transcripts and Canvas, and review actions.</p>
+          <p>In the <a href="/docs/phone-live">iPhone Live preview</a>, follow the transcript, see Canvas and review actions on your phone. You can also enable Hands-free for a trusted phone on your Mac.</p>
           <p>Prefer a native app? <a href="https://github.com/HamedMP/scubadive/tree/main/ios">Build for iPhone ↗</a></p>
         </div>
         <div class="devices">
-          <img loading="lazy" src="/shots/scan.png" width="390" height="844" alt="Scan a QR code or enter a pairing code in the mobile browser">
-          <img loading="lazy" src="/shots/muted.png" width="390" height="844" alt="Paired phone with a muted mic, Disconnect and Unpair controls">
+          <img decoding="async" data-src="/shots/scan.png" width="390" height="844" alt="Scan a QR code or enter a pairing code in the mobile browser">
+          <img decoding="async" data-src="/shots/muted.png" width="390" height="844" alt="Paired phone with a muted mic, Disconnect and Unpair controls">
         </div>
       </div>
       <div class="everyone">
@@ -209,7 +209,7 @@
         <ul>
           <li><b>Talk or type</b>Switch mid-conversation without starting over.</li>
           <li><b>Read along</b>Captions show what it heard and what it says.</li>
-          <li><b>See each step first</b>Clicks and typing wait for your OK.</li>
+          <li><b>Choose how to review</b>Approve actions as you go or use Hands-free in the Mac preview.</li>
           <li><b>One shortcut</b>Start a call from any app with a keyboard shortcut.</li>
         </ul>
       </div>
@@ -244,7 +244,7 @@
         </div>
         <p>Scubadive is open source. Live is experimental and uses your OpenAI API key. OpenAI bills your project for calls and delegated work. Pairing, browser audio and local Canvas are free.</p>
         <footer>
-          <a class="brand" href="#explore" aria-label="Scubadive"><span>Scubadive</span></a>
+          <a class="brand" href="#explore" aria-label="Scubadive"><img src="/shots/badge.png" width="36" height="36" alt=""><span>Scubadive</span></a>
           <div class="social">
             <a href="https://github.com/HamedMP/scubadive" aria-label="Scubadive on GitHub" title="GitHub"><svg width="21" height="21" aria-hidden="true"><use href="#social-github"/></svg></a>
             <a href="https://x.com/scubadive_dev" aria-label="Scubadive on X (@scubadive_dev)" title="@scubadive_dev"><svg width="18" height="18" aria-hidden="true"><use href="#social-x"/></svg></a>

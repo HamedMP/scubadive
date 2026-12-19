@@ -22,8 +22,10 @@ try {
       export function restorePhone(){} export function closePhone(){}`,
     "/welcome.js": "export function welcome(){}",
     "/pairing.js": `export function claimPair(){} export function savePair(){}
-      export function savedPair(){} export function forgetPair(){}`,
+      export function savedPair(){} export function forgetPair(){}
+      export function isDisconnected(){return false} export function setDisconnected(){}`,
     "/mic.js": `export function setKey(){}
+      export function commandTurn(){} export function disconnectTurn(){}
       export function createMic({onLevel}) {
         return {stop(){},start(){
           const levels = [2,3,7,10,5,12,23,17,8,4,8,16,30,39,27,17,6,9,20,28,21,11,4,7,15,19,10,6,3,1,1];
@@ -50,7 +52,8 @@ try {
     document.body.classList.add("paused");
     window.dispatchEvent(new Event("resize"));
   });
-  const mark = await phone.locator("h1 svg").evaluate(el => el.outerHTML);
+  const badge = await readFile("web/shots/badge.png", "base64");
+  await phone.locator("h1 img").evaluate(img => img.decode());
   const screen = (await phone.screenshot({ animations: "disabled" })).toString("base64");
   await phone.close();
 
@@ -65,21 +68,21 @@ try {
       background:linear-gradient(90deg,#001c3482,transparent 71%),linear-gradient(transparent 27%,#001f342e 58%,#00102366)}
     h1 {display:flex;align-items:center;font-size:119px;letter-spacing:-.021em;line-height:1;font-weight:700;
       gap:26px;margin:0;text-shadow:0 6px 29px #00172844}
-    h1 svg {width:140px;margin-top:8px}
+    h1 img {width:140px;margin-top:8px}
     p {font-size:41px;letter-spacing:-.032em;font-weight:450;margin:22px 0 0 7px;color:#d1f5ff}
     figure {position:absolute;top:38px;right:172px;width:345px;padding:4px;margin:0;border-radius:52px;
       transform:rotate(8deg);background:linear-gradient(120deg,#a4bcc4,#f6ffff 9%,#344957 32%,#66818a 68%,#afc7d5);
       box-shadow:0 0 0 1px #002f37,1px 5px 0 #314755,-22px 27px 60px #000b1966}
-    img {display:block;box-sizing:border-box;width:100%;border:10px solid #05090b;border-radius:49px}
+    figure img {display:block;box-sizing:border-box;width:100%;border:10px solid #05090b;border-radius:49px}
   </style><body class="paused">
     <canvas id="ocean"></canvas><canvas id="reef"></canvas><button hidden id="motion"></button>
-    <main><h1>${mark}Scubadive</h1><p>Your phone as a wireless microphone</p></main>
+    <main><h1><img alt="" src="data:image/png;base64,${badge}">Scubadive</h1><p>Your phone as a wireless microphone</p></main>
     <figure><img alt="" src="data:image/png;base64,${screen}"></figure>`);
   for (const path of ["web/ocean.js", "web/reef.js"]) {
     await page.addScriptTag({ path, type: "module" });
   }
   await page.evaluate(async () => {
-    await Promise.all([document.fonts.ready, document.images[0].decode()]);
+    await Promise.all([document.fonts.ready, ...Array.from(document.images, img=>img.decode())]);
     if (!document.querySelector("#ocean").getContext("webgl")) throw Error("WebGL required");
   });
   await mkdir("docs", { recursive: true });

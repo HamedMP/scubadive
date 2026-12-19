@@ -12,6 +12,7 @@ import SwiftUI
 @MainActor struct SetupGuide: View {
     @ObservedObject var session: Session
     @ObservedObject var live: LiveSession
+    var visible = true
     let onSettings: () -> Void
     let onPhone: () -> Void
     let onDone: () -> Void
@@ -35,20 +36,11 @@ import SwiftUI
     private let ocean = Color(red: 0.015, green: 0.065, blue: 0.12)
     private let aqua = Color(red: 0.41, green: 0.96, blue: 0.88)
     private let detail = Color(red: 0.76, green: 0.85, blue: 0.91)
-    @State private var entered = Date()
 
     private var welcome: some View {
         VStack(spacing: 7) {
-            TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { tick in
-                let age = max(0, tick.date.timeIntervalSince(entered))
-                WaterBadge(phase: reduceMotion ? 0.35 : (age / 5).truncatingRemainder(dividingBy: 1),
-                           pop: reduceMotion ? 1 : min(1, age / 0.65), speaking: false)
-                    .scaleEffect(0.96)
-                    .shadow(color: ocean.opacity(0.55), radius: 16, y: 5)
-                    .offset(y: reduceMotion ? 0 : sin(age * 1.6) * 2)
-            }
-            .frame(width: 100, height: 69)
-            .accessibilityHidden(true)
+            FloatingAvatar(size: 58, visible: visible)
+                .frame(width: 100, height: 69)
             Text("Welcome to Scubadive")
                 .font(.system(size: 25, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)

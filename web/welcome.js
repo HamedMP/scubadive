@@ -35,11 +35,13 @@ export function welcome(fragment,pair,saved) {
     document.querySelector("header").hidden = true;
     const tools = document.querySelector("#site .sound");
     tools.append(el("water"), el("motion"));
-    const mark = document.querySelector("header svg");
-    for (const brand of document.querySelectorAll("#site .brand")) brand.prepend(mark.cloneNode(true));
     void import("./home.ts").then(({openSite}) => openSite(fragment)).catch(() => {
       // Keep reading, download and pairing available if a deploy replaced this chunk.
       document.querySelector("#surface canvas").hidden = true;
+      for (const img of document.querySelectorAll("#site img[data-src]")) {
+        img.loading = "lazy";
+        img.src = img.dataset.src;
+      }
       for (const info of document.querySelectorAll(".choices [hidden]")) info.hidden = false;
       for (const button of document.querySelectorAll(".choices button")) {
         button.setAttribute("aria-expanded", "true");

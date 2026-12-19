@@ -61,7 +61,7 @@ export function liveRelay(
       const result = await control(command);
       if (!connected() || closed || (!end && call !== active)) return;
       if (!result || typeof result !== "object") return status(503);
-      const {status:code,review,jpeg,canvas,canvasID} = result as Record<string,unknown>;
+      const {status:code,review,jpeg,canvas,canvasID,canvasCleared} = result as Record<string,unknown>;
       if (code === 410) call = undefined;
       if (typeof code !== "number" || !Number.isInteger(code)) return status(503);
       if (code >= 400 && code <= 599) return status(code);
@@ -83,6 +83,8 @@ export function liveRelay(
           } catch {
             if (!next) return status(503);
           }
+        } else if (canvasCleared === true && command.knownCanvasID) {
+          Object.assign(message,{canvasCleared:true});
         }
         reply(message);
         return;

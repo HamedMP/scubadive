@@ -21,7 +21,7 @@ iconutil -c icns "$icons" -o "$app/Contents/Resources/Scubadive.icns"
 plutil -lint mac/Menu/Info.plist
 cp mac/Menu/Info.plist "$app/Contents/Info.plist"
 rm -f "$app/Contents/Resources/underwater-v1.jpg"
-cp mac/Menu/LiveMask.png "$app/Contents/Resources/LiveMask.png"
+cp web/shots/badge.png "$app/Contents/Resources/LiveMask.png"
 cp mac/Menu/Ocean.jpg "$app/Contents/Resources/Ocean.jpg"
 framework=$(./mac/Menu/framework.sh)
 rtc="$app/Contents/Frameworks/WebRTC.framework"

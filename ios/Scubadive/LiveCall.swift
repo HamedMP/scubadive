@@ -401,8 +401,9 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         let review: Review?
         let canvas: PhoneCanvas?
         let canvasID: UUID?
+        let canvasCleared: Bool
 
-        private enum CodingKeys: CodingKey { case review, canvas, canvasID }
+        private enum CodingKeys: CodingKey { case review, canvas, canvasID, canvasCleared }
 
         init(from decoder: Decoder) throws {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
@@ -412,6 +413,10 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
             canvasID = try? fields.decode(UUID.self, forKey: .canvasID)
             let page = try? fields.decode(PhoneCanvas.self, forKey: .canvas)
             canvas = canvasID != nil && page?.valid == true ? page : nil
+            // Missing data can mean the page is unchanged or a review took
+            // priority. Only a separate, explicit clear removes it.
+            canvasCleared = !fields.contains(.canvas) && !fields.contains(.canvasID)
+                && (try? fields.decode(Bool.self, forKey: .canvasCleared)) == true
         }
     }
 
@@ -431,11 +436,15 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                         review = nil
                         preview = nil
                     }
-                    let (status, bytes) = try await link.request("/live/review", headers: [:], body: nil)
+                    let headers = canvasID.map { ["X-Live-Canvas-ID": $0.uuidString] } ?? [:]
+                    let (status, bytes) = try await link.request("/live/review", headers: headers, body: nil)
                     try Task.checkCancellation()
                     guard status == 200 else { throw URLError(.badServerResponse) }
                     let update = try JSONDecoder().decode(Update.self, from: bytes)
-                    if let page = update.canvas, let id = update.canvasID, id != canvasID {
+                    if update.canvasCleared {
+                        canvasID = nil
+                        canvas = nil
+                    } else if let page = update.canvas, let id = update.canvasID, id != canvasID {
                         canvasID = id
                         canvas = page
                     }

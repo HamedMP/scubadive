@@ -224,6 +224,40 @@ test("Mac polls relay only known review labels and inert canvas fields", async t
   assert.deepEqual(await poll({}),{status:200});
 });
 
+test("Canvas polls acknowledge only a received UUID and distinguish omission from Trash",async t=>{
+  const {hostBridge}=await relay();
+  const native=[];
+  let page={canvasID,canvas};
+  const host=hostBridge(key,undefined,undefined,true,async ()=>"v=0 answer",async command=>{
+    native.push(command);
+    if (!page) return {status:200,review,canvasCleared:true};
+    return command.knownCanvasID===page.canvasID ? {status:200} : {status:200,...page};
+  });
+  t.after(()=>host.onClose());
+  const {request,replies}=connect(host);
+  await request(1,{live:mac});
+  const path="/live/review";
+  await request(2,{path});
+  assert.deepEqual(replies.at(-1),{id:2,status:200,canvasID,canvas});
+  await request(3,{path,knownCanvasID:canvasID,canvasCleared:true});
+  assert.deepEqual(native.at(-1),{path,knownCanvasID:canvasID});
+  assert.deepEqual(replies.at(-1),{id:3,status:200});
+  // An old client, a fresh view or a missing acknowledgement still gets the full page.
+  await request(4,{path});
+  assert.deepEqual(replies.at(-1),{id:4,status:200,canvasID,canvas});
+  await request(5,{path,knownCanvasID:"invalid"});
+  assert.deepEqual(native.at(-1),{path});
+  assert.deepEqual(replies.at(-1),{id:5,status:200,canvasID,canvas});
+  page={canvasID:review.nonce,canvas:{...canvas,text:"More layers"}};
+  await request(6,{path,knownCanvasID:canvasID});
+  assert.deepEqual(replies.at(-1),{id:6,status:200,...page});
+  page=undefined;
+  await request(7,{path,knownCanvasID:review.nonce});
+  assert.deepEqual(replies.at(-1),{id:7,status:200,review,canvasCleared:true});
+  await request(8,{path});
+  assert.deepEqual(replies.at(-1),{id:8,status:200,review});
+});
+
 test("Canvas mirrors a green tree with layered fills, curves and stroke widths",async t=>{
   const poll=await reviewPolls(t);
   const trunk={kind:"box",x:47,y:30,x2:53,y2:56,label:"",color:"none",fill:"#974",width:0,d:""};

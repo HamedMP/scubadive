@@ -1235,10 +1235,16 @@ extension LiveSession {
                 result["review"] = ["nonce": review.id.uuidString, "text": review.title + "\n" + review.detail,
                                     "approve": review.approve, "preview": review.preview != nil] as JSON
             }
-            // The workspace can outlive a call. Only mirror a document issued in this phone session.
+            // Only mirror this call's page. Acknowledge by revision, not by
+            // sending once: a large review can defer delivery of the drawing.
+            let knownID = (message["knownCanvasID"] as? String).flatMap { UUID(uuidString: $0) }
             if let liveCanvas, LiveWorkspace.shared.canvas == liveCanvas.document {
-                result["canvasID"] = liveCanvas.id.uuidString
-                result["canvas"] = liveCanvas.document.phoneDocument
+                if knownID != liveCanvas.id {
+                    result["canvasID"] = liveCanvas.id.uuidString
+                    result["canvas"] = liveCanvas.document.phoneDocument
+                }
+            } else if knownID != nil {
+                result["canvasCleared"] = true
             }
             return result
         case "/live/frame":

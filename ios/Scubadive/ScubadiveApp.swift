@@ -43,21 +43,15 @@ struct DivePressStyle: ButtonStyle {
     }
 }
 
-struct DiveMask: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: 3, y: 19))
-        path.addCurve(to: CGPoint(x: 19, y: 6), control1: CGPoint(x: 3, y: 8), control2: CGPoint(x: 8, y: 6))
-        path.addLine(to: CGPoint(x: 21, y: 6))
-        path.addCurve(to: CGPoint(x: 37, y: 19), control1: CGPoint(x: 32, y: 6), control2: CGPoint(x: 37, y: 8))
-        path.addCurve(to: CGPoint(x: 27, y: 29), control1: CGPoint(x: 37, y: 25), control2: CGPoint(x: 33, y: 29))
-        path.addCurve(to: CGPoint(x: 20, y: 23), control1: CGPoint(x: 22, y: 29), control2: CGPoint(x: 22, y: 23))
-        path.addCurve(to: CGPoint(x: 13, y: 29), control1: CGPoint(x: 18, y: 23), control2: CGPoint(x: 18, y: 29))
-        path.addCurve(to: CGPoint(x: 3, y: 19), control1: CGPoint(x: 6, y: 29), control2: CGPoint(x: 3, y: 25))
-        path.closeSubpath()
-        path.move(to: CGPoint(x: 9, y: 17))
-        path.addQuadCurve(to: CGPoint(x: 15, y: 12), control: CGPoint(x: 9, y: 12))
-        return path.applying(CGAffineTransform(scaleX: rect.width / 40, y: rect.height / 36))
+struct ScubadiveAvatar: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image(uiImage: UIImage(named: "badge") ?? UIImage())
+            .renderingMode(.original).resizable().interpolation(.high).scaledToFit()
+            .frame(width: size, height: size)
+            .shadow(color: .black.opacity(0.18), radius: size * 0.1, y: size * 0.05)
+            .accessibilityHidden(true)
     }
 }
 
@@ -103,10 +97,7 @@ struct DiveView: View {
                 VStack(spacing: compact ? 10 : 22) {
                     HStack {
                         HStack(spacing: 7) {
-                            DiveMask()
-                                .stroke(style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                                .frame(width: 34, height: 30.6)
-                                .accessibilityHidden(true)
+                            ScubadiveAvatar(size: 32)
                             ViewThatFits(in: .horizontal) {
                                 Text("Scubadive").font(.title2.bold()).tracking(-0.7).fixedSize()
                                 Text("Scubadive").font(.headline).fixedSize()

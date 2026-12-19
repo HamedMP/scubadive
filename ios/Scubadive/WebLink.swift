@@ -174,6 +174,9 @@ final class WebLink: NSObject, Transport {
             guard let body, body.count <= LiveCall.bodyLimit else { throw URLError(.dataLengthExceedsMaximum) }
             let offer = try JSONDecoder().decode(LiveCall.Offer.self, from: body)
             message["live"] = Self.signedOffer(offer, pairingKey: secret)
+        } else if path == "/live/review", let known = headers["X-Live-Canvas-ID"],
+                  let id = UUID(uuidString: known) {
+            message["knownCanvasID"] = id.uuidString
         } else if path == "/live/preview" || path == "/live/decision" {
             guard let nonce = headers["X-Live-Nonce"], LiveCall.Review.validNonce(nonce) else {
                 throw URLError(.badURL)

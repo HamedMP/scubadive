@@ -146,13 +146,13 @@ import SwiftUI
                 case .history: LiveHistoryView().padding(18)
                 case .settings: LiveSettings(live: live, access: access).padding(18)
                 case .guide:
-                    SetupGuide(session: session, live: live, onSettings: { home.page = .settings },
+                    SetupGuide(session: session, live: live, visible: home.visible, onSettings: { home.page = .settings },
                                onPhone: { home.page = .phone }, onDone: { home.page = .live })
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background {
-            OceanBackdrop().overlay(Color(red: 0.01, green: 0.07, blue: 0.14)
+            OceanBackdrop(paused: !home.visible).overlay(Color(red: 0.01, green: 0.07, blue: 0.14)
                 .opacity(home.page == .phone || home.page == .history ? 0.52 : home.page == .settings ? 0.34 : home.page == .guide ? 0.25 : 0))
         }
         .overlay(alignment: .bottomTrailing) {
@@ -166,7 +166,7 @@ import SwiftUI
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 38, height: 38).clipShape(RoundedRectangle(cornerRadius: 9))
+                ScubadiveAvatar(size: 38)
                     .accessibilityHidden(true)
                 Text("Scubadive").font(.system(size: 19, weight: .semibold, design: .rounded))
             }.padding(.horizontal, 13).padding(.top, 15).padding(.bottom, 10)
@@ -227,7 +227,8 @@ import SwiftUI
 
     private var welcome: some View {
         VStack(spacing: 22) {
-            HomeBubble()
+            FloatingAvatar(size: 120, visible: home.visible)
+                .frame(width: 200, height: 154)
             Text(live.phase == .idle ? "What can I help with?" : "Scubadive Live")
                 .font(.system(size: 32, weight: .semibold, design: .rounded))
                 .tracking(-0.45).accessibilityAddTraits(.isHeader)
@@ -292,19 +293,21 @@ private struct HomeStartStyle: ButtonStyle {
     }
 }
 
-private struct HomeBubble: View {
+/// Home and setup share a compositor animation instead of scheduling
+/// two SwiftUI redraw timelines for a static image. Stop when occluded.
+struct FloatingAvatar: View {
+    let size: CGFloat
+    let visible: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var entered = Date()
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion)) { time in
-            let age = max(0, time.date.timeIntervalSince(entered))
-            let phase = reduceMotion ? 0.35 : (age / 5).truncatingRemainder(dividingBy: 1)
-            WaterBadge(phase: phase, pop: reduceMotion ? 1 : min(1, age / 0.48), speaking: false)
-                .scaleEffect(2)
-                .offset(y: reduceMotion ? 0 : sin(age * 1.6) * 2.5)
+        let avatar = ScubadiveAvatar(size: size).allowsHitTesting(false)
+        if visible && !reduceMotion {
+            avatar.phaseAnimator([false, true]) { image, raised in
+                image.offset(y: raised ? -2 : 2)
+            } animation: { _ in .easeInOut(duration: 2.2) }
+        } else {
+            avatar
         }
-        .frame(width: 200, height: 154)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }

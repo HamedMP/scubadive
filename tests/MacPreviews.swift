@@ -1,0 +1,45 @@
+
+// Appended to LiveHUD.swift for the preview build only.
+@main @MainActor struct MacPreviews {
+    static func main() async throws {
+        _ = NSApplication.shared
+        guard let url = Bundle.main.url(forResource: "LiveMask", withExtension: "png"),
+              NSImage(contentsOf: url)?.isValid == true else { throw CocoaError(.fileReadCorruptFile) }
+        let live = LiveSession.shared
+        live.previewReply()
+        let bubble = VStack(spacing: 0) {
+            ModeBubble(live: live).frame(width: 80, height: 72).padding(.bottom, -17).zIndex(1)
+            FloatingComposer(live: live).frame(width: 258, height: 44)
+            LiveCaptions(live: live).frame(width: 440, height: 100, alignment: .top)
+        }
+        .frame(width: 550, height: 262)
+        .background(OceanBackdrop()).clipped().environment(\.colorScheme, .dark)
+        try await save(bubble, name: "mac-bubble", width: 550, height: 262)
+
+        let page = LiveCanvas(title: "Weekend by the sea", text: "Catch the 8:15 train to the coast.",
+                              style: .checklist, items: ["Pack a mask and fins", "Download the tide chart",
+                                                        "Bring a dry bag", "Charge the camera"], drawing: [])
+        let note = LiveCanvasView(canvas: page, close: {}, clear: {}, resize: {}, export: { _, _ in })
+        try await save(note, name: "canvas", width: 345, height: 358)
+    }
+
+    private static func save(_ view: some View, name: String, width: CGFloat, height: CGFloat) async throws {
+        let host = NSHostingView(rootView: view.frame(width: width, height: height))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.contentView = host
+        defer { window.contentView = nil }
+        try await Task.sleep(for: .milliseconds(900))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]), png.count > 4096 else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        try png.write(to: URL(fileURLWithPath: "target/previews/" + name + ".png"))
+    }
+}

@@ -40,6 +40,7 @@ ditto -c -k --norsrc "$stage" "$work/$archive"
 ditto -x -k "$work/$archive" "$work/check"
 app="$work/check/Scubadive.app"
 codesign --verify --deep --strict "$app"
+cmp web/shots/badge.png "$app/Contents/Resources/LiveMask.png"
 for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen; do
     binary="$app/Contents/MacOS/$tool"
     test -x "$binary"

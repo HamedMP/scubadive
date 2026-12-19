@@ -167,7 +167,7 @@ struct PhoneCanvasCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(verbatim: page.title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
             if !page.drawing.isEmpty {
-                diagram.aspectRatio(100.0 / 60, contentMode: .fit)
+                diagram.aspectRatio(104.0 / 64, contentMode: .fit)
             }
             if !page.text.isEmpty {
                 Text(verbatim: page.text).lineSpacing(3)
@@ -188,10 +188,10 @@ struct PhoneCanvasCard: View {
 
     private var diagram: some View {
         Canvas { context, size in
-            let scale = min(size.width / 100, size.height / 60)
+            let scale = min(size.width / 104, size.height / 64)
             guard scale > 0 else { return }
             context.translateBy(x: (size.width - 100 * scale) / 2, y: (size.height - 60 * scale) / 2)
-            context.clip(to: Path(CGRect(x: 0, y: 0, width: 100 * scale, height: 60 * scale)))
+            context.clip(to: Path(CGRect(x: -2 * scale, y: -2 * scale, width: 104 * scale, height: 64 * scale)))
             for item in page.drawing {
                 let a = CGPoint(x: CGFloat(item.x) * scale, y: CGFloat(item.y) * scale)
                 let b = CGPoint(x: CGFloat(item.x2) * scale, y: CGFloat(item.y2) * scale)
@@ -220,7 +220,8 @@ struct PhoneCanvasCard: View {
                 case .box, .oval, .label:
                     let bounds = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
                     let shape = item.kind == .oval ? Path(ellipseIn: bounds) : Path(roundedRect: bounds, cornerRadius: 2 * scale)
-                    context.fill(shape, with: .color(item.fill.color))
+                    let fill = item.kind == .label && item.fill == .none ? Color.white : item.fill.color
+                    context.fill(shape, with: .color(fill))
                     if item.kind != .label && item.width > 0 {
                         context.stroke(shape, with: .color(ink), style: style)
                     }

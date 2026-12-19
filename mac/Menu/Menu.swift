@@ -209,10 +209,7 @@ struct MenuApp: App {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Image(nsImage: session.online ? DiveMask.paired : DiveMask.idle)
-                    .renderingMode(.template)
-                    .foregroundStyle(.cyan)
-                    .accessibilityHidden(true)
+                ScubadiveAvatar(size: 26)
                 Text("Scubadive").font(.title3.bold())
                 Spacer()
                 if session.dryRun {

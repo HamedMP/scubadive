@@ -28,6 +28,15 @@ jobs:
             -configuration Debug -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Check Live in a fresh iPhone simulator
+        run: ./tests/ios-live-preview.sh "$RUNNER_TEMP/DerivedData/Build/Products/Debug-iphonesimulator/Scubadive.app"
+      - name: Save synthetic iPhone previews
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iPhone-Previews
+          path: target/previews/iphone-live.png
+          retention-days: 7
+          if-no-files-found: error
 
   checks:
     name: ${{ matrix.name }}
@@ -91,6 +100,17 @@ jobs:
       - name: Build, package and verify the Mac app
         if: runner.os == 'macOS'
         run: ./scripts/package-mac.sh
+      - name: Render the floating controls and Canvas offline
+        if: runner.os == 'macOS'
+        run: ./tests/mac-previews.sh
+      - name: Save synthetic Mac previews
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Mac-Previews
+          path: target/previews/*.png
+          retention-days: 7
+          if-no-files-found: error
       - name: Save ad hoc signed build
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

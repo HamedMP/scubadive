@@ -19,7 +19,8 @@ type CanvasMark = {
 };
 type LiveCanvas = {title:string; text:string; style:"numbered" | "checklist"; items:string[]; drawing:CanvasMark[]};
 export type LiveControl =
-  | {path: "/live/review" | "/live/frame" | "/live/end"}
+  | {path: "/live/review"; knownCanvasID?:string}
+  | {path: "/live/frame" | "/live/end"}
   | {path: "/live/preview"; nonce:string}
   | {path: "/live/decision"; nonce:string; approved:boolean};
 export type Command =
@@ -35,7 +36,7 @@ export type Reply =
   | { screen: boolean }
   | { unpaired: true }
   | { id: number; status: number; live?: { sdp: string }; review?: LiveReview; canvas?: LiveCanvas; canvasID?: string;
-      session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
+      canvasCleared?:boolean; session?: Session; skydive?: boolean; input?: boolean; voiceTools?: boolean };
 
 const secret = /^[0-9a-f]{64}$/;
 const nonce = /^[0-9a-f]{32}$/;
@@ -159,8 +160,12 @@ function readMark(raw:unknown): CanvasMark {
     ...(fill !== undefined && {fill}), ...(width !== undefined && {width}), ...(d !== undefined && {d})};
 }
 
+function validCanvasID(value:unknown): value is string {
+  return typeof value === "string" && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(value);
+}
+
 export function readCanvas(raw:unknown, canvasID:unknown): {canvas:LiveCanvas; canvasID:string} {
-  valid(typeof canvasID === "string" && /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(canvasID));
+  valid(validCanvasID(canvasID));
   object(raw);
   const title = canvasText(raw.title,180), text = canvasText(raw.text,8192,true);
   const {style} = raw;
@@ -191,7 +196,9 @@ export function readRequest(value: unknown): RequestMessage {
       valid(mode === undefined || mode === "mac" || mode === "macHandsFree");
       return {id, key, path, live: {sdp, hint, ts, mac, ...(mode ? {mode} : {})}};
     }
-    case "/live/review": case "/live/frame": case "/live/end":
+    case "/live/review":
+      return validCanvasID(value.knownCanvasID) ? {id,key,path,knownCanvasID:value.knownCanvasID} : {id,key,path};
+    case "/live/frame": case "/live/end":
       return {id,key,path};
     case "/live/preview":
       reviewNonce(value.nonce);

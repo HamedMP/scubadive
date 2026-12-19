@@ -36,7 +36,6 @@ header {
   gap: 8px;
 }
 h1 { margin: 0; gap: 7px; font-size: 1.25rem; letter-spacing: -.05em; }
-h1 svg { width: 34px; }
 #link { gap: 7px; font-size: .79rem; font-weight: 600; }
 #link::before {
   content: "";
@@ -287,7 +286,7 @@ body::before {content:"";position:fixed;inset:0 0 auto;pointer-events:none;heigh
 #water[aria-pressed="true"] {background:#9dfbe6;color:#002832}
 body:not(.landing) #water, body:has(#confirm:not([hidden])) #water, body.connected #water {display:none}
 body:not(.landing) #motion,body.connected #motion,body:has(#confirm:not([hidden])) #motion {margin-left:auto}
-@media (max-width:395px) {h1{font-size:19px} h1 svg{width:28px} #link{font-size:12px} }
+@media (max-width:395px) {h1{font-size:19px} header h1 img{width:28px;height:28px} #link{font-size:12px} }
 
 /* Keep the root opaque for iOS chrome sampling. Only the controls are inset. */
 @supports (-webkit-touch-callout: none) {

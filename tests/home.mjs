@@ -96,6 +96,9 @@ try {
     if(mobile) {
       await page.locator("#entry").waitFor();
       assert.equal(await page.locator("#surface").count(),0);
+      const icon = page.locator("header h1 img");
+      assert.equal(await icon.getAttribute("src"),"/favicon.svg");
+      await icon.evaluate(img=>img.decode());
       await page.getByText("Explore Scubadive",{exact:true}).click();
     }
     await page.locator('#motion[aria-label="Play ocean animation"]').waitFor();
@@ -113,6 +116,8 @@ try {
     await page.locator('#motion[aria-label="Pause ocean animation"]').waitFor();
     await page.locator("#motion").click();
     await checkHeadline(page,width);
+    assert.equal(await page.locator("#shot[src],.paper img[src],.devices img[src]").count(),0,
+      "Below-the-fold screenshots should wait until the visitor approaches them");
     await page.locator("#site .dive").click();
     await page.waitForFunction(()=>getComputedStyle(document.getElementById("surface")).opacity==="0");
     const header = page.locator("#site .horizon.submerged");
@@ -127,10 +132,14 @@ try {
         assert.ok(rect.width>=44&&rect.height>=44&&rect.x>=0&&rect.x+rect.width<=width);
       }
     }
-    for(const badge of await page.locator(".glass,.demo-head img").all()) {
+    const badges = page.locator("#site .brand img,.voice-sample img,.glass,.demo-head img");
+    assert.equal(await badges.count(),5);
+    for(const badge of await badges.all()) {
       assert.equal(await badge.getAttribute("src"),"/shots/badge.png");
       await badge.scrollIntoViewIfNeeded();
       await badge.evaluate(img=>img.decode());
+      assert.ok(await badge.evaluate(img=>img.naturalWidth===img.naturalHeight && img.width===img.height),
+        "App avatar must retain its square aspect ratio");
     }
     assert.equal(await page.locator(".glass").evaluate(el=>getComputedStyle(el).animationName),"none");
     assert.ok(await page.locator(".live-demo li").evaluateAll(rows=>rows.every(row=>getComputedStyle(row).opacity==="1")));
@@ -163,6 +172,7 @@ try {
     }
     for (const image of await page.locator(".paper img,.devices img").all()) {
       await image.scrollIntoViewIfNeeded();
+      await image.waitFor({state:"visible"});
       await image.evaluate(img=>img.decode());
     }
     const links=await page.locator("#guides a").evaluateAll(anchors=>anchors.map(a=>a.pathname));
@@ -192,6 +202,9 @@ try {
   };
   await diveTo(1);
   await page.locator(".horizon.submerged").waitFor();
+  for (const selector of ["#surface","#meniscus"]) {
+    assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).animationPlayState),"paused");
+  }
   assert.ok(await page.locator(".visor").isHidden());
   await diveTo(.65);
   await page.locator(".descent.in-view .visor").waitFor();
