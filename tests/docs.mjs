@@ -23,7 +23,7 @@ try {
     page.on("response",response=>{if(response.status()>=400) errors.push(response.url())});
     if(!process.env.DOCS_ORIGIN) await page.route("**/*",route=>{
       const path=new URL(route.request().url()).pathname;
-      if(!/^\/docs(?:\/[a-z.-]+)?$|^\/(?:favicon\.svg|scubadive-live\.jpg|shots\/[a-z-]+\.png)$/.test(path))return route.abort();
+      if(!/^\/docs(?:\/[a-z.-]+)?$|^\/(?:favicon\.svg|apple-touch-icon\.png|scubadive-live\.jpg|shots\/[a-z-]+\.png)$/.test(path))return route.abort();
       return route.fulfill({path:root+path+(path.includes(".")?"":".html")});
     });
     for(const entry of pages) {

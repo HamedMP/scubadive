@@ -30,13 +30,15 @@ try {
   // Render the same app icon at avatar and browser sizes. Apple supplies
   // the corner mask for Home Screen icons, but the in-app image needs it too.
   const source = (await readFile(icon+"/AppIcon.png")).toString("base64");
-  async function avatar(size) {
+  async function avatar(size, {rounded = true} = {}) {
     await page.setViewportSize({width:size,height:size});
     await page.setContent('<style>body{margin:0}img{display:block;width:100%;border-radius:23%}@supports(corner-shape:squircle){img{border-radius:35%;corner-shape:squircle}}</style><img alt="" src="data:image/png;base64,'+source+'">');
     await page.locator("img").evaluate(img=>img.decode());
+    if (!rounded) await page.locator('img').evaluate(img=>img.style.borderRadius='0');
     return page.screenshot({omitBackground:true});
   }
   await writeFile("web/shots/badge.png",await avatar(512));
+  await writeFile("web/apple-touch-icon.png",await avatar(180,{rounded:false}));
   const png = await avatar(32);
   const header = Buffer.from("00000100010020200000010020000000000016000000","hex");
   header.writeUInt32LE(png.length,14);

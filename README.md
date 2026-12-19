@@ -45,7 +45,7 @@ Click the floating mask to switch between typing and speaking. Use the speaker b
 <table>
 <tr>
 <td width="50%" align="center"><img src="docs/images/mac-notch.png" alt="Expanded MacBook notch with Start Live, Settings and more controls"><br><sub><strong>Hover to start Live</strong></sub></td>
-<td width="50%" align="center"><img src="docs/images/mac-notch-phone.png" alt="Active iPhone call in the notch with microphone, speaker, stop, screen sharing and time remaining"><br><sub><strong>Manage a paired iPhone call</strong></sub></td>
+<td width="50%" align="center"><img src="docs/images/mac-notch-phone.png" alt="Active iPhone call in the notch with microphone, speaker, stop, screen sharing and call timer"><br><sub><strong>Manage a paired iPhone call</strong></sub></td>
 </tr>
 </table>
 

@@ -27,6 +27,7 @@ for _ in {1..60}; do
         grep -qx PASS "$result" || { echo "Live simulator checks failed"; exit 1; }
         sleep 4
         xcrun simctl io "$sim" screenshot target/previews/iphone-live.png
+        swift tests/CheckAvatar.swift target/previews/iphone-live.png
         exit 0
     fi
     sleep 1

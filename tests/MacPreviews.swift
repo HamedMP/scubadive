@@ -1,11 +1,29 @@
 
 // Appended to LiveHUD.swift for the preview build only.
+enum PreviewKeyStore: LiveKeyStore {
+    static let presence = LiveKeychain.Presence.saved
+    static func save(_ value: String) throws { fatalError("Unexpected save") }
+    static func load() throws -> String { fatalError("Unexpected read") }
+    static func forget() throws { fatalError("Unexpected delete") }
+}
+
 @main @MainActor struct MacPreviews {
+    nonisolated static var assistant: Bool { CommandLine.arguments.contains("--assistant") }
+
     static func main() async throws {
         _ = NSApplication.shared
         guard let url = Bundle.main.url(forResource: "LiveMask", withExtension: "png"),
               NSImage(contentsOf: url)?.isValid == true else { throw CocoaError(.fileReadCorruptFile) }
         let live = LiveSession.shared
+        let home = ScubadiveHome.shared
+        let pages: [(ScubadiveHome.Page, String)] = assistant ? [(.settings, "mac-settings")]
+            : [(.phone, "phone"), (.history, "history"), (.settings, "settings")]
+        for (page, name) in pages {
+            home.page = page
+            let root = HomeView(home: home, session: .shared, live: live, access: home.access)
+            try await save(root, name: name, width: 920, height: 640)
+        }
+        guard !assistant else { return }
         live.previewReply()
         let bubble = VStack(spacing: 0) {
             ModeBubble(live: live).frame(width: 80, height: 72).padding(.bottom, -17).zIndex(1)

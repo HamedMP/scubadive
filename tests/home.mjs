@@ -132,6 +132,13 @@ try {
         assert.ok(rect.width>=44&&rect.height>=44&&rect.x>=0&&rect.x+rect.width<=width);
       }
     }
+    const touchIcon = await page.locator('link[rel="apple-touch-icon"]').evaluate(async link => {
+      const img = new Image();
+      img.src = link.href;
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    });
+    assert.deepEqual(touchIcon, [180,180]);
     const badges = page.locator("#site .brand img,.voice-sample img,.glass,.demo-head img");
     assert.equal(await badges.count(),5);
     for(const badge of await badges.all()) {

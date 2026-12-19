@@ -28,7 +28,7 @@ for(const [file,info] of Object.entries(metafile.outputs)){
   if(info.entryPoint) html=html.replaceAll("/"+basename(info.entryPoint),"/"+basename(file));
 }
 await writeFile(outdir+"/index.html",html);
-for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","underwater-v1.jpg","scubadive-live.jpg","surface.jpg","waterline.svg","waterline-edge.svg"]){
+for(const file of ["_headers","_redirects","privacy.html","support.html","help.css","worklet.js","favicon.ico","favicon.svg","apple-touch-icon.png","underwater-v1.jpg","scubadive-live.jpg","surface.jpg","waterline.svg","waterline-edge.svg"]){
   await copyFile("web/"+file,outdir+"/"+file);
 }
 

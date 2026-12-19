@@ -79,7 +79,8 @@ function template(page,i,list) {
 <meta property="og:description" content="${esc(intro)}">
 <meta property="og:image" content="${origin}/scubadive-live.jpg">
 <link rel="alternate" type="text/markdown" href="${path}.md">
-<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/docs/guide.css">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/docs/guide.css">
 <script type="module" src="/docs/guide.js"></script>
 </head><body>
 <a class="skip" href="#main">Skip to content</a>
