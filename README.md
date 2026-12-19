@@ -51,14 +51,14 @@ Click the floating mask to switch between typing and speaking. Use the speaker b
 
 Choose **Automatic**, **Menu bar only**, **Bubble only** or **App only** in **Settings → Shortcuts**. Automatic uses the notch on a MacBook and a floating mask on displays without one. The launcher can follow you to another display. Screen sharing still uses the primary display.
 
-Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with **⌃ ⌥ M**, and end Live with **⌃ ⌥ Esc**. If macOS already uses Control + Space, choose **⌃ ⌥ Space** instead.
+Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with **⌃ ⌥ M**, and end Live with **⌃ ⌥ Esc**. In Mac preview build 47, change any of the four shortcuts in **Settings → Shortcuts**.
 
 ## What you can do
 
 - **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A mint pointer shows where Scubadive is acting. Move your mouse to take over.
 - **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. For [iPhone control](docs/pages/phone-live.md), enable Hands-free separately on both devices.
 - **Draw over your work.** Ask for a diagram, a checklist or a mark on the screen. In Mac build 39, [Canvas](docs/pages/canvas.md) draws [layered illustrations](docs/images/green-tree.svg) with RGB colors, filled curves and labels. Sketch on top with the pen, then save an SVG. You can also write and draw without a call.
-- **Pick up where you left off.** In Mac preview build 46, press **Option + S** to hand a selection to Live. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.
+- **Pick up where you left off.** In Mac preview build 47, press **Control + S** to hand a selection to Live. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.
 - **Use direct tools.** Check free space, search filenames, run an Apple Shortcut or [connect Gmail and Calendar](docs/google-tools.md) for read-only lookups.
 - **Speak and read the reply.** Choose **Talk & read** on Mac or iPhone preview build 21. Your mic stays on and Live answers in text.
 - **Read in the background.** Opt into a separate reader for approved public pages while your foreground app stays put.

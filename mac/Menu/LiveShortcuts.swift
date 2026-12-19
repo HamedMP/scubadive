@@ -3,33 +3,115 @@ import Carbon.HIToolbox
 import SwiftUI
 import Combine
 
-private enum LiveShortcut: String, CaseIterable {
-    case start = "Start or stop Live"
-    case handoff = "Hand off at cursor"
-    case mute = "Mute or unmute"
-    case stop = "End Live"
+enum LiveShortcut: String, CaseIterable, Codable {
+    case start, handoff, mute, stop
 
-    var keyCode: UInt32 {
+    var title: String {
         switch self {
-        case .start: return UInt32(kVK_Space)
-        case .handoff: return UInt32(kVK_ANSI_S)
-        case .mute: return UInt32(kVK_ANSI_M)
-        case .stop: return UInt32(kVK_Escape)
+        case .start: return "Start or stop Live"
+        case .handoff: return "Hand off at cursor"
+        case .mute: return "Mute or unmute"
+        case .stop: return "End Live"
         }
     }
 
-    func modifiers(alternateStart: Bool, alternateHandoff: Bool) -> UInt32 {
-        if self == .handoff && !alternateHandoff { return UInt32(optionKey) }
-        return UInt32(controlKey) | (self == .start && !alternateStart ? 0 : UInt32(optionKey))
+    var standard: LiveKey {
+        switch self {
+        case .start: return LiveKey(kVK_Space, controlKey)
+        case .handoff: return LiveKey(kVK_ANSI_S, controlKey)
+        case .mute: return LiveKey(kVK_ANSI_M, controlKey | optionKey)
+        case .stop: return LiveKey(kVK_Escape, controlKey | optionKey)
+        }
+    }
+}
+
+struct LiveKey: Hashable, Codable {
+    let code: UInt32
+    let modifiers: UInt32
+
+    init(_ code: Int, _ modifiers: Int) {
+        self.code = UInt32(code)
+        self.modifiers = UInt32(modifiers)
     }
 
-    func displayName(alternateStart: Bool, alternateHandoff: Bool) -> String {
-        switch self {
-        case .start: return alternateStart ? "Control + Option + Space" : "Control + Space"
-        case .handoff: return alternateHandoff ? "Control + Option + S" : "Option + S"
-        case .mute: return "Control + Option + M"
-        case .stop: return "Control + Option + Escape"
+    init(_ event: NSEvent) {
+        let flags = event.modifierFlags
+        var bits = 0
+        if flags.contains(.control) { bits |= controlKey }
+        if flags.contains(.option) { bits |= optionKey }
+        if flags.contains(.shift) { bits |= shiftKey }
+        if flags.contains(.command) { bits |= cmdKey }
+        self.init(Int(event.keyCode), bits)
+    }
+
+    private var name: String? {
+        switch Int(code) {
+        case kVK_Space: return "Space"
+        case kVK_Escape: return "Esc"
+        case kVK_Return: return "Return"
+        case kVK_Delete: return "Delete"
+        case kVK_Tab: return "Tab"
+        case kVK_LeftArrow: return "←"
+        case kVK_RightArrow: return "→"
+        case kVK_DownArrow: return "↓"
+        case kVK_UpArrow: return "↑"
+        default: break
         }
+        let functionKeys = [kVK_F1,kVK_F2,kVK_F3,kVK_F4,kVK_F5,kVK_F6,kVK_F7,kVK_F8,kVK_F9,kVK_F10,
+                            kVK_F11,kVK_F12,kVK_F13,kVK_F14,kVK_F15,kVK_F16,kVK_F17,kVK_F18,kVK_F19,kVK_F20]
+        if let index = functionKeys.firstIndex(of: Int(code)) { return "F\(index + 1)" }
+        guard code < 128, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+            isARepeat: false, keyCode: UInt16(code)),
+            let text = event.characters(byApplyingModifiers: []), text.count == 1,
+            text.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .privateUse })
+        else { return nil }
+        return text.uppercased()
+    }
+
+    var valid: Bool {
+        modifiers & UInt32(controlKey | optionKey | cmdKey) != 0 &&
+            modifiers & ~UInt32(controlKey | optionKey | cmdKey | shiftKey) == 0 && name != nil
+    }
+
+    var label: String {
+        var prefix = ""
+        for (flag, symbol) in [(controlKey, "⌃"), (optionKey, "⌥"), (shiftKey, "⇧"), (cmdKey, "⌘")] {
+            if modifiers & UInt32(flag) != 0 { prefix += symbol }
+        }
+        return prefix + (name ?? "?")
+    }
+}
+
+struct LiveBindings: Equatable {
+    private static let key = "live.shortcuts.bindings"
+    private var keys: [LiveShortcut: LiveKey] = [:]
+    subscript(action: LiveShortcut) -> LiveKey { keys[action] ?? action.standard }
+
+    init() {}
+    init(defaults: UserDefaults) {
+        if let data = defaults.data(forKey: Self.key),
+           let saved = try? JSONDecoder().decode([LiveShortcut: LiveKey].self, from: data) {
+            keys = saved
+            let all = LiveShortcut.allCases.map { self[$0] }
+            if !all.allSatisfy(\.valid) || Set(all).count != all.count { keys = [:] }
+        } else {
+            if defaults.bool(forKey: "live.shortcuts.alternateStart") { keys[.start] = LiveKey(kVK_Space, controlKey | optionKey) }
+            if defaults.bool(forKey: "live.shortcuts.controlOptionS") { keys[.handoff] = LiveKey(kVK_ANSI_S, controlKey | optionKey) }
+        }
+    }
+
+    func save(to defaults: UserDefaults) {
+        if let data = try? JSONEncoder().encode(keys) { defaults.set(data, forKey: Self.key) }
+    }
+
+    mutating func assign(_ key: LiveKey, to action: LiveShortcut) -> String? {
+        guard key.valid else { return "Include Control, Option or Command with a key." }
+        if let other = LiveShortcut.allCases.first(where: { $0 != action && self[$0] == key }) {
+            return "\(key.label) is already used for \(other.title)."
+        }
+        keys[action] = key
+        return nil
     }
 }
 
@@ -55,7 +137,6 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
 @MainActor final class LiveShortcuts: ObservableObject {
     static let shared = LiveShortcuts()
     private static let enabledKey = "live.shortcuts.enabled"
-    private static let alternateKey = "live.shortcuts.alternateStart"
 
     @Published var enabled = UserDefaults.standard.bool(forKey: LiveShortcuts.enabledKey) {
         didSet {
@@ -63,18 +144,84 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             update()
         }
     }
-    @Published var alternateStart = UserDefaults.standard.bool(forKey: LiveShortcuts.alternateKey) {
-        didSet {
-            UserDefaults.standard.set(alternateStart, forKey: Self.alternateKey)
-            update()
+    @Published fileprivate private(set) var bindings = LiveBindings(defaults: .standard)
+    @Published fileprivate private(set) var recording: LiveShortcut?
+    @Published fileprivate private(set) var shortcutError = ""
+    private var monitor: Any?
+    private weak var recordingWindow: NSWindow?
+
+    fileprivate func record(_ action: LiveShortcut) {
+        let cancel = recording == action
+        cancelRecording()
+        shortcutError = ""
+        guard !cancel, let window = NSApp.keyWindow else { return }
+        recording = action
+        recordingWindow = window
+        // Only this app's active settings window gets a local monitor. It
+        // never observes keys in other apps.
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let handled = MainActor.assumeIsolated {
+                guard let self, self.recording != nil else { return false }
+                guard event.type == .keyDown, self.recordingWindow?.isKeyWindow == true,
+                      event.window === self.recordingWindow else {
+                    self.cancelRecording()
+                    return false
+                }
+                if !event.isARepeat { self.accept(LiveKey(event)) }
+                return true
+            }
+            return handled ? nil : event
         }
     }
-    private static let handoffKey = "live.shortcuts.controlOptionS"
-    @Published var alternateHandoff = UserDefaults.standard.bool(forKey: LiveShortcuts.handoffKey) {
-        didSet {
-            UserDefaults.standard.set(alternateHandoff, forKey: Self.handoffKey)
-            update()
+
+    fileprivate func cancelRecording() {
+        recording = nil
+        recordingWindow = nil
+        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+    }
+
+    private func accept(_ key: LiveKey) {
+        guard let action = recording else { return }
+        cancelRecording()
+        if key.code == UInt32(kVK_Escape) && key.modifiers == 0 { return }
+        var edited = bindings
+        if let error = edited.assign(key, to: action) { shortcutError = error; return }
+        apply(edited)
+    }
+
+    fileprivate func reset() {
+        cancelRecording()
+        apply(LiveBindings())
+    }
+
+    private func apply(_ edited: LiveBindings) {
+        shortcutError = ""
+        // Probe new combinations before changing preferences, including
+        // call-only keys that are currently inactive. Never claim a taken key.
+        let active = Set(registrations.values.map { bindings[$0.0] })
+        for action in LiveShortcut.allCases where edited[action] != bindings[action] {
+            let key = edited[action]
+            guard !active.contains(key) else { continue }
+            serial &+= 1
+            var ref: EventHotKeyRef?
+            let id = EventHotKeyID(signature: shortcutSignature, id: serial)
+            guard RegisterEventHotKey(key.code, key.modifiers, id, GetApplicationEventTarget(), 0, &ref) == noErr,
+                  let ref else {
+                shortcutError = "\(key.label) is unavailable. Try another shortcut."
+                return
+            }
+            UnregisterEventHotKey(ref)
         }
+        let previous = bindings
+        bindings = edited
+        update()
+        if let blocked = unavailable.first(where: { edited[$0] != previous[$0] }) {
+            bindings = previous
+            update()
+            shortcutError = "\(edited[blocked].label) is unavailable. Your previous shortcut is unchanged."
+            return
+        }
+        edited.save(to: .standard)
     }
 
     @Published fileprivate private(set) var unavailable = Set<LiveShortcut>()
@@ -122,6 +269,7 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
     }
 
     private func unregister() {
+        cancelRecording()
         LiveHandoff.shared.dismiss()
         wakeCheck?.cancel()
         wakeCheck = nil
@@ -182,9 +330,9 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             // Old events cannot match after suspend or a settings change.
             serial &+= 1
             let key = EventHotKeyID(signature: shortcutSignature, id: serial)
-            let modifiers = shortcut.modifiers(alternateStart: alternateStart, alternateHandoff: alternateHandoff)
+            let binding = bindings[shortcut]
             var ref: EventHotKeyRef?
-            if RegisterEventHotKey(shortcut.keyCode, modifiers, key, target, 0, &ref) == noErr, let ref {
+            if RegisterEventHotKey(binding.code, binding.modifiers, key, target, 0, &ref) == noErr, let ref {
                 registrations[serial] = (shortcut, ref)
             } else {
                 failed.insert(shortcut)
@@ -203,6 +351,11 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
         }
         guard pressedIDs.insert(id).inserted, desktopActive else { return noErr }
         let live = LiveSession.shared
+        if let recording, recordingWindow?.isKeyWindow == true {
+            cancelRecording()
+            if action != recording { shortcutError = "Already used for \(action.title)." }
+            return noErr
+        }
         switch action {
         case .start:
             guard enabled else { return noErr }
@@ -255,32 +408,40 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
             Text("Starting Live can turn on your microphone, use your sharing settings and incur OpenAI API charges.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(LiveShortcut.allCases, id: \.self) { action in
-                LabeledContent(action.rawValue) {
+                LabeledContent(action.title) {
                     HStack(spacing: 8) {
                         if shortcuts.unavailable.contains(action) {
                             Label("Unavailable", systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                         }
-                        if action == .handoff {
-                            Picker("Hand off at cursor", selection: $shortcuts.alternateHandoff) {
-                                Text("Option + S").tag(false)
-                                Text("Control + Option + S").tag(true)
-                            }.labelsHidden().fixedSize()
-                        } else {
-                            Text(action.displayName(alternateStart: shortcuts.alternateStart, alternateHandoff: shortcuts.alternateHandoff))
+                        Button {
+                            shortcuts.record(action)
+                        } label: {
+                            Text(shortcuts.recording == action ? "Press keys…" : shortcuts.bindings[action].label)
+                                .font(.system(size: 13, weight: .medium, design: .rounded))
+                                .frame(minWidth: 105, minHeight: 21)
                         }
+                        .buttonStyle(.bordered)
+                        .tint(shortcuts.recording == action ? .mint : nil)
+                        .accessibilityLabel("Change shortcut for \(action.title)")
+                        .accessibilityValue(shortcuts.recording == action ? "Recording" : shortcuts.bindings[action].label)
                     }
                 }
-                .opacity((action == .start || action == .handoff) && !shortcuts.enabled ? 0.65 : 1)
             }
-            Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
+            if !shortcuts.shortcutError.isEmpty {
+                Text(shortcuts.shortcutError).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Click a shortcut, then press a key with Control, Option or Command. Escape cancels. Shortcuts can override keys used in other apps.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if shortcuts.enabled {
-                Text("Open the composer beside your cursor. Review any selection before sending. Choose Control + Option + S to keep Option + S available for typing symbols.")
+            HStack {
+                Text("Mute and End Live work globally during a call, even when the start shortcut is off.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Toggle("Use Control + Option + Space to start or stop", isOn: $shortcuts.alternateStart)
-                Text("Control + Space may switch keyboard input sources on your Mac. Choose the alternative above to keep that shortcut.")
-                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Restore defaults") { shortcuts.reset() }
+            }
+            .onDisappear { shortcuts.cancelRecording() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+                shortcuts.cancelRecording()
             }
             if !shortcuts.unavailable.isEmpty {
                 Text("macOS or another app may be using an unavailable shortcut. Check Keyboard Shortcuts in System Settings. Call controls retry when Live starts.")

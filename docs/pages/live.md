@@ -61,16 +61,18 @@ After ending Live, turn off **Save future sessions** to stop adding entries. Exi
 
 ## Mac keyboard shortcuts
 
-Go to **Settings → Shortcuts** to turn on **Enable global shortcuts for Live and handoff**. Starting can activate your microphone, use the sharing options you chose and bill your OpenAI project. The start shortcut stays off until you enable it. If macOS uses Control + Space to switch input sources, choose Control + Option + Space instead.
+Go to **Settings → Shortcuts** to turn on **Enable global shortcuts for Live and handoff**. Starting can activate your microphone, use the sharing options you chose and bill your OpenAI project. The start shortcut stays off until you enable it.
 
-| Action | Keys |
+In Mac preview build 47, click any shortcut and press a new combination with Control, Option or Command. Escape cancels. Scubadive saves changes immediately and checks for duplicates and unavailable global shortcuts. A global shortcut can still override an app’s local shortcut. **Restore defaults** resets all four together.
+
+| Action | Default shortcut |
 | --- | --- |
 | Start or stop Live (Mac preview build 32) | Control + Space |
-| Hand off at the cursor (Mac preview build 46) | Option + S or Control + Option + S |
+| Hand off at the cursor (Mac preview build 47) | Control + S |
 | Mute or unmute during a call | Control + Option + M |
 | End Live | Control + Option + Escape |
 
-Select text in a supported editor and press **Option + S**. Review the selection and type your request. Return sends it to Live. Escape closes the draft. A small mask appears beside the caret while Live works. Click it to end the call. If your keyboard uses Option + S to type a symbol, choose **Control + Option + S** in the handoff menu.
+Select text in a supported editor and press **Control + S**. Review the selection and type your request. Return sends it to Live. Escape closes the draft. A small mask appears beside the caret while Live works. Click it to end the call. If you use Control + S in a terminal, choose a different handoff shortcut.
 
 Keep Scubadive running to use the shortcuts in other apps. Mute and End Live register during a call even if you leave the start shortcut off. If a shortcut is unavailable, check for conflicts in macOS Keyboard settings and choose **Retry shortcuts**. You can still use the bubble.
 

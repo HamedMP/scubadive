@@ -68,7 +68,7 @@ History is stored locally. Optional memory lookups can share matching requests w
 
 **Recall.** If enabled, Live can also search recent requests in saved History from the past 30 days. Matching text from all sources can go to OpenAI, up to two matches per lookup and four distinct results per call. Mac control from a paired phone requires a separate memory grant for that pairing.
 
-**Cursor handoff.** Option + S uses Accessibility to preview supported selections. Edit or remove the selection before sending your request to OpenAI. Sharing and History settings still apply.
+**Cursor handoff.** The handoff shortcut (Control + S by default) uses Accessibility to preview supported selections. Edit or remove the selection before sending your request to OpenAI. Sharing and History settings still apply.
 
 **Direct tools.** During screen-enabled Mac calls, Live can query system facts including Wi-Fi name when available. The Mac can share matching filenames or run a named Apple Shortcut after local approval. Shortcuts can change files or send data. When you connect Google, each approved lookup shares up to 25 primary calendar event titles and times or five Gmail senders, subjects and dates with OpenAI. Google receives your query. Gmail search requires read-only mailbox access. Google credentials stay in Mac Keychain. Phone access requires separate permission.
 

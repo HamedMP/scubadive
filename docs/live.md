@@ -12,7 +12,7 @@ In **Settings → Live**, enter your OpenAI API key and choose **Save in Keychai
 
 **Mac build 19 preview.** Calls started on the Mac share the primary screen by default. With the required permissions, OpenAI receives live video and can request snapshots. Hide private windows and notifications before starting. Review is on by default. Build 23 offers optional routine actions below. For voice only, turn off **Share primary screen and allow actions** before you start. Scubadive remembers your choice. This setting is separate from sharing with a paired phone.
 
-On Mac, **Settings → Shortcuts** lets you opt in to starting and stopping Live with **Control + Space** or **Control + Option + Space** from another app. Starting this way can turn on your microphone, use your sharing settings and incur charges. During a call, **Control + Option + M** toggles mute and **Control + Option + Escape** ends Live.
+On Mac, **Settings → Shortcuts** lets you opt in to starting and stopping Live from another app with **Control + Space** by default. Click any shortcut and press a new combination to change it. Escape cancels the edit and **Restore defaults** resets all four shortcuts. Starting this way can turn on your microphone, use your sharing settings and incur charges. During a call, **Control + Option + M** toggles mute and **Control + Option + Escape** ends Live.
 
 | Platform | API key storage |
 | --- | --- |
@@ -148,7 +148,7 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-In Mac build 46, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Option + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. While Live works, a small mask appears beside the original caret where the editor provides a position. Click it to end the call. The mask disappears when you switch apps or Live needs approval. The usual Live controls remain available. Choose **Control + Option + S** in Shortcuts if you use Option + S to type a symbol.
+In Mac build 47, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. While Live works, a small mask appears beside the original caret where the editor provides a position. Click it to end the call. The mask disappears when you switch apps or Live needs approval. The usual Live controls remain available. Choose another shortcut if you use Control + S in a terminal.
 
 <img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="404">
 

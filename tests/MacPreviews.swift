@@ -1,5 +1,6 @@
 
 // Appended to LiveHUD.swift for the preview build only.
+import Carbon.HIToolbox
 enum PreviewKeyStore: LiveKeyStore {
     static let presence = LiveKeychain.Presence.saved
     static func save(_ value: String) throws { fatalError("Unexpected save") }
@@ -46,6 +47,33 @@ enum PreviewKeyStore: LiveKeyStore {
             try await save(editor.environment(\.colorScheme, selection.isEmpty ? .light : .dark),
                            name: name, width: 404, height: CGFloat(height))
         }
+        let domain = "dev.scubadive.test.shortcuts." + UUID().uuidString
+        let store = UserDefaults(suiteName: domain)!
+        defer { store.removePersistentDomain(forName: domain) }
+        var keys = LiveBindings(defaults: store)
+        precondition(keys[.handoff] == LiveKey(kVK_ANSI_S, controlKey))
+        precondition(keys[.start] == LiveKey(kVK_Space, controlKey))
+        let original = keys
+        precondition(keys.assign(keys[.stop], to: .handoff) != nil)
+        precondition(keys.assign(LiveKey(kVK_ANSI_B, shiftKey), to: .start) != nil)
+        precondition(keys == original)
+        store.set(true, forKey: "live.shortcuts.alternateStart")
+        precondition(LiveBindings(defaults: store)[.start] == LiveKey(kVK_Space, controlKey | optionKey))
+        for (index, action) in LiveShortcut.allCases.enumerated() {
+            let code = [kVK_ANSI_B, kVK_ANSI_R, kVK_ANSI_T, kVK_F8][index]
+            let input = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option, .command, .shift],
+                timestamp: 0, windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(code))!
+            let key = LiveKey(input)
+            precondition(key == LiveKey(code, optionKey | cmdKey | shiftKey))
+            precondition(keys.assign(key, to: action) == nil)
+        }
+        keys.save(to: store)
+        precondition(LiveBindings(defaults: store) == keys)
+        original.save(to: store)
+        precondition(LiveBindings(defaults: store) == original)
+        print("PASS shortcut capture, defaults, conflicts, migration and preferences")
+        try await save(Form { LiveShortcutSettings() }.formStyle(.grouped), name: "shortcuts", width: 650, height: 610)
         live.checkDelayedResponse()
         try await live.checkPhoneClickReview()
         live.previewReply()
