@@ -32,6 +32,12 @@ struct LiveRoutingSmoke {
                 precondition(prefs.backend.rawValue == id && prefs.modelDiagnostic.contains(id))
                 precondition(prefs.phoneBehavior.approvals == .review)
                 let phone = LiveProtocol.phoneConfiguration(behavior: prefs)!
+                let optedIn = prefs.forPhone(handsFree: true)
+                precondition(optedIn.approvals == .handsFree && optedIn.phoneHandsFree)
+                precondition(optedIn.instructions.isEmpty && !optedIn.quickDecisions)
+                let automatic = LiveProtocol.phoneConfiguration(behavior: optedIn)!
+                precondition(String(describing: automatic).contains("Hands-free dispatches input"))
+                precondition(!String(describing: automatic).contains("Approvals appear on their phone"))
                 let video = LiveProtocol(desktop: true, memory: true, behavior: prefs)
                 let audio = LiveProtocol(desktop: false, memory: false, behavior: prefs)
                 for session in [phone, video.start()["session"] as! JSON, audio.start()["session"] as! JSON] {
@@ -78,6 +84,8 @@ struct LiveRoutingSmoke {
             for desktop in [false, true] {
                 for eligible in [false, true] {
                     precondition(!mode.permits(eligible, fromPhone: true, desktop: desktop))
+                    precondition(mode.permits(eligible, fromPhone: true, desktop: desktop, phoneHandsFree: true)
+                        == (mode == .handsFree && desktop))
                     let expected = eligible ? mode != .review : desktop && mode == .handsFree
                     precondition(mode.permits(eligible, fromPhone: false, desktop: desktop) == expected)
                 }

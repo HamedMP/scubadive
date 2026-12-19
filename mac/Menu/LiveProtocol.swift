@@ -233,8 +233,9 @@ struct LiveBehavior {
             case .handsFree: "Hands-free"
             }
         }
-        func permits(_ eligible: Bool, fromPhone: Bool, desktop: Bool) -> Bool {
-            !fromPhone && self != .review && (eligible || (desktop && self == .handsFree))
+        func permits(_ eligible: Bool, fromPhone: Bool, desktop: Bool, phoneHandsFree: Bool = false) -> Bool {
+            if fromPhone { return desktop && phoneHandsFree && self == .handsFree }
+            return self != .review && (eligible || (desktop && self == .handsFree))
         }
     }
     static let instructionsKey = "live.instructions"
@@ -255,8 +256,15 @@ struct LiveBehavior {
              instructions: bounded(defaults.string(forKey: instructionsKey) ?? ""))
     }
 
-    // A paired phone inherits only the Mac owner's model and reasoning settings.
-    var phoneBehavior: Self { Self(backend: backend, speed: speed) }
+    // Never inherit a local action grant. Only a verified phone request and
+    // a separate owner grant for the same pairing can enable this mode.
+    private(set) var phoneHandsFree = false
+    var phoneBehavior: Self { forPhone(handsFree: phoneHandsFree) }
+    func forPhone(handsFree: Bool) -> Self {
+        var result = Self(backend: backend, speed: speed, approvals: handsFree ? .handsFree : .review)
+        result.phoneHandsFree = handsFree
+        return result
+    }
 
     var modelDiagnostic: String {
         "Backend · " + backend.rawValue + " · effort " + (speed.effort ?? "default")
@@ -454,7 +462,8 @@ struct LiveBehavior {
             backend += " On manual takeover, use the new screenshot to resume the caller’s goal from the current state. Skip steps already completed, never replay old coordinates or uncertain edits, and respect a change of goal or stop request."
             if fromPhone {
                 backend += " For credentials, direct the caller to finish privately on the Mac after ending sharing. Do not open Passwords."
-                voice += " The caller speaks from their iPhone. The incoming video is the Mac primary display. Approvals appear on their phone."
+                voice += " The caller speaks from their iPhone. The incoming video is the Mac primary display."
+                if !mode.phoneHandsFree { voice += " Approvals appear on their phone." }
             }
             backend += " Use mac_desktop on the Mac primary display. For opening the default browser directly use open_browser without requesting a screenshot. Use video first for observations. Only request a fresh frame via the screenshot action for unreadable details or to establish an accurate frame_id before spatial or keyboard input that requires it. Check the returned view after each step. Prefer one familiar keyboard shortcut or one click per screenshot. Never combine a focus change and typing. After changing apps or focus wait for the returned screenshot before typing or pressing keys. Supported actions are screenshot, wait, move, click, double_click, scroll, keypress, short single-line type and drag (left) or middle_drag with a path of 2–64 points {x,y} with no consecutive duplicates. Use one target per frame. In Blender, middle_drag orbits, Shift+middle_drag pans and Ctrl+middle_drag zooms. A move points with an independent visual cursor and does not trigger hover. Never guess at a changed screen. Never run shell commands, alter permissions or access credentials. Stop for sensitive or irreversible steps."
             voice += " Delegate dictation, typing and editing with the exact words. Have the backend locate the intended destination."
@@ -464,7 +473,7 @@ struct LiveBehavior {
                           "description": "Open or activate an installed Mac application by name, e.g. System Settings, Safari or TextEdit. No file, argument or URL.",
                           "parameters": ["type": "object", "properties": ["app": ["type": "string"]],
                                          "required": ["app"], "additionalProperties": false] as JSON])
-            let directArrows = mode.approvals.usesTargetChecks && !fromPhone
+            let directArrows = mode.approvals.usesTargetChecks
             tools.append(Self.desktopTool(directArrows: directArrows))
             if mode.approvals == .handsFree {
                 voice += " In a focused 2048 game, the Mac handles spoken direction-only moves locally. Stay silent for those moves and never delegate them or echo them as text. Delegate other key sequences immediately, preserving order and repeats. Delegate requests to choose moves or play autonomously with the goal and stop condition."

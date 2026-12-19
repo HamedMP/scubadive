@@ -25,8 +25,11 @@ try {
     args.push("--allow-loopback-in-peer-connection", "--disable-features=WebRtcHideLocalIpsWithMdns");
   }
   browser = await chromium.launch({executablePath: process.env.CHROMIUM,args});
-  const laptop=await browser.newPage();
-  const phone=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  // Keep the pairing/audio test off the software-rendered ocean on CI.
+  // tests/home.mjs separately exercises motion and the WebGL fallback.
+  const media=process.argv.includes("--local") ? {reducedMotion:"reduce"} : {};
+  const laptop=await browser.newPage(media);
+  const phone=await browser.newPage({...media,viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const assetErrors = [];
   for (const page of [phone,laptop]) {
     await preview(page);

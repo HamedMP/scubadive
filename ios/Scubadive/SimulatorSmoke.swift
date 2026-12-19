@@ -43,6 +43,13 @@ import UIKit
     let macBody = try LiveCall.offerBody(offer.sdp, hint: offer.hint, mac: true)
     let macOffer = try JSONDecoder().decode(LiveCall.Offer.self, from: macBody)
     let mac = WebLink.signedOffer(macOffer, pairingKey: token, timestamp: 1777777777)
+    let automaticBody = try LiveCall.offerBody(offer.sdp, hint: offer.hint, mac: true, handsFree: true)
+    let automatic = try JSONDecoder().decode(LiveCall.Offer.self, from: automaticBody)
+    let automaticSigned = WebLink.signedOffer(automatic, pairingKey: token, timestamp: 1777777777)
+    guard automatic.controlsMac, automaticSigned["mode"] == "macHandsFree",
+          automaticSigned["mac"] != mac["mac"],
+          (try? LiveCall.offerBody(offer.sdp, hint: offer.hint, handsFree: true)) == nil
+    else { throw URLError(.badServerResponse) }
     let review = LiveCall.Review(nonce: token, text: "Click", preview: true)
     guard signed["mode"] == nil, mac["mode"] == "mac",
           mac["mac"] == "5518ba4c913875e8a2d9549795da567dbffd9a232ae2d4126240becf5853b735",

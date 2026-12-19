@@ -43,6 +43,7 @@ private let liveAqua = Color(red: 0.34, green: 1, blue: 0.86)
 struct LiveView: View {
     @StateObject private var call = LiveCall()
     @ObservedObject var session: Session
+    @AppStorage("live.requestHandsFree") private var handsFree = false
     private enum Source { case mac, camera, preview }
     @State private var source: Source = .mac
     private var hosted: Bool { source == .preview }
@@ -175,7 +176,14 @@ struct LiveView: View {
             }
 
             if source == .mac && session.hasMacPairing {
-                Text("OpenAI receives your voice, live Mac screen and requested snapshots. Review and approve actions here.")
+                Picker("Mac actions", selection: $handsFree) {
+                    Text("Ask every time").tag(false)
+                    Text("Hands-free").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Text(handsFree
+                     ? "Your Mac can click and type without asking. Enable Allow Hands-free on your Mac first."
+                     : "Review Mac actions here before they run.")
                     .font(.callout)
             } else if source == .camera && session.hasMacPairing {
                 Text("Choose **Allow one phone camera call** on your Mac. Share the rear camera during Live without controlling your Mac.")
@@ -190,7 +198,7 @@ struct LiveView: View {
             }
             if hosted || session.hasMacPairing {
                 Button {
-                    call.start(session: session, invite: hosted ? invite : nil, hint: hint, mac: source == .mac)
+                    call.start(session: session, invite: hosted ? invite : nil, hint: hint, mac: source == .mac, handsFree: handsFree)
                     invite = ""
                 } label: {
                     Label(source == .mac ? "Start Live" : "Start camera call", systemImage: "mic.fill")
@@ -200,7 +208,7 @@ struct LiveView: View {
                 .foregroundStyle(.black)
                 .disabled(!session.canOpenLive || !(hosted ? LiveCall.validInvite(invite) : session.canStartMacLive))
                 Text(source == .mac
-                     ? "Your Mac’s OpenAI project pays $0.07/min plus backend usage. Muting keeps screen sharing active."
+                     ? "OpenAI receives your voice, Mac screen and snapshots. Muting keeps video and billing active."
                      : hosted ? "Your voice and optional camera video go directly to OpenAI."
                      : "Your Mac’s project pays for voice and optional video sent to OpenAI.")
                     .font(.footnote).foregroundStyle(.white.opacity(0.86))
@@ -247,7 +255,7 @@ struct LiveView: View {
                 }
                 Section("Calls") {
                     Text("Keep your Mac unlocked. Pair over WebRTC and remember the phone. In Scubadive Settings, save your OpenAI API key and enable **Live control from trusted phone**.")
-                    Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. You approve each action request on your iPhone.")
+                    Text("Allow screen recording and device control when macOS asks. Hide sensitive content before starting. To skip action reviews, enable Allow Hands-free for this phone in Mac Settings → Live, then select Hands-free before calling. Choose Ask every time to restore reviews.")
                     Text("Audio $0.05/min or video $0.07/min, plus backend usage. Muting keeps the call running. Mac control uses your Mac’s call timer. Camera calls and preview invites stop after 10 minutes. Leaving the app ends any call.")
                     Link("OpenAI pricing", destination: URL(string: "https://developers.openai.com/api/docs/models/gpt-live-1.2")!)
                 }
@@ -406,7 +414,13 @@ struct LiveView: View {
             VStack(spacing: 6) {
                 Text(call.muted ? "Microphone muted" : "Listening")
                     .font(.title2.bold()).multilineTextAlignment(.center)
-                Text(call.startedAt, style: .timer).monospacedDigit().foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(call.startedAt, style: .timer).monospacedDigit()
+                    if call.controlsMac {
+                        Text("·")
+                        Text(call.handsFree ? "Hands-free" : "Ask every time")
+                    }
+                }.font(.subheadline).foregroundStyle(.secondary)
             }
             if call.controlsMac {
                 if let request = call.review { approval(request) }

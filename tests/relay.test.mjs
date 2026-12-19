@@ -86,6 +86,22 @@ const preview = {path:"/live/preview",nonce:review.nonce};
 const approve = {path:"/live/decision",nonce:review.nonce,approved:true};
 const jpeg = "/9j/2Q==";
 
+test("Hands-free offers reach Mac authorization unchanged and still require an active session",async t=>{
+  const {hostBridge}=await relay();
+  const offer={...mac,mode:"macHandsFree"};
+  const native=[];
+  const host=hostBridge(key,async()=>assert.fail(),undefined,true,async value=>{
+    assert.deepEqual(value,offer);
+    return "v=0 answer";
+  },async command=>{native.push(command);return {status:204}});
+  t.after(()=>host.onClose());
+  const {request}=connect(host);
+  await request(1,{live:offer});
+  await request(2,{path:"/live/end"});
+  await request(3,{path:"/live/frame"});
+  assert.deepEqual(native,[{path:"/live/end"}]);
+});
+
 test("Mac review, preview and decision stay on the originating authenticated channel",async t=>{
   const {hostBridge}=await relay();
   const native=[], http=[];

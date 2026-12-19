@@ -22,7 +22,7 @@ export function liveRelay(
       return;
     }
     if (command.path === "/live") {
-      const mac = command.live.mode === "mac";
+      const mac = command.live.mode === "mac" || command.live.mode === "macHandsFree";
       if (call || opening || ending || (mac && !control)) return status(403);
       opening = true;
       try {

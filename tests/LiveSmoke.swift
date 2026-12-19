@@ -137,7 +137,7 @@ import CryptoKit
             guard available else { throw Failure("Locked") }
             return "test-only"
         }
-        grant.macSession = { LiveProtocol.phoneConfiguration() }
+        grant.macSession = { LiveProtocol.phoneConfiguration(behavior: LiveBehavior().forPhone(handsFree: $0)) }
         grant.macAttach = { _, _ in true }
         grant.macControl = { _ in ["status": 204] }
         grant.macDisconnect = {}
@@ -188,6 +188,24 @@ import CryptoKit
         later["mac"] = "40731199b2ac1bf5df6737bc14f5b9eca805792e233c8d48579a6a37144e57de"
         try check(grant.consume(later, now: now + 42) == nil && grant.consume(later, now: now + 45) != nil,
                   "Cooldown applies to new signatures")
+        var remote = signed
+        remote["mode"] = "macHandsFree"
+        remote["ts"] = "1777777867"
+        let message = "scubadive.live.mac.hands-free.v1\n1777777867\n\(video.utf8.count)\n\(video)Scubadive simulator ✓"
+        let tag = HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: SymmetricKey(data: Data(secret.utf8)))
+        remote["mac"] = tag.map { String(format: "%02x", $0) }.joined()
+        let when = now + 90
+        try check(grant.consume(remote, now: when) == nil, "Signed phone cannot self-authorize Hands-free")
+        defaults.set(PhoneLive.pairID("different-phone"), forKey: PhoneLive.handsFreePreference)
+        try check(grant.consume(remote, now: when) == nil, "Other phone cannot inherit grant")
+        defaults.set(PhoneLive.pairID(secret), forKey: PhoneLive.handsFreePreference)
+        var changed = remote
+        changed["mode"] = "mac"
+        try check(grant.consume(changed, now: when) == nil, "Mode is signed")
+        guard let data = grant.consume(remote, now: when)?.httpBody,
+              String(decoding: data, as: UTF8.self).contains("Hands-free dispatches input")
+        else { throw Failure("Explicit Hands-free phone grant") }
+        try check(grant.consume(remote, now: when + 1) == nil, "Hands-free replay blocked")
     }
 
     static func main() throws {

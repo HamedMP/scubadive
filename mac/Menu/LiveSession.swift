@@ -69,11 +69,11 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
     var handsFree: Bool {
-        !fromPhone && allowDesktop && (phase == .idle ? preferredApprovals : wire.behavior.approvals) == .handsFree
+        (!fromPhone || wire.behavior.phoneHandsFree) && allowDesktop && (phase == .idle ? preferredApprovals : wire.behavior.approvals) == .handsFree
     }
 
     private var usesTargetChecks: Bool {
-        !fromPhone && wire.desktop && wire.behavior.approvals.usesTargetChecks
+        (!fromPhone || wire.behavior.phoneHandsFree) && wire.desktop && wire.behavior.approvals.usesTargetChecks
     }
 
     var sharePreference: Bool {
@@ -955,7 +955,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                                       button: String, preview: LiveDesktop.Preview? = nil) async throws -> Bool {
         try Task.checkCancellation()
         guard phase == .talking else { throw CancellationError() }
-        if wire.behavior.approvals.permits(eligible, fromPhone: fromPhone, desktop: wire.desktop) {
+        if wire.behavior.approvals.permits(eligible, fromPhone: fromPhone, desktop: wire.desktop, phoneHandsFree: wire.behavior.phoneHandsFree) {
             history.add(.approval, (wire.behavior.approvals.label + " · ") + (preview?.labels ?? button))
             return true
         }
@@ -1045,7 +1045,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         snapshotTimer?.cancel()
         // A visible approval panel needs time to relinquish focus. Local
         // automatic actions have no panel and can begin immediately.
-        if allowed && (!automatic || fromPhone) { try await Task.sleep(for: .milliseconds(150)) }
+        if allowed && !automatic { try await Task.sleep(for: .milliseconds(150)) }
         if desktop.interrupted && (allowed || reviewInterrupted) { throw LiveDesktop.Takeover() }
         return allowed
     }
@@ -1157,9 +1157,9 @@ extension LiveSession {
     func configurePhone(_ phone: PhoneLive) {
         // Keep the configuration used for the offer if preferences change during negotiation.
         var offeredBehavior = LiveBehavior()
-        phone.macSession = { [weak self] in
+        phone.macSession = { [weak self] handsFree in
             guard let self, self.phase == .idle, self.phoneReady else { return nil }
-            offeredBehavior = LiveBehavior.local().phoneBehavior
+            offeredBehavior = LiveBehavior.local().forPhone(handsFree: handsFree)
             return LiveProtocol.phoneConfiguration(behavior: offeredBehavior)
         }
         phone.macAttach = { [weak self, weak phone] key, sessionID in
@@ -1173,6 +1173,7 @@ extension LiveSession {
             self.textMode = false
             self.run = UUID()
             self.wire = LiveProtocol(desktop: true, memory: false, behavior: offeredBehavior)
+            self.history.add(.approval, "Phone action reviews · " + offeredBehavior.approvals.label)
             self.history.diagnostic(offeredBehavior.modelDiagnostic)
             self.desktop = LiveDesktop()
             self.snapshotID = 0

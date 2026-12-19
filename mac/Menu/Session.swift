@@ -131,6 +131,10 @@ import CoreImage.CIFilterBuiltins
     @Published private(set) var storageError = false
     private let store = PhoneKeychain(service: "dev.scubadive.menu.approved")
     private var phone: TrustedPhone?
+    var rememberedPairID: String? {
+        guard trusted, !storageError, !dryRun, let phone, phone.valid, !phone.tailnet else { return nil }
+        return PhoneLive.pairID(phone.key)
+    }
     private var retry: Task<Void, Never>?
     private var offlineTimer: Task<Void, Never>?
     private var failures = 0
@@ -215,6 +219,7 @@ import CoreImage.CIFilterBuiltins
         paused = false
         if !dryRun {
             do {
+                UserDefaults.standard.removeObject(forKey: PhoneLive.handsFreePreference)
                 UserDefaults.standard.set(true, forKey: "pendingRemoval")
                 try store.remove()
                 UserDefaults.standard.removeObject(forKey: "pendingRemoval")

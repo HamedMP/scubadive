@@ -36,7 +36,7 @@ To take over a task, click, scroll, drag or type in another app. Live pauses des
 
 **Automatic** in **Settings → Shortcuts → Placement** hides the menu bar icon on a notched display. On other displays the floating mask opens the same controls. Choose **Menu bar only**, **Bubble only** or **App only** to keep a fixed preference. Home has a separate speaker button for ambient ocean sound.
 
-**Mac actions** on Home and in **Settings → Assistant** persists between calls. **Ask every time** is the initial setting. **Routine actions** allows a limited set of tasks such as opening the default browser. **Guided** adds verified Finder folders and browser tabs. **Hands-free** skips desktop action reviews even for unfamiliar controls. Move the mouse to take over. End Live before leaving the Mac. Phone calls always use their own reviews. See the [computer use checks](../../docs/computer-use-tests.md).
+**Mac actions** on Home and in **Settings → Assistant** persists between calls. **Ask every time** is the initial setting. **Routine actions** allows a limited set of tasks such as opening the default browser. **Guided** adds verified Finder folders and browser tabs. **Hands-free** skips desktop action reviews even for unfamiliar controls. Move the mouse to take over. End Live before leaving the Mac. In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. See the [computer use checks](../../docs/computer-use-tests.md).
 
 ## Mac preview build 23
 

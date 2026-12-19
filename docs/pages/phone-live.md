@@ -14,7 +14,15 @@ The Mac host currently needs a [virtual microphone](/docs/audio) for phone pairi
 
 Leave Scubadive running on the awake, unlocked Mac. Open the iPhone app and tap **Start Live**. Allow microphone access the first time. Your Mac’s OpenAI project pays for video and delegated work. Setup attempts can also incur charges. The API key stays on your Mac.
 
-Your phone displays the primary screen and sends this video with your voice to OpenAI. The Mac can also send screenshots for computer tasks. The phone camera stays off. Ask “What’s open on my screen?” or “Open my browser.” Review proposed actions on your phone. For clicks, check the numbered targets on the frozen screenshot. Allow once or decline. Each screen approval expires 20 seconds after capture.
+Your phone displays the primary screen and sends this video with your voice to OpenAI. The Mac can also send screenshots for computer tasks. The phone camera stays off. Ask “What’s open on my screen?” or “Open my browser.” In **Ask every time**, review proposed actions on your phone. For clicks, check the numbered targets on the frozen screenshot. Allow once or decline. Each screen approval expires 20 seconds after capture.
+
+## Use Hands-free from your phone
+
+In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. Your iPhone remembers your choice. The Mac checks it at the start of each call. If the Mac refuses Hands-free, check both app versions and the Mac setting before trying again.
+
+Hands-free lets Live open apps, type, click and use shortcuts without pausing for confirmation. Mistakes can change or disclose data. Close sensitive windows first. Move your mouse to pause input or end the call to stop. Turning off the Mac permission ends phone control. Unpairing removes the grant.
+
+## End a call
 
 Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Live control from trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
 

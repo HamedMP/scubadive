@@ -139,13 +139,17 @@ final class WebLink: NSObject, Transport {
     static func signedOffer(_ offer: LiveCall.Offer, pairingKey: String,
                             timestamp: Int = Int(Date().timeIntervalSince1970)) -> [String: String] {
         let ts = String(timestamp)
-        let prefix = offer.mode == "mac" ? "scubadive.live.mac.v1" : "scubadive.live.v1"
+        let prefix = switch offer.mode {
+        case "macHandsFree": "scubadive.live.mac.hands-free.v1"
+        case "mac": "scubadive.live.mac.v1"
+        default: "scubadive.live.v1"
+        }
         let canonical = "\(prefix)\n\(ts)\n\(offer.sdp.utf8.count)\n\(offer.sdp)\(offer.hint)"
         let key = SymmetricKey(data: Data(pairingKey.utf8))
         let tag = HMAC<SHA256>.authenticationCode(for: Data(canonical.utf8), using: key)
         var fields = ["sdp": offer.sdp, "hint": offer.hint, "ts": ts,
                       "mac": tag.map { String(format: "%02x", $0) }.joined()]
-        if offer.mode == "mac" { fields["mode"] = "mac" }
+        if offer.controlsMac { fields["mode"] = offer.mode }
         return fields
     }
 

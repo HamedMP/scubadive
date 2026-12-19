@@ -9,7 +9,7 @@ export type Signal =
 // Swift verifies freshness and authentication. Unsigned legacy offers are
 // eligible only for a separate, explicit one-call approval on the Mac.
 export type LiveOffer = {sdp: string; hint: string} & (
-  {ts: string; mac: string; mode?: "mac"} | {ts?: never; mac?: never; mode?: never}
+  {ts: string; mac: string; mode?: "mac" | "macHandsFree"} | {ts?: never; mac?: never; mode?: never}
 );
 export type LiveReview = {nonce:string; text:string; preview:boolean; approve?:string};
 type CanvasMark = {
@@ -152,7 +152,7 @@ export function readRequest(value: unknown): RequestMessage {
       if (ts === undefined && mac === undefined && mode === undefined) return {id, key, path, live: {sdp, hint}};
       valid(typeof ts === "string" && /^[1-9][0-9]{9}$/.test(ts));
       valid(typeof mac === "string" && secret.test(mac));
-      valid(mode === undefined || mode === "mac");
+      valid(mode === undefined || mode === "mac" || mode === "macHandsFree");
       return {id, key, path, live: {sdp, hint, ts, mac, ...(mode ? {mode} : {})}};
     }
     case "/live/review": case "/live/frame": case "/live/end":

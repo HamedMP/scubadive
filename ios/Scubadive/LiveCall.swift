@@ -25,6 +25,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var startedAt = Date()
 
     @Published private(set) var controlsMac = false
+    @Published private(set) var handsFree = false
     @Published private(set) var transcript = LiveTranscript()
     @Published private(set) var canvas: PhoneCanvas?
     private var canvasID: UUID?
@@ -50,7 +51,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     private var cameraTask: Task<Void, Never>?
     private var iceGrace: Task<Void, Never>?
 
-    func start(session: Session, invite: String?, hint: String, mac: Bool) {
+    func start(session: Session, invite: String?, hint: String, mac: Bool, handsFree: Bool = false) {
         guard phase == .idle, UIApplication.shared.applicationState == .active else { return }
         guard !mac || invite == nil, session.mode == .live, session.canOpenLive, invite != nil || session.canStartMacLive else {
             notice = "Mute the laptop mic and check your connection."
@@ -62,6 +63,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         }
         notice = ""
         controlsMac = mac
+        self.handsFree = mac && handsFree
         phase = invite == nil && !session.canRequestLive ? .reconnecting : .permission
         let id = UUID()
         attempt = id
@@ -143,7 +145,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         guard UIApplication.shared.applicationState == .active, session.canOpenLive else {
             throw URLError(.cancelled)
         }
-        let body = try Self.offerBody(local.sdp, hint: hint, mac: controlsMac)
+        let body = try Self.offerBody(local.sdp, hint: hint, mac: controlsMac, handsFree: handsFree)
         let sdp: String
         if let invite {
             sdp = try await hostedExchange(body, invite: invite)
@@ -156,6 +158,9 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
                     guard let link = session.liveLink else { throw URLError(.networkConnectionLost) }
                     attached = link
                     link.onLiveLost = { [weak self] in self?.finish("Mac disconnected. Live stopped.") }
+                }
+                if handsFree && status == 403 {
+                    throw LiveFailure(message: "On the unlocked Mac, enable Allow Hands-free in Settings → Live for this phone, or choose Ask every time here.")
                 }
                 sdp = try Self.answer(data, status: status, hosted: false, mac: controlsMac)
             } catch let failure as LiveFailure {
@@ -222,6 +227,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         let sdp: String
         let hint: String
         var mode: String? = nil
+        var controlsMac: Bool { mode == "mac" || mode == "macHandsFree" }
     }
     struct Answer: Codable { let sdp: String }
     static let bodyLimit = 24 * 1024
@@ -230,11 +236,11 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
         Invitation.hex(text, count: 64)
     }
 
-    static func offerBody(_ sdp: String, hint: String, mac: Bool = false) throws -> Data {
-        guard !sdp.isEmpty, hint.utf8.count <= 300 else { throw URLError(.badURL) }
+    static func offerBody(_ sdp: String, hint: String, mac: Bool = false, handsFree: Bool = false) throws -> Data {
+        guard mac || !handsFree, !sdp.isEmpty, hint.utf8.count <= 300 else { throw URLError(.badURL) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
-        let data = try encoder.encode(Offer(sdp: sdp, hint: hint, mode: mac ? "mac" : nil))
+        let data = try encoder.encode(Offer(sdp: sdp, hint: hint, mode: mac ? (handsFree ? "macHandsFree" : "mac") : nil))
         guard data.count <= bodyLimit else { throw URLError(.dataLengthExceedsMaximum) }
         return data
     }
@@ -524,6 +530,7 @@ private final class LiveRequestPolicy: NSObject, URLSessionTaskDelegate {
     private func finish(_ message: String = "") {
         detach()
         controlsMac = false
+        handsFree = false
         attempt = UUID()
         timer?.cancel()
         opening?.cancel()

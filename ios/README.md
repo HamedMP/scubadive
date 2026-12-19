@@ -4,7 +4,7 @@ Use an iPhone running iOS 17 or later as the microphone for a paired laptop or f
 
 ## Scubadive Live
 
-The app opens on Live. [Set up a trusted Mac](../docs/pages/phone-live.md) using build 17 or newer. Tap **Start Live** to see the primary display and talk to your Mac. Review each proposed input on the phone. Your API key stays on the Mac. Choose **Skydive** to use the phone as a laptop mic instead.
+The app opens on Live. [Set up a trusted Mac](../docs/pages/phone-live.md) using build 17 or newer. Tap **Start Live** to see the primary display and talk to your Mac. By default you review each input on the phone. In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. Your API key stays on the Mac. Choose **Skydive** to use the phone as a laptop mic instead.
 
 On iPhone preview build 16, open the **•••** menu during a call to show or hide **Transcript** and **Canvas**. Expand the transcript to read the last 24 turns. With Mac preview build 26, the phone can also show the latest list, draft or sketch created by Live. This is a read-only view of the generated page. Local Mac edits are separate. The phone clears conversation text and Canvas when the call ends. Action requests remain visible even if you hide both. Check the marked preview before allowing a click.
 

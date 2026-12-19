@@ -49,6 +49,7 @@ struct LiveSettings: View {
     @AppStorage(LiveCallTimer.key) private var timer = LiveCallTimer.unlimited
     @State private var previewing = false
 
+    @AppStorage(PhoneLive.handsFreePreference) private var handsFreePair = ""
     @AppStorage(PhoneLive.automaticPreference) private var automatic = false
     @AppStorage("live.showCaptions") private var showCaptions = true
     @State private var draft = ""
@@ -157,7 +158,7 @@ struct LiveSettings: View {
                      : mouse == "fast" ? "Short glides and brief highlights." : "The mint pointer glides between targets and fades when idle.")
                     .font(.callout).foregroundStyle(.secondary)
                 LiveApprovalPicker(live: live)
-                Text("Guided checks unfamiliar actions with you. Hands-free runs clicks, typing and shortcuts without review on this Mac. Mistakes can change data. Move your mouse to pause. Phone calls still ask.")
+                Text("Guided checks unfamiliar actions with you. Hands-free runs clicks, typing and shortcuts without review on this Mac. Mistakes can change data. Move your mouse to pause. Set phone permissions separately in Live.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Quick decisions") {
@@ -262,8 +263,24 @@ struct LiveSettings: View {
             Section("Live on your phone") {
                 Toggle("Live control from trusted phone", isOn: $automatic)
                     .onChange(of: automatic) { _, enabled in
-                        if !enabled { pairing.liveAuthorization?.disconnect() }
+                        if !enabled {
+                            handsFreePair = ""
+                            pairing.liveAuthorization?.disconnect()
+                        }
                     }
+                if automatic {
+                    Toggle("Allow Hands-free from this phone", isOn: Binding(
+                        get: { pairing.rememberedPairID == handsFreePair },
+                        set: { enabled in
+                            handsFreePair = enabled ? pairing.rememberedPairID ?? "" : ""
+                            if !enabled { pairing.liveAuthorization?.disconnect() }
+                        }))
+                        .disabled(pairing.rememberedPairID == nil)
+                    Text(pairing.rememberedPairID == nil
+                         ? "Remember a phone over WebRTC to enable Hands-free."
+                         : "When you select Hands-free on that phone, Live can open apps, click and type without confirmation. Mistakes can change data. Turning this off ends phone control.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Text("Any device with your saved pairing can start paid Live calls while this Mac is unlocked. Your phone and OpenAI can see your primary screen live, including snapshots. Review and approve actions on your phone. Your API key stays here.")
                     .font(.callout).foregroundStyle(.secondary)
                 if let grant = pairing.liveAuthorization {

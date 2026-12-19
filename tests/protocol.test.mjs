@@ -86,6 +86,9 @@ test("Mac control is an explicit signed mode and accepts only bounded review com
   const signed = {sdp:"v=0",hint:"",ts:"1797600000",mac:key,mode:"mac"};
   const request = {...base,path:"/live",live:signed};
   assert.deepEqual(readRequest(request), request);
+  const handsFree = {...request, live:{...signed,mode:"macHandsFree"}};
+  assert.deepEqual(readRequest(handsFree),handsFree);
+  assert.throws(()=>readRequest({...handsFree,live:{...handsFree.live,mac:undefined}}));
   for(const args of [{ts:undefined,mac:undefined},{mode:"other"},{mode:true},{mode:null}])
     assert.throws(()=>readRequest({...request,live:{...signed,...args}}));
   const decision={...base,path:"/live/decision",nonce,approved:false};

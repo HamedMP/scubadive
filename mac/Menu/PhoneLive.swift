@@ -86,6 +86,18 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     private let port: Int
 
     static let automaticPreference = "automaticTrustedPhoneLive"
+    static let handsFreePreference = "live.handsFreePair"
+    // A grant belongs to one remembered pairing. Never persist its credential here.
+    static func pairID(_ key: String) -> String {
+        Data(SHA256.hash(data: Data(("scubadive.phone.grant.v1|" + key).utf8))).base64EncodedString()
+    }
+
+    private var automaticPair: String?
+    private var handsFreeAllowed: Bool {
+        guard let key = trustedKey(), let automaticPair,
+              defaults.string(forKey: Self.handsFreePreference) == automaticPair else { return false }
+        return Self.pairID(key) == automaticPair
+    }
     private let defaults: UserDefaults
     private let readSavedKey: () throws -> String
     private let lastStart = "lastPhoneLiveStart"
@@ -93,7 +105,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     var trustedKey: () -> String? = { nil }
     var onDisconnect: () -> Void = {}
     var simulatedControl: (([String: Any]) -> [String: Any])?
-    var macSession: (() -> [String: Any]?)?
+    var macSession: ((Bool) -> [String: Any]?)?
     var macAttach: ((String, String) -> Bool)?
     var macDisconnect: (() -> Void)?
     var macControl: (([String: Any]) async -> [String: Any])?
@@ -142,7 +154,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 
     private var mayControl: Bool {
-        !simulator && active() && automatic && trustedKey() != nil
+        !simulator && active() && automatic && trustedKey() != nil && (automaticPair == nil || handsFreeAllowed)
     }
 
     private func control(_ message: [String: Any], path: String) async -> [String: Any] {
@@ -268,7 +280,11 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             guard let high = nibble(bytes[index]), let low = nibble(bytes[index + 1]) else { return false }
             signature.append((high << 4) | low)
         }
-        let domain = fields["mode"] == "mac" ? "scubadive.live.mac.v1" : "scubadive.live.v1"
+        let domain = switch fields["mode"] {
+        case "macHandsFree": "scubadive.live.mac.hands-free.v1"
+        case "mac": "scubadive.live.mac.v1"
+        default: "scubadive.live.v1"
+        }
         let message = "\(domain)\n\(timestamp)\n\(sdp.utf8.count)\n\(sdp)\(hint)"
         return HMAC<SHA256>.isValidAuthenticationCode(signature, authenticating: Data(message.utf8),
                                                         using: SymmetricKey(data: Data(secret.utf8)))
@@ -283,11 +299,22 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
               let sdp = fields["sdp"], let hint = fields["hint"] else { return nil }
         let offer = ["sdp": sdp, "hint": hint]
         guard let basic = try? Self.payload(offer) else { return nil }
-        let mac = fields["mode"] == "mac"
+        guard attached == nil else { return nil }
+        automaticPair = nil
+        let handsFree = fields["mode"] == "macHandsFree"
+        let mac = fields["mode"] == "mac" || handsFree
         let signed = fields.count == (mac ? 5 : 4) && fields["mac"] != nil && fields["ts"] != nil
         if mac {
             guard mayControl, signed, let secret = trustedKey(),
                   Self.authentic(fields, secret: secret, now: now), Self.hasVideo(sdp, direction: "a=sendonly") else { return nil }
+            if handsFree {
+                let id = Self.pairID(secret)
+                guard defaults.string(forKey: Self.handsFreePreference) == id else {
+                    status = "Allow Hands-free for this phone in Settings → Live first."
+                    return nil
+                }
+                automaticPair = id
+            }
         } else {
             // Legacy phone-camera calls always need a local one-shot grant.
             guard fields["mode"] == nil, armed, let expiry, .now < expiry,
@@ -307,7 +334,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         let payload: Data
         if mac {
             guard macAttach != nil, macDisconnect != nil, macControl != nil,
-                  let config = macSession?(), let encoded = try? Self.payload(offer, mac: config),
+                  let config = macSession?(handsFree), let encoded = try? Self.payload(offer, mac: config),
                   let saved = try? readSavedKey(), mayControl else {
                 status = "Check your saved key, permissions and active calls."
                 return nil

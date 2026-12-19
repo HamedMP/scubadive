@@ -103,7 +103,7 @@ import UIKit
         // Drain that one bounded reply and revoke any late Mac session.
         let result = try await Task { try await link.request("/live", headers: [:], body: body) }.value
         guard !Task.isCancelled, id == generation, canRequestLive, foreground else {
-            if result.0 == 200, (try? JSONDecoder().decode(LiveCall.Offer.self, from: body))?.mode == "mac" {
+            if result.0 == 200, (try? JSONDecoder().decode(LiveCall.Offer.self, from: body))?.controlsMac == true {
                 Task { _ = try? await link.request("/live/end", headers: [:], body: nil) }
             }
             throw URLError(.cancelled)

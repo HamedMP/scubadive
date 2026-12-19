@@ -56,7 +56,7 @@ Enable global shortcuts to start or stop with **⌃ Space**, mute or unmute with
 ## What you can do
 
 - **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A mint pointer shows where Scubadive is acting. Move your mouse to take over.
-- **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. Phone calls keep their own reviews.
+- **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. For [iPhone control](docs/pages/phone-live.md), enable Hands-free separately on both devices.
 - **Draw over your work.** Ask for a diagram, a checklist or a mark on the screen. The transparent [Canvas](docs/pages/canvas.md) also supports typing and freehand drawing without a call.
 - **Keep a little context.** Add custom instructions, save a few preferences or locations, then inspect or clear them. [Task memory](docs/live.md#memory-and-context) is separate from your conversation history.
 - **Read in the background.** Opt into a separate reader for approved public pages while your foreground app stays put.
