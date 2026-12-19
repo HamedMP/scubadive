@@ -24,6 +24,7 @@ sed 's/private var tab = Tab.live/private var tab = MacPreviews.assistant ? Tab.
 grep -q 'var tab = MacPreviews.assistant' "$work/LiveSettings.swift"
 cat tests/PreviewHistory.swift >>"$work/LiveHistory.swift"
 cat tests/PreviewReply.swift >>"$work/LiveSession.swift"
+cat tests/PreviewPointer.swift >>"$work/LiveDesktop.swift"
 cat tests/MacPreviews.swift >>"$work/LiveHUD.swift"
 swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 \
     -F "$framework" -Xlinker -rpath -Xlinker "$framework" \

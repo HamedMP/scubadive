@@ -377,7 +377,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             let compact = !phone && LiveSession.shared.compactHandoff
             if compact {
                 bubble?.orderOut(nil)
-                let size = NSSize(width: 164, height: 36)
+                let size = FloatingComposer.compactSize
                 if bar.frame.size != size { bar.setContentSize(size) }
             } else if !phone {
                 let voiceHeight: CGFloat = LiveSession.shared.standardAudio ? 84 : 44
@@ -499,6 +499,7 @@ private struct ModeBubble: View {
 
 private struct FloatingComposer: View {
     static let panelWidth: CGFloat = 282
+    static let compactSize = NSSize(width: 178, height: 36)
     // The mask ends 56 points below the top of its 72-point panel.
     static let voiceOffset: CGFloat = 68
     @ObservedObject var live: LiveSession
@@ -547,7 +548,7 @@ private struct FloatingComposer: View {
                 .font(.system(size: 17)).padding(.leading, 19)
                 .onSubmit(send)
                 .onExitCommand { focused = false; LiveHUD.shared.releaseComposer() }
-                .disabled(!live.canSubmitText)
+                .disabled(live.phase != .talking || live.review != nil)
             Button(action: send) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 25)).frame(width: 34, height: 34)
@@ -581,6 +582,12 @@ private struct FloatingComposer: View {
         .overlay(Capsule().strokeBorder(.white.opacity(0.30)))
     }
 
+    private var handoffStatus: String {
+        if live.phase == .connecting { return "Starting…" }
+        if live.writing { return "Writing…" }
+        return live.working ? "Working…" : "Ask…"
+    }
+
     private var sharingStatus: String {
         guard live.phase == .talking else { return "Starting video…" }
         return live.handsFree ? "Sharing primary screen · Hands-free" : "Sharing primary screen"
@@ -593,9 +600,10 @@ private struct FloatingComposer: View {
                 Button { live.expandHandoff() } label: {
                     HStack(spacing: 5) {
                         DiveMark(width: 20, warm: true)
-                        Text("Text Live").font(.system(size: 12, weight: .semibold))
-                    }.frame(height: 32).contentShape(Rectangle())
-                }.help("Show Live controls").accessibilityLabel("Show Live controls")
+                        Text(handoffStatus)
+                            .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                    }.frame(minWidth: 84, minHeight: 32).contentShape(Rectangle())
+                }.help("Type a follow-up").accessibilityLabel("Type a follow-up in Live").accessibilityValue(handoffStatus)
                 if live.allowDesktop {
                     Image(systemName: "display").font(.system(size: 12))
                         .accessibilityLabel(sharingStatus).help(sharingStatus)
@@ -650,7 +658,7 @@ private struct FloatingComposer: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: typing)
         .onAppear {
             appeared = true
-            if typing && live.canSubmitText { LiveHUD.shared.focusComposer(); focused = true }
+            if typing && live.phase == .talking && live.review == nil { LiveHUD.shared.focusComposer(); focused = true }
         }
         .onChange(of: typing) { _, value in focused = value && live.canSubmitText }
         .onChange(of: live.phase) { _, phase in

@@ -42,7 +42,7 @@ Live checks the foreground app and display, but mistakes can still change docume
 
 To take over, click, drag, scroll or type in another app. In Hands-free, moving the mouse alone also pauses desktop input. After about 1.4 seconds of quiet, Live gets a fresh screenshot before continuing an interrupted action. To end the call, press your enabled start shortcut again or use **Control + Option + Escape**.
 
-The mint pointer glides between targets and fades after a second of inactivity. It can point independently. Supported controls use macOS Accessibility directly. Other clicks and drags can move the system pointer and change focus.
+In Mac preview build 51, a dark pointer glides between targets with a short action label and fades after a second of inactivity. It can point independently. Supported controls use macOS Accessibility directly. Other clicks and drags can move the system pointer and change focus.
 
 ## Try a screen annotation
 

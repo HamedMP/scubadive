@@ -184,11 +184,12 @@ private final class CursorTourPanel: NSPanel {
                     if conflict {
                         Button("Open Settings", action: setup).frame(height: 40)
                     } else {
-                        Text("Then press")
+                        Text("Press")
                         Text(key.label).fontWeight(.semibold).lineLimit(1)
                             .padding(.horizontal, 9).padding(.vertical, 4)
                             .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
                             .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(ink.opacity(0.38)))
+                        Text("and type a request")
                     }
                 }
                 .foregroundStyle(ink)

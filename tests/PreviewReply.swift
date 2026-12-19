@@ -94,11 +94,11 @@ extension LiveSession {
         print("PASS phone review, marked preview, decline, replay rejection, changed goal and handoff limits")
     }
 
-    func previewHandoff() {
+    func previewHandoff(writing: Bool = true) {
         phase = .talking
         textMode = true
         compactHandoff = true
-        writing = true
+        self.writing = writing
     }
 
     func previewReply() {

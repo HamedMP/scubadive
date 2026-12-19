@@ -36,7 +36,7 @@ Under **Settings → Assistant** you can change the following.
 
 - **Backend model** (Mac preview build 35) chooses GPT-6 Luna, GPT-6.2 Sol or GPT-6.3 Astra for the next call on this Mac, including Mac control from a paired iPhone. Luna is the default. Check project access and pricing before switching. GPT-Live 1.2 continues to handle voice and video. Phone-only calls use Luna.
 - **Model speed** adjusts reasoning effort on the next call for delegated tasks. Fast uses low effort, Default leaves the API default unchanged, and Deliberate uses high effort. [OpenAI's delegation guide](https://developers.openai.com/api/docs/guides/live-delegation#reduce-backend-latency) explains the latency trade-off.
-- **Mouse speed** sets the pace of pointer movements. Preview the mint arrow without sending input or starting a call. A native app launch has no click target, so it shows no cursor animation.
+- **Mouse speed** sets the pace of pointer movements. Preview the pointer without sending input or starting a call. A native app launch has no click target, so it shows no cursor animation.
 - **Mac actions** remembers your choice between calls. Choose **Ask every time**, **Routine actions**, **Guided** or **Hands-free**. Routine actions cover browser and built-in app launches, pointer movement, scrolling and plain insertion in TextEdit. In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews.
 - **Custom instructions** apply to calls started on the Mac. They are stored in local preferences and sent to OpenAI at startup. Keep them brief and leave out secrets. Instructions cannot change access permissions.
 
@@ -46,7 +46,9 @@ If the backend starts a response and then goes quiet, the Mac drops late actions
 
 In Mac preview build 32, **Guided** keeps the previous Hands-free behavior. It recognizes common navigation and draft fields and reviews unfamiliar targets. **Hands-free** is a separate choice. On screen-enabled Mac calls it runs clicks, typing, replacements, shortcuts, launches and workspace visits without action cards. Wrong input can change data or submit a form. Stay at the Mac. Move the mouse to pause, or press the enabled start shortcut again to end Live. Phone reviews, private handoffs and saved memory have separate controls. Run `./scripts/test-live-routing.sh` on macOS to check approval rules and synthetic events without starting a call.
 
-The mint pointer glides and fades about a second after its last action. Pointing alone leaves your cursor in place. Some clicks and drags use the system pointer.
+In Mac preview build 51 the dark pointer follows the display refresh rate. Its label shows the action, such as “Moving window” or “Right click”. It fades about a second after the last action. Pointing alone leaves your cursor in place. Some clicks and drags use the system pointer.
+
+<img src="images/mac-action-pointer.png" alt="Dark pointer with a violet edge and Moving window label" width="300">
 
 ### Try a Mac task
 
@@ -148,11 +150,11 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-In Mac preview build 50, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
+In Mac preview build 51, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
 
-With no selection, press Control + S to show just the orange mask to the left of the blinking caret. Start typing to reveal the request box. If the caret is against the left edge of the display, the mask moves above or below the line. Editors that don’t report a caret position get a small **Ask…** prompt near the pointer instead.
+With no text selected, press **Control + S**. Type your request straight away or click the orange mask to open the request box. If the editor can’t give Scubadive a precise insertion point, the box opens directly. Your request goes to Scubadive. The source field stays unchanged unless Live carries out an edit.
 
-After you send, the mask stays at the original position while Live works. It disappears when you switch apps, the task finishes or Live needs approval. The call stays open. Use the stop button beside **Text Live** to end it.
+Press Return to send or Escape to cancel. Once you send, the mask at the caret disappears. The control at the top shows the current activity. Click **Ask…** to continue or the square stop button to end the paid call. The display icon means screen sharing is on.
 
 <img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="342">
 <img src="images/mac-handoff-writing.png" alt="Orange mask to the left of the caret in a sample message field" width="256">
@@ -171,7 +173,7 @@ To look up messages or events directly, [connect Google Calendar or Gmail](googl
 
 The [Goldfish Mac download](https://goldfish.sh/) examined for this comparison was version 0.1.80 for Apple silicon. Its bundle includes separate UI, background, speech and MCP executables. The main executable contains Tauri and WebKit references. The background helper references Accessibility selection ranges, range bounds, SQLite and FTS5. These are clues about the implementation. They do not establish which queries run or how results are ranked.
 
-Goldfish documents [a tap to write and a caret indicator while working](https://docs.goldfish.sh/guides/the-goldfish-key/) and [a command bar for edits](https://docs.goldfish.sh/guides/edit-mode/). Scubadive uses a native, nonactivating AppKit panel. It opens on an explicit shortcut, keeps the source app in front and waits for Send. The progress marker uses the original caret bounds without continuously reading the field. The Live controls can end the call, including an existing one.
+Goldfish documents [a tap to write and a caret indicator while working](https://docs.goldfish.sh/guides/the-goldfish-key/) and [a command bar for edits](https://docs.goldfish.sh/guides/edit-mode/). Scubadive uses a native, nonactivating AppKit panel. It opens on an explicit shortcut, keeps the source app in front and waits for Send. It uses the original caret bounds without continuously reading the field. The Live controls can end the call, including an existing one.
 
 [Mem0](https://docs.mem0.ai/core-concepts/memory-operations/add) extracts facts from conversations. [Graphiti](https://github.com/getzep/graphiti) tracks how relationships change over time. [Claude-Mem](https://github.com/thedotmack/claude-mem) compresses observations across coding sessions. Scubadive keeps short, reviewable excerpts and performs lookup without a separate model call or external memory service.
 

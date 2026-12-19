@@ -8,11 +8,13 @@ Under **Settings → Shortcuts**, enable Control + Space to start and stop Live 
 
 Saving the key never starts a call. Choose **Start Live** on Home or in Settings when ready for a paid call. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
 
-## Mac preview builds 48–50
+## Mac preview builds 48–51
 
 Choose **Getting started → Try handoff at the cursor** to replay the tour. In another app, click in a text field and press Control + S, or the key you chose in **Settings → Shortcuts**. Review any selected text before sending. Escape closes the draft. Sending starts or continues a paid Live call.
 
-In build 50, with no text selected, only the orange mask appears to the left of the caret. Start typing to open your request. If the editor does not expose a caret position, a small **Ask…** prompt appears near the pointer. The mask disappears when the task ends or you switch apps. A call you started here stays open until you end it. Click **Text Live** to expand the controls.
+In build 51, start typing or click the orange mask to the left of the caret. If the editor can’t provide a precise caret position, the request box opens directly. After you send, the call stays open. Use **Ask…** at the top for a follow-up or click the square stop button to end Live.
+
+The desktop pointer shows a short label for clicks, scrolling and drags. Try **Settings → Assistant → Mouse speed** to preview its motion without sending input or starting a call.
 
 In **Settings → Privacy**, choose which supported editors can contribute short text excerpts to local memory. Pause new excerpts for 15 minutes, an hour or until you resume. Existing excerpts remain available while paused. Screen sharing during a call has its own switch.
 

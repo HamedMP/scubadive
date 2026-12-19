@@ -10,13 +10,71 @@ private final class HandoffPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { LiveHandoff.shared.dismiss() }
 }
 
-private final class HandoffProgressPanel: NSPanel {
+private final class MaskPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
-private final class ProgressHost: NSHostingView<HandoffProgress> {
+private final class MaskHost: NSHostingView<CaretMask> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func mouseDown(with event: NSEvent) { LiveHandoff.shared.reveal() }
+    override func accessibilityPerformPress() -> Bool { LiveHandoff.shared.reveal(); return true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+}
+
+// Own the native input for the entire shortcut, including the first character
+// typed before the draft expands. Only this panel receives the keystrokes.
+@MainActor final class HandoffDraft: NSObject, ObservableObject, NSTextFieldDelegate {
+    let field = NSTextField()
+    @Published var text = ""
+    @Published var revealed = false
+    var submit: (() -> Void)?
+
+    override init() {
+        super.init()
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.font = .systemFont(ofSize: 13)
+        field.delegate = self
+        field.setAccessibilityLabel("Request for Scubadive")
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    @discardableResult func focus() -> Bool {
+        guard let window = field.window else { return false }
+        return window.makeFirstResponder(field) && field.currentEditor() != nil
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        text = field.stringValue
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)): submit?()
+        case #selector(NSResponder.cancelOperation(_:)): LiveHandoff.shared.dismiss()
+        default: return false
+        }
+        return true
+    }
+}
+
+private struct DraftInput: NSViewRepresentable {
+    let draft: HandoffDraft
+    let placeholder: String
+    let submit: () -> Void
+    func makeNSView(context: Context) -> NSTextField { draft.field }
+    func updateNSView(_ field: NSTextField, context: Context) {
+        draft.submit = submit
+        field.placeholderString = placeholder
+    }
+    static func dismantleNSView(_ field: NSTextField, coordinator: ()) {
+        (field.delegate as? HandoffDraft)?.submit = nil
+    }
 }
 
 enum HandoffLayout {
@@ -69,12 +127,9 @@ enum HandoffLayout {
     static let shared = LiveHandoff()
     private var panel: HandoffPanel?
     private var sourcePID: pid_t?
-    private var progress: HandoffProgressPanel?
-    private var observers = Set<AnyCancellable>()
-    private var badgeFrame: NSRect?
+    private var draft: HandoffDraft?
     private var inline = false
-    private var markPanel: HandoffProgressPanel?
-    private var markFrame = NSRect.zero
+    private var markPanel: MaskPanel?
     private var emptyFrame = NSRect.zero
     private var draftFrame = NSRect.zero
 
@@ -95,19 +150,16 @@ enum HandoffLayout {
               let source = NSWorkspace.shared.frontmostApplication else { NSSound.beep(); return }
         let capture = Self.capture(source)
         guard LiveShortcuts.shared.desktopActive, source.isActive, !IsSecureEventInputEnabled() else { return }
-        hideProgress()
         let visible = NSScreen.screens.first { $0.frame.contains(capture.anchor) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
         let origin = capture.caret ?? NSRect(origin: capture.anchor, size: NSSize(width: 1, height: 1))
-        inline = capture.caret != nil && capture.selection.isEmpty && capture.hint.isEmpty
-        badgeFrame = capture.caret == nil ? HandoffLayout.badge(at: origin, visible: visible) : nil
-        markFrame = HandoffLayout.mark(at: origin, visible: visible)
+        inline = capture.caret != nil && capture.selection.isEmpty && capture.hint.isEmpty &&
+            origin.height <= 32 && origin.width <= 4 && visible.contains(origin.origin)
         let selected = HandoffLayout.composer(at: capture.anchor, selection: true, visible: visible)
         let fallback = HandoffLayout.composer(at: capture.anchor, selection: false, visible: visible)
-        emptyFrame = inline ? HandoffLayout.inlineInput(at: origin, visible: visible)
-            : HandoffLayout.badge(at: origin, visible: visible, size: NSSize(width: 108, height: 26)) ?? fallback
         draftFrame = HandoffLayout.badge(at: origin, visible: visible, size: NSSize(width: 246, height: 50)) ?? fallback
-        let rect = !capture.selection.isEmpty ? selected : (capture.hint.isEmpty ? emptyFrame : draftFrame)
+        emptyFrame = inline ? HandoffLayout.inlineInput(at: origin, visible: visible) : draftFrame
+        let rect = capture.selection.isEmpty ? emptyFrame : selected
         let window = HandoffPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
         window.level = .statusBar
@@ -120,19 +172,37 @@ enum HandoffLayout {
         window.isReleasedWhenClosed = false
         window.sharingType = .none
         window.delegate = self
-        let host = NSHostingView(rootView: HandoffView(live: live, selection: capture.selection, hint: capture.hint, inline: inline))
+        let input = HandoffDraft()
+        draft = input
+        let host = NSHostingView(rootView: HandoffView(live: live, selection: capture.selection, hint: capture.hint,
+                                                      inline: inline, draft: input))
         host.sizingOptions = []
         window.contentView = host
         sourcePID = source.processIdentifier
         panel = window
         GettingStarted.shared.dismissTour()
-        showMark()
+        if inline { showMark(HandoffLayout.mark(at: origin, visible: visible)) }
+        host.layoutSubtreeIfNeeded()
         window.makeKeyAndOrderFront(nil)
+        if !window.isKeyWindow || !input.focus() {
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, self.panel === window else { return }
+                if !window.isKeyWindow || !input.focus() { self.reveal() }
+            }
+        }
     }
 
-    private func showMark() {
-        let window = HandoffProgressPanel(contentRect: markFrame, styleMask: [.borderless, .nonactivatingPanel],
-                                           backing: .buffered, defer: false)
+    fileprivate func reveal() {
+        guard let panel, let draft else { return }
+        draft.revealed = true
+        resizeDraft(empty: false)
+        panel.makeKeyAndOrderFront(nil)
+        draft.focus()
+    }
+
+    private func showMark(_ markFrame: NSRect) {
+        let window = MaskPanel(contentRect: markFrame, styleMask: [.borderless, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
         window.level = .floating
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         window.backgroundColor = .clear
@@ -140,13 +210,19 @@ enum HandoffLayout {
         window.hasShadow = false
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
-        window.ignoresMouseEvents = true
-        window.contentView = NSHostingView(rootView: CaretMask().frame(width: 22, height: 22))
+        let icon = MaskHost(rootView: CaretMask())
+        icon.sizingOptions = []
+        icon.setAccessibilityElement(true)
+        icon.setAccessibilityRole(.button)
+        icon.setAccessibilityLabel("Open Scubadive request")
+        icon.toolTip = "Type a request or click to open Scubadive"
+        window.contentView = icon
         markPanel = window
         window.orderFrontRegardless()
     }
 
     fileprivate func resizeDraft(empty: Bool) {
+        if empty && inline { markPanel?.orderFrontRegardless() } else { markPanel?.orderOut(nil) }
         panel?.hasShadow = !(inline && empty)
         panel?.ignoresMouseEvents = inline && empty
         panel?.setFrame(empty ? emptyFrame : draftFrame, display: true)
@@ -159,81 +235,16 @@ enum HandoffLayout {
               LiveSession.shared.handoff(message) else { return false }
         // A nonactivating panel leaves the original app in front. Ordering it
         // out returns keyboard focus before Live can dispatch an editor tool.
-        let frame = badgeFrame
         dismiss()
-        showProgress(frame, source: sourcePID)
         return true
     }
 
-    // This indicator belongs to one handoff. No polling, text reads or
-    // global event monitor while Live works.
-    private func showProgress(_ frame: NSRect?, source: pid_t) {
-        let live = LiveSession.shared
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == source,
-              !live.fromPhone, live.phase == .connecting || live.working else { return }
-        showMark()
-        guard let mark = markPanel else { return }
-        if let frame { showPointerStatus(frame) }
-        live.$phase.combineLatest(live.$working, live.$review)
-            .filter { phase, working, review in
-                review != nil || phase == .idle || phase == .closing || (phase == .talking && !working)
-            }
-            // beginTalking changes phase immediately before submitting text.
-            .receive(on: RunLoop.main)
-            .sink { [weak self, weak mark] _ in
-                guard let self, let mark, self.markPanel === mark else { return }
-                if live.phase != .connecting && (!live.working || live.phase != .talking || live.review != nil) {
-                    self.hideProgress()
-                }
-            }.store(in: &observers)
-        let center = NSWorkspace.shared.notificationCenter
-        center.publisher(for: NSWorkspace.didActivateApplicationNotification)
-            .merge(with: center.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
-            .receive(on: RunLoop.main)
-            .sink { [weak self, weak mark] _ in
-                if let self, let mark, self.markPanel === mark { self.hideProgress() }
-            }.store(in: &observers)
-    }
-
-    // Editors with a caret only show the mask. Keep the status and its stop
-    // button for pointer fallback when Accessibility provides no text position.
-    private func showPointerStatus(_ frame: NSRect) {
-        let live = LiveSession.shared
-        let window = HandoffProgressPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                                          backing: .buffered, defer: false)
-        window.level = .floating
-        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
-        window.backgroundColor = .clear
-        window.isOpaque = false
-        window.hasShadow = false
-        window.isReleasedWhenClosed = false
-        window.hidesOnDeactivate = false
-        let host = ProgressHost(rootView: HandoffProgress(live: live, tip: markFrame.midX - frame.minX, above: frame.minY > markFrame.maxY) { [weak self, weak window] in
-            guard let self, let window, self.progress === window, !live.fromPhone,
-                  live.phase == .connecting || live.working else { return }
-            self.hideProgress()
-            live.stop()
-        })
-        host.sizingOptions = []
-        window.contentView = host
-        progress = window
-        window.orderFrontRegardless()
-    }
-
-    private func hideProgress() {
-        observers.removeAll()
+    func dismiss() {
+        draft?.submit = nil
+        draft = nil
         markPanel?.orderOut(nil)
         markPanel?.close()
         markPanel = nil
-        progress?.orderOut(nil)
-        progress?.contentView = nil
-        progress?.close()
-        progress = nil
-    }
-
-    func dismiss() {
-        hideProgress()
-        badgeFrame = nil
         guard let window = panel else { return }
         panel = nil
         sourcePID = nil
@@ -322,56 +333,14 @@ struct CaretMask: View {
     }
 }
 
-@MainActor struct HandoffProgress: View {
-    @ObservedObject var live: LiveSession
-    var tip: CGFloat = 28
-    var above = true
-    let stop: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var hovering = false
-    private var title: String {
-        if hovering { return "End Live" }
-        if live.phase == .connecting { return "Connecting" }
-        if live.status == "Your turn" { return live.status }
-        return live.writing ? "Writing" : "Working"
-    }
-
-    var body: some View {
-        Button(action: stop) {
-            HStack(spacing: 5) {
-                Image(systemName: hovering ? "stop.fill" : "ellipsis")
-                    .font(.system(size: 10, weight: .bold)).foregroundStyle(.orange)
-                    .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !hovering)
-                Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.9)
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8).frame(height: 20)
-            .background(Color(white: 0.17), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.08)))
-            .frame(width: 92, alignment: tip > 60 ? .trailing : .leading)
-            .background(alignment: above ? .bottomLeading : .topLeading) {
-                RoundedRectangle(cornerRadius: 1.4).fill(Color(white: 0.17))
-                    .frame(width: 7, height: 7).rotationEffect(.degrees(45))
-                    .offset(x: min(80, max(12, tip)) - 3.5, y: above ? 3 : -3)
-            }
-            .padding(above ? .bottom : .top, 4)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help("End Live").accessibilityLabel("End Live").accessibilityValue(title)
-    }
-}
-
 @MainActor struct HandoffView: View {
     @ObservedObject var live: LiveSession
     @State var selection: String
     let hint: String
     var inline = false
-    @State private var instruction = ""
+    @ObservedObject var draft = HandoffDraft()
+    private var instruction: String { draft.text }
     @State private var failed = false
-    @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
 
     private var message: String? { LiveHandoff.message(instruction: instruction, selection: selection) }
@@ -391,21 +360,15 @@ struct CaretMask: View {
         failed = !LiveHandoff.shared.send(message)
     }
 
-    private var compact: Bool { selection.isEmpty && instruction.isEmpty && hint.isEmpty }
+    private var compact: Bool { inline && !draft.revealed && instruction.isEmpty }
 
     var body: some View {
-        let atCaret = compact && inline
+        let atCaret = compact
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                if compact && !atCaret {
-                    Image(systemName: live.allowDesktop ? "display" : "text.cursor")
-                        .foregroundStyle(.orange).font(.system(size: 11))
-                        .accessibilityLabel(notice).help(notice)
-                }
-                TextField(atCaret ? "" : (selection.isEmpty ? "Ask…" : "What should change?"), text: $instruction)
-                    .textFieldStyle(.plain).font(.system(size: compact ? 12 : 13)).focused($focused)
-                    .accessibilityLabel("Request for Scubadive").onSubmit(submit)
-                    .onExitCommand { LiveHandoff.shared.dismiss() }
+                DraftInput(draft: draft, placeholder: atCaret ? "" : (selection.isEmpty ? "Ask Scubadive…" : "What should change?"),
+                           submit: submit)
+                    .frame(maxWidth: .infinity)
                 if !compact {
                     Button(action: submit) {
                         Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
@@ -426,7 +389,7 @@ struct CaretMask: View {
                     TextEditor(text: $selection).font(.system(size: 13))
                         .scrollContentBackground(.hidden).padding(.vertical, 8).padding(.leading, 5)
                         .accessibilityLabel("Selected text to share with OpenAI")
-                    Button { selection = ""; focused = true } label: {
+                    Button { selection = ""; draft.focus() } label: {
                         Image(systemName: "minus.circle").frame(width: 36, height: 36).contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(.secondary)
                         .accessibilityLabel("Remove selection").help("Remove selection")
@@ -458,7 +421,6 @@ struct CaretMask: View {
                     .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.primary.opacity(0.12)))
             }
         }
-        .onAppear { focused = true }
         .onChange(of: instruction) { old, new in
             failed = false
             if selection.isEmpty && old.isEmpty != new.isEmpty {
@@ -467,7 +429,7 @@ struct CaretMask: View {
         }
         .onChange(of: selection) { old, new in
             failed = false
-            if !old.isEmpty && new.isEmpty { LiveHandoff.shared.resizeDraft(empty: compact); focused = true }
+            if !old.isEmpty && new.isEmpty { LiveHandoff.shared.resizeDraft(empty: compact); draft.focus() }
         }
         .onChange(of: live.phase) { _, _ in LiveHandoff.shared.dismiss() }
         .onChange(of: live.review?.id) { _, id in if id != nil { LiveHandoff.shared.dismiss() } }

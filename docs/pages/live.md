@@ -72,7 +72,7 @@ In Mac preview build 47, click any shortcut and press a new combination with Con
 | Mute or unmute during a call | Control + Option + M |
 | End Live | Control + Option + Escape |
 
-Select text in a supported editor and press **Control + S**. Review the selection and type your request. Return sends it to Live. Escape closes the draft. A small mask appears beside the caret while Live works. Click it to end the call. If you use Control + S in a terminal, choose a different handoff shortcut.
+Select text in a supported editor and press **Control + S**. Review the selection and type your request. Return sends it to Live. Escape closes the draft. In Mac preview build 51, you can also press the shortcut without selecting text. Start typing or click the orange mask beside the caret. Click **Ask…** at the top for a follow-up or the square stop button to end Live. If you use Control + S in a terminal, choose a different handoff shortcut.
 
 Keep Scubadive running to use the shortcuts in other apps. Mute and End Live register during a call even if you leave the start shortcut off. If a shortcut is unavailable, check for conflicts in macOS Keyboard settings and choose **Retry shortcuts**. You can still use the bubble.
 

@@ -54,14 +54,20 @@ import QuartzCore
 
         private let arrow = CAShapeLayer()
         private let halo = CAShapeLayer()
-        private let hotspot = CGPoint(x: 58, y: 58)
+        private let caption = CATextLayer()
+        private let chip = CALayer()
+        private let hotspot = CGPoint(x: 150, y: 60)
+        private final class Ticks: NSObject {
+            let frames = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            @objc func tick(_ link: CADisplayLink) { frames.continuation.yield(()) }
+        }
         private var position: CGPoint?
         private var dismissal: Task<Void, Never>?
         private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
         let speed = PointerSpeed.selected
 
         static func make() -> Pointer {
-            let rect = CGRect(x: 0, y: 0, width: 116, height: 116)
+            let rect = CGRect(x: 0, y: 0, width: 300, height: 120)
             let panel = Pointer(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
             panel.configure(rect)
@@ -87,37 +93,76 @@ import QuartzCore
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
-            let mint = NSColor(srgbRed: 0.18, green: 0.96, blue: 0.79, alpha: 1).cgColor
-            let ink = NSColor(srgbRed: 0.01, green: 0.17, blue: 0.22, alpha: 1).cgColor
+            let violet = NSColor(srgbRed: 0.53, green: 0.43, blue: 1, alpha: 1).cgColor
             for shape in [halo, arrow] {
-                shape.bounds = rect.offsetBy(dx: -hotspot.x, dy: -hotspot.y)
+                shape.bounds = CGRect(x: -32, y: -32, width: 64, height: 64)
                 shape.position = hotspot
-                shape.shadowColor = ink
-                shape.shadowOpacity = 0.85
-                shape.shadowOffset = CGSize(width: 0, height: -1)
-                shape.shadowRadius = 2
+                shape.shadowColor = violet
+                shape.shadowOpacity = 0.8
+                shape.shadowOffset = .zero
+                shape.shadowRadius = 3
                 shape.lineJoin = .round
                 view.layer?.addSublayer(shape)
             }
             halo.path = CGPath(ellipseIn: CGRect(x: -7, y: -7, width: 14, height: 14), transform: nil)
             halo.fillColor = nil
-            halo.strokeColor = mint
+            halo.strokeColor = violet
             halo.lineWidth = 1.6
             halo.opacity = 0
 
-            // A mint cursor with its tip anchored to the event coordinate.
+            // All transforms pivot around the exact approved point.
             let path = CGMutablePath()
             path.move(to: .zero)
-            path.addLine(to: CGPoint(x: 3, y: -19))
-            path.addLine(to: CGPoint(x: 8, y: -12))
-            path.addLine(to: CGPoint(x: 17, y: -11))
+            path.addQuadCurve(to: CGPoint(x: 2, y: 0), control: CGPoint(x: 0.5, y: 0.8))
+            path.addLine(to: CGPoint(x: 17, y: -7))
+            path.addQuadCurve(to: CGPoint(x: 17, y: -10), control: CGPoint(x: 20, y: -8.5))
+            path.addLine(to: CGPoint(x: 10, y: -11))
+            path.addLine(to: CGPoint(x: 7, y: -18))
+            path.addQuadCurve(to: CGPoint(x: 4.5, y: -17.5), control: CGPoint(x: 5.2, y: -20))
             path.closeSubpath()
             arrow.path = path
-            arrow.fillColor = mint
-            arrow.strokeColor = ink
-            arrow.lineWidth = 1.25
+            arrow.fillColor = NSColor(srgbRed: 0.065, green: 0.045, blue: 0.14, alpha: 1).cgColor
+            arrow.strokeColor = NSColor(srgbRed: 0.72, green: 0.66, blue: 1, alpha: 0.95).cgColor
+            arrow.lineWidth = 1
             arrow.shadowPath = path
-            arrow.shadowRadius = 1.25
+
+            chip.backgroundColor = NSColor(white: 0.055, alpha: 0.97).cgColor
+            chip.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+            chip.borderWidth = 0.6
+            chip.cornerRadius = 6
+            chip.shadowOpacity = 0.22
+            chip.shadowOffset = CGSize(width: 0, height: -2)
+            chip.shadowRadius = 4
+            caption.foregroundColor = NSColor.white.cgColor
+            caption.alignmentMode = .center
+            caption.fontSize = 12
+            chip.addSublayer(caption)
+            view.layer?.addSublayer(chip)
+        }
+
+        func setAction(_ action: String) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            let font = NSFont.systemFont(ofSize: 12, weight: .medium)
+            let width = ceil((action as NSString).size(withAttributes: [.font: font]).width) + 18
+            chip.bounds = CGRect(x: 0, y: 0, width: width, height: 24)
+            caption.frame = CGRect(x: 0, y: 3, width: width, height: 17)
+            caption.font = font
+            caption.string = action
+        }
+
+        static func labelOrigin(at point: CGPoint, in bounds: CGRect, width: CGFloat) -> CGPoint {
+            let x = min(max(bounds.minX + 4, point.x + 12), bounds.maxX - width - 4)
+            let y = point.y >= bounds.minY + 50 ? point.y - 46 : point.y + 22
+            return CGPoint(x: x, y: y)
+        }
+
+        static func glide(from start: CGPoint, to end: CGPoint, fraction: CGFloat) -> CGPoint {
+            let t = min(1, max(0, fraction))
+            // Minimum-jerk motion starts and lands with zero speed and acceleration.
+            let p = t * t * t * (10 + t * (-15 + 6 * t))
+            return CGPoint(x: start.x + (end.x - start.x) * p, y: start.y + (end.y - start.y) * p)
         }
 
         func retireWhenIdle() {
@@ -158,15 +203,21 @@ import QuartzCore
                               y: point.y < bounds.minY + 23 ? -1 : 1)
         }
 
-        func place(_ point: CGPoint, in bounds: CGRect) {
+        func layoutPointer(_ point: CGPoint, in bounds: CGRect) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            let transform = Self.orientation(at: point, in: bounds)
-            arrow.setAffineTransform(transform)
+            defer { CATransaction.commit() }
+            arrow.setAffineTransform(Self.orientation(at: point, in: bounds))
+            let origin = Self.labelOrigin(at: point, in: bounds, width: chip.bounds.width)
+            chip.frame.origin = CGPoint(x: hotspot.x + origin.x - point.x, y: hotspot.y + origin.y - point.y)
+            caption.contentsScale = backingScaleFactor
+        }
+
+        func place(_ point: CGPoint, in bounds: CGRect) {
             setFrameOrigin(CGPoint(x: point.x - hotspot.x, y: point.y - hotspot.y))
+            layoutPointer(point, in: bounds)
             if !isVisible { orderFrontRegardless() }
             position = point
-            CATransaction.commit()
         }
 
         func approach(_ point: CGPoint, in bounds: CGRect, validate: () throws -> Void = {}) async throws {
@@ -178,21 +229,32 @@ import QuartzCore
             let start = bounds.contains(previous) ? previous : CGPoint(x: bounds.midX, y: bounds.midY)
             let dx = point.x - start.x, dy = point.y - start.y
             let distance = hypot(dx, dy)
-            if !reduced, distance > 1 {
+            if !reduced, distance > 1, let screen = NSScreen.screens.first(where: { $0.frame.contains(start) }) {
                 let duration = speed.glide * min(1.35, 0.5 + sqrt(distance / 1400))
-                // Use elapsed time so a delayed frame never extends the flight.
+                let ticks = Ticks()
+                let link = screen.displayLink(target: ticks, selector: #selector(Ticks.tick(_:)))
                 let begin = CACurrentMediaTime()
-                while true {
+                // If a display sleeps or disconnects, don't strand a pending action.
+                let timeout = Task {
+                    do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+                    ticks.frames.continuation.finish()
+                }
+                defer {
+                    timeout.cancel()
+                    link.invalidate()
+                    ticks.frames.continuation.finish()
+                }
+                link.add(to: .main, forMode: .common)
+                for await _ in ticks.frames.stream {
                     try Task.checkCancellation()
                     try validate()
-                    let t = CGFloat((CACurrentMediaTime() - begin) / duration)
+                    let t = (CACurrentMediaTime() - begin) / duration
                     if t >= 1 { break }
-                    let progress = t * t * (3 - 2 * t)
-                    place(CGPoint(x: start.x + dx * progress, y: start.y + dy * progress), in: bounds)
-                    try await Task.sleep(for: .milliseconds(10))
+                    place(Self.glide(from: start, to: point, fraction: t), in: bounds)
                 }
             }
             try Task.checkCancellation()
+            try validate()
             place(point, in: bounds)
         }
 
@@ -225,6 +287,7 @@ import QuartzCore
         let target = CGPoint(x: start.x + (start.x > bounds.midX ? -180 : 180),
                              y: start.y + (start.y > bounds.midY ? -95 : 95))
         do {
+            cursor.setAction("Pointer preview")
             try await cursor.approach(target, in: bounds)
             cursor.pulse()
             cursor.retireWhenIdle()
@@ -949,6 +1012,15 @@ import QuartzCore
             try checkTarget(point)
             let cursor = pointer ?? Pointer.make()
             pointer = cursor
+            // Use local action names only. Never echo a request, typed text or a window title.
+            switch command.input {
+            case .drag: cursor.setAction(target?.info.windowOrigin == nil ? "Dragging" : "Moving window")
+            case .click(_, 2): cursor.setAction("Double click")
+            case .click(.right, _): cursor.setAction("Right click")
+            case .click: cursor.setAction("Click")
+            case .scroll(_, let y): cursor.setAction(y == 0 ? "Scrolling" : y > 0 ? "Scroll down" : "Scroll up")
+            default: cursor.setAction("Pointing")
+            }
             defer { cursor.retireWhenIdle() }
             try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds) {
                 guard frame.revision == activity.revision else { throw Takeover() }
@@ -1613,6 +1685,13 @@ import QuartzCore
         for x in [mock.bounds.minX, mock.bounds.maxX] {
             for y in [mock.bounds.minY, mock.bounds.maxY] {
                 let transform = Pointer.orientation(at: CGPoint(x: x, y: y), in: mock.bounds)
+                let corner = CGPoint(x: x, y: y)
+                let origin = Pointer.labelOrigin(at: corner, in: mock.bounds, width: 120)
+                guard mock.bounds.contains(CGRect(origin: origin, size: CGSize(width: 120, height: 24))),
+                      Pointer.glide(from: .zero, to: corner, fraction: 0) == .zero,
+                      Pointer.glide(from: .zero, to: corner, fraction: 1) == corner else {
+                    throw Failure("Invalid cursor endpoint or action label.")
+                }
                 let center = CGPoint(x: 7, y: -10).applying(transform)
                 guard CGPoint.zero.applying(transform) == .zero,
                       mock.bounds.insetBy(dx: 6, dy: 9).contains(CGPoint(x: x + center.x, y: y + center.y))

@@ -25,6 +25,8 @@ enum PreviewKeyStore: LiveKeyStore {
             try await save(root, name: name, width: 920, height: 640)
         }
         guard !assistant else { return }
+        try LiveDesktop.renderPointerSamples()
+        try await checkDraft(live)
         for origin in [CGPoint.zero, CGPoint(x: -1440, y: -200)] {
             let frame = CGRect(origin: origin, size: CGSize(width: 1440, height: 900))
             for x in [frame.minX, frame.minX + 22, frame.minX + 23, frame.midX, frame.maxX - 1] {
@@ -75,10 +77,10 @@ enum PreviewKeyStore: LiveKeyStore {
         try await save(example(live, composing: true), name: "handoff-progress", width: 256, height: 80)
         try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: false, available: false,
                                      advance: {}, setup: {}, close: {}), name: "tour-first", width: 580, height: 300)
-        for (selection, name, height) in [("", "handoff", 26), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
+        for (selection, name, height) in [("", "handoff", 50), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
             let editor = HandoffView(live: live, selection: selection, hint: "")
             try await save(editor.environment(\.colorScheme, selection.isEmpty ? .light : .dark),
-                           name: name, width: selection.isEmpty ? 108 : 342, height: CGFloat(height))
+                           name: name, width: selection.isEmpty ? 246 : 342, height: CGFloat(height))
         }
         let domain = "dev.scubadive.test.shortcuts." + UUID().uuidString
         let store = UserDefaults(suiteName: domain)!
@@ -126,8 +128,39 @@ enum PreviewKeyStore: LiveKeyStore {
         try await save(note, name: "canvas", width: 345, height: 358)
 
         live.previewHandoff()
-        try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-mini", width: 164, height: 36)
-        try await save(example(live), name: "handoff-writing", width: 256, height: 80)
+        let size = FloatingComposer.compactSize
+        try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-mini", width: size.width, height: size.height)
+        live.previewHandoff(writing: false)
+        try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-ready", width: size.width, height: size.height)
+    }
+
+    private static func checkDraft(_ live: LiveSession) async throws {
+        let draft = HandoffDraft()
+        let editor = HandoffView(live: live, selection: "", hint: "", inline: true, draft: draft)
+        let host = NSHostingView(rootView: editor)
+        host.sizingOptions = []
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 108, height: 26),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.ignoresMouseEvents = true
+        panel.contentView = host
+        defer { draft.submit = nil; panel.contentView = nil }
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        precondition(draft.focus())
+        guard let input = panel.firstResponder as? NSTextView else { fatalError("Missing Mac field editor") }
+        input.insertText("C", replacementRange: NSRange(location: 0, length: 0))
+        panel.ignoresMouseEvents = false
+        panel.setContentSize(NSSize(width: 246, height: 50))
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(panel.firstResponder === input && draft.text == "C")
+        input.insertText("afé", replacementRange: NSRange(location: 1, length: 0))
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(draft.text == "Café" && draft.field.stringValue == draft.text)
+        var sends = 0
+        draft.submit = { sends += 1 }
+        input.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        precondition(sends == 1)
+        print("PASS native handoff field, first character, resize, Unicode and Return")
     }
 
     private static func example(_ live: LiveSession, composing: Bool = false) -> some View {
