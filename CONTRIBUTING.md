@@ -18,6 +18,12 @@ Dependency downloads may need network access. The build prepares web assets loca
 
 For Apple changes see [Mac menu checks](mac/Menu/README.md) and [iPhone setup](ios/README.md). The shared WebRTC protocol, transport and signaling source lives in [web/transport](web/transport). Edit the TypeScript files, run `pnpm build` and commit the regenerated `web/transport.js` alongside them. CI checks the generated file so Rust can embed it without requiring Node on the Mac.
 
+## Icons and app previews
+
+The Mac and iPhone icons share [AppIcon.png](ios/Scubadive/Assets.xcassets/AppIcon.appiconset/AppIcon.png). After updating it, install Chromium as described below and run `node scripts/ios-art.mjs --avatar-only`. This refreshes the rounded avatar in `web/shots/badge.png`, the browser ICO and the iPhone Home Screen icon. Keep the SVG favicon in sync. The Mac menu bar uses a monochrome template to show pairing state.
+
+On an Apple silicon Mac, run `./tests/mac-previews.sh` to render the bubble, Canvas, phone pairing, Settings and a sample History. For iOS, run `./tests/ios-live-preview.sh path/to/Scubadive.app` with a Debug simulator build. It creates a temporary simulator, runs the offline Live checks, checks for the mint mask on screen and removes that simulator. Both scripts write to `target/previews/`. CI makes these images available as artifacts for visual review. Use synthetic data for every published screenshot.
+
 ## End-to-end tests
 
 Run `cargo build --locked` and `pnpm exec playwright-core install --only-shell chromium` after the local checks. Alternatively set `CHROMIUM` to an existing Chromium executable. Run `pnpm test:browser:local` for the self-contained browser test that CI uses. It forwards encrypted signaling messages in memory and uses real WebRTC data channels.

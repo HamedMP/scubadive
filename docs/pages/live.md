@@ -10,7 +10,7 @@ You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. 
 
 - **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open **Getting started** in the main window to check permissions. Open **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive stores the key only in this Mac’s Keychain and reuses it automatically. Saving the key never starts a call. Choose **Forget saved key** to remove it.
 
-![Mac Live settings with a saved key, controls for spoken replies and captions, and trusted phone access.](/shots/settings.png "Mac preview shown. Check the screen-sharing switch before you start.")
+![Mac Live settings with a saved key, call duration, Live mode and caption controls.](/shots/settings.png "Mac preview shown. Check the screen-sharing switch before you start.")
 
 - **Windows or Linux.** Open the native desktop app. Enter an API key for this call or use a saved key. Saving is optional on these platforms. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
 

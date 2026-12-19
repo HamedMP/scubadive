@@ -207,7 +207,7 @@ body.site:has(#surface canvas[hidden]) #meniscus {display:none}
 #site .choices p {font-size:17px}
 #site .depth a,.index-head a {display:inline-block;font-size:17px;font-weight:550;color:var(--foam);padding-block:10px;margin:8px 0 15px}
 .paper {grid-template-columns: .92fr 1fr;padding-block:clamp(80px,11vw,200px) 25px}
-.paper img {display:block;justify-self:center;max-width:100%;width:410px;height:auto;filter:drop-shadow(0 10px 24px #00101759)}
+.paper img {display:block;justify-self:center;max-width:100%;width:345px;height:auto;filter:drop-shadow(0 10px 24px #00101759)}
 #site :is(.paper,.roam) p {margin-top:21px}
 .roam {grid-template-columns:1fr 1.1fr;padding-block:clamp(50px,7vw,125px) 25px}
 #site .roam p:last-child {font-size:15px;margin-top:0}
@@ -225,7 +225,7 @@ body.site:has(#surface canvas[hidden]) #meniscus {display:none}
 #site footer {border-top:1px solid #a2edff45;margin:40px 0 0;padding:32px 0 calc(46px + var(--safe-bottom))}
 @media(max-width:850px) {
   .tour,.paper,.roam {grid-template-columns:minmax(0,1fr)}
-  .paper img {order:1;width:min(100%,360px)}
+  .paper img {order:1;width:min(100%,345px)}
   .depth {padding-top:120px}
   .chapters {grid-template-columns:1fr 1fr}
 }

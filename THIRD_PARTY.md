@@ -39,7 +39,7 @@ The hosted web client loads [jsQR 1.4.0](https://github.com/cozmo/jsQR) under [A
 ## Artwork, sound and fonts
 
 - `web/ocean.js` and `web/reef.js` render the underwater scene. `web/water.js` synthesizes the ambience using Web Audio.
-- `scripts/social.mjs` renders the social image. `scripts/ios-art.mjs` renders the iOS background and icon using the scene and the dive mask in `web/favicon.svg`. `node scripts/ios-art.mjs --avatar-only` renders the shared Mac, iPhone and website avatar and the browser ICO from the app icon.
+- `scripts/social.mjs` renders the social image. `scripts/ios-art.mjs` renders the iOS background and icon using the scene and the dive mask in `web/favicon.svg`. `node scripts/ios-art.mjs --avatar-only` renders the shared Mac, iPhone and website avatar, the browser ICO and the iPhone Home Screen icon from the app icon.
 - The homepage uses GitHub and X glyphs from [Simple Icons](https://github.com/simple-icons/simple-icons/tree/14.0.0) under CC0. The marks belong to their respective owners.
 - The homepage and README banner use [Instrument Sans](https://github.com/Instrument/instrument-sans), copyright © 2022 The Instrument Sans Project Authors, under the [SIL Open Font License 1.1](docs/instrument-sans-OFL.txt).
 

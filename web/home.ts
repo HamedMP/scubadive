@@ -4,7 +4,7 @@ const shots: Record<string, [string,string]> = {
   live: ["Live","Scubadive Live Home on Mac with the Start Live button"],
   phone: ["Phone","Phone pairing, screen sharing and audio input controls"],
   history: ["History","Sample Mac Live session showing the conversation, app activity and diagnostics"],
-  settings: ["Settings","Keychain status, spoken replies, captions and trusted phone control"],
+  settings: ["Settings","Keychain status, call duration, Live mode and caption controls"],
   guide: ["Getting started","Getting started with microphone, screen and phone setup"]
 };
 
