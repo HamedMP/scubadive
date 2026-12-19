@@ -37,6 +37,14 @@ struct LiveDirections {
         return Shortcut(fragments)
     }
 
+    // Do not infer consent from mentioning a game, a model request, or
+    // directions the caller is still giving. Match a standalone instruction.
+    var requestsAutoplay: Bool {
+        guard !overflow, !alreadyMoved, !blockedUntilPause, emitted == 0 else { return false }
+        let phrase = fragments.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) }).joined(separator: " ")
+        return phrase.wholeMatch(of: #/(?:(?:actually|okay|ok|please) )?(?:(?:can|could) you )?(?:play (?:it |this |2048 )?for me|you play now|autoplay(?: 2048)?)(?: as fast as you can| please)?/#) != nil
+    }
+
     private var fragments = ""
     private var emitted = 0
     private var lastEnd: Int?
@@ -97,7 +105,7 @@ struct LiveDirections {
         // A caller can establish who chooses the moves and give the first
         // direction in the same breath. Do not scan for directions in prose.
         let input = fragments.replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: #"^\s*let's play[,.]?\s+(?:i(?:'ll)? say the directions?[,.]?\s+(?:so\s+)?)?"#,
+            .replacingOccurrences(of: #"^\s*(?:let's play(?: 2048)?|play 2048)[,.!?]?\s+(?:i(?:'ll)? say the directions?[,.]?\s+(?:so\s+)?)?"#,
                                   with: "", options: .regularExpression)
         let words = input.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
         var moves: [String] = []

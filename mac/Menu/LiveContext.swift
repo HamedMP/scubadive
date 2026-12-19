@@ -5,6 +5,14 @@ import Carbon.HIToolbox
 /// A one-shot, local Accessibility read. The caller supplies the IDs the
 /// owner enabled. A saved choice never extends the built-in set of editors.
 @MainActor enum LiveContext {
+    static let pauseKey = "live.context.pausedUntil"
+
+    // Pausing background reads preserves both app consent and existing notes.
+    // Check here so a sampler that is already running observes changes too.
+    static func canRead(allowed: Set<String>, pausedUntil: TimeInterval, now: Date) -> Bool {
+        pausedUntil <= now.timeIntervalSince1970 && !allowed.isDisjoint(with: apps.keys)
+    }
+
     static let apps: [String: String] = [
         "com.apple.TextEdit": "TextEdit", "com.apple.iWork.Pages": "Pages",
         "com.apple.Notes": "Notes", "com.microsoft.Word": "Word",
@@ -96,7 +104,8 @@ import Carbon.HIToolbox
     /// Never read AXValue, window titles, clipboard, or the document tree.
     /// No fallback if the editor doesn't expose a complete visible line.
     static func read(allowed: Set<String>) -> (app: String, text: String)? {
-        guard !allowed.isEmpty, let app = active(), let id = app.bundleIdentifier,
+        guard canRead(allowed: allowed, pausedUntil: UserDefaults.standard.double(forKey: pauseKey), now: .now),
+              let app = active(), let id = app.bundleIdentifier,
               allowed.contains(id), apps[id] != nil else { return nil }
         let pid = app.processIdentifier
         let root = AXUIElementCreateApplication(pid)

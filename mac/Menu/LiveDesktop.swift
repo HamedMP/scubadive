@@ -1038,8 +1038,37 @@ import QuartzCore
 
     private(set) var arrowBlock: ArrowBlock?
 
+    struct GameFocus {
+        fileprivate let window: AXUIElement
+        fileprivate let surface: AXUIElement
+        fileprivate let page: URL
+        fileprivate let display: CGDirectDisplayID
+    }
+
+    // Only the light board on this origin is calibrated for local play.
+    // The title alone never authorizes an autonomous sequence.
+    func gameFocus() -> GameFocus? {
+        var result: GameFocus?
+        let probe: [[String: Any]] = [["type": "keypress", "keys": ["left"]]]
+        _ = prepareWebArrows(probe, gamePage: { _, url in
+            url.scheme == "https" && ["play2048.co", "www.play2048.co"].contains(url.host?.lowercased() ?? "")
+        }, validateOnly: true, onFocus: { result = $0 })
+        return result
+    }
+
+    func gameImage(_ focus: GameFocus, stream: (@MainActor (CGDirectDisplayID) async throws -> CGImage?)?) async throws -> CGImage {
+        try Task.checkCancellation()
+        if let frame = try await stream?(focus.display) { return frame }
+        // A static board may produce no new WebRTC samples. Use the same
+        // primary display filter as Live, without encoding or uploading it.
+        try Task.checkCancellation()
+        guard CGPreflightScreenCaptureAccess(), try Self.desktop().display == focus.display else { throw Takeover() }
+        return try await Self.captureDisplay(focus.display, forVideo: true)
+    }
+
     func prepareWebArrows(_ actions: [[String: Any]],
-                          gamePage: ((String, URL) -> Bool)? = nil, validateOnly: Bool = false) -> String? {
+                          gamePage: ((String, URL) -> Bool)? = nil, validateOnly: Bool = false,
+                          matching focus: GameFocus? = nil, onFocus: ((GameFocus) -> Void)? = nil) -> String? {
         // A fresh voice move has its own new focus check. A stale snapshot
         // from before the user took over must not block it after quiet.
         arrowBlock = .inactive
@@ -1059,6 +1088,13 @@ import QuartzCore
             var title: CFTypeRef?
             _ = AXUIElementCopyAttributeValue(target.window, kAXTitleAttribute as CFString, &title)
             guard let page = target.info.source, gamePage(title as? String ?? "", page) else { return nil }
+        }
+        if let focus {
+            guard current.display == focus.display, target.info.source == focus.page,
+                  CFEqual(target.window, focus.window), CFEqual(target.element, focus.surface) else { return nil }
+        }
+        if let page = target.info.source {
+            onFocus?(GameFocus(window: target.window, surface: target.element, page: page, display: current.display))
         }
         arrowBlock = nil
         if validateOnly { return Self.numbered(commands) }

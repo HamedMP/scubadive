@@ -127,7 +127,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                 controls = panel(FloatingComposer(live: live), width: FloatingComposer.panelWidth, height: 44)
                 controls?.typing = live.textMode
                 // The fallback audio hint only becomes visible once connected.
-                layoutObserver = live.$readMode.combineLatest(live.$phase).dropFirst().receive(on: RunLoop.main)
+                layoutObserver = live.$readMode.combineLatest(live.$phase, live.$compactHandoff).dropFirst().receive(on: RunLoop.main)
                     .sink { [weak self] _ in self?.position() }
                 modeObserver = live.$textMode.removeDuplicates().dropFirst().receive(on: RunLoop.main)
                     .sink { [weak self] text in
@@ -374,16 +374,21 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         } else {
             guard let bar = controls else { return }
             let phone = LiveSession.shared.fromPhone
-            if !phone {
+            let compact = !phone && LiveSession.shared.compactHandoff
+            if compact {
+                bubble?.orderOut(nil)
+                let size = NSSize(width: 164, height: 36)
+                if bar.frame.size != size { bar.setContentSize(size) }
+            } else if !phone {
                 let voiceHeight: CGFloat = LiveSession.shared.standardAudio ? 84 : 44
                 let size = NSSize(width: textMode ? 440 : FloatingComposer.panelWidth, height: textMode ? 98 : voiceHeight)
                 if bar.frame.size != size { bar.setContentSize(size) }
             }
             place(bubble, top - (phone ? 0 : 4))
-            let barTop = top - (phone ? 70 : 4 + FloatingComposer.voiceOffset)
+            let barTop = top - (compact ? 6 : phone ? 70 : 4 + FloatingComposer.voiceOffset)
             place(bar, barTop)
             if !bar.isVisible { bar.orderFrontRegardless() }
-            if let bubble, !bubble.isVisible { bubble.orderFrontRegardless() }
+            if let bubble, !compact, !bubble.isVisible { bubble.orderFrontRegardless() }
             bottom = barTop - bar.frame.height
         }
         place(approval, bottom - 6)
@@ -513,7 +518,7 @@ private struct FloatingComposer: View {
 
     private var status: String {
         if live.phase != .talking { return "Connecting…" }
-        if live.status == "Your turn" { return live.status }
+        if live.status == "Your turn" || live.status == "Playing 2048" { return live.status }
         if live.working { return "Working…" }
         return live.muted ? "Muted" : "Talk or type"
     }
@@ -583,6 +588,33 @@ private struct FloatingComposer: View {
 
     var body: some View {
         let typing = live.textMode
+        if live.compactHandoff {
+            HStack(spacing: 5) {
+                Button { live.expandHandoff() } label: {
+                    HStack(spacing: 5) {
+                        DiveMark(width: 20, warm: true)
+                        Text("Text Live").font(.system(size: 12, weight: .semibold))
+                    }.frame(height: 32).contentShape(Rectangle())
+                }.help("Show Live controls").accessibilityLabel("Show Live controls")
+                if live.allowDesktop {
+                    Image(systemName: "display").font(.system(size: 12))
+                        .accessibilityLabel(sharingStatus).help(sharingStatus)
+                }
+                Button { live.stop() } label: {
+                    Image(systemName: "stop.circle.fill").font(.system(size: 19))
+                        .frame(width: 28, height: 32).contentShape(Rectangle())
+                }.help("End Live").accessibilityLabel("End Live")
+            }
+            .padding(.leading, 10).padding(.trailing, 3)
+            .foregroundStyle(.white).buttonStyle(.plain)
+            .background(Color(white: 0.1).opacity(0.94), in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.2)))
+        } else {
+            regular(typing)
+        }
+    }
+
+    private func regular(_ typing: Bool) -> some View {
         VStack(spacing: 8) {
             HStack(spacing: typing ? 0 : 6) {
                 if typing { textInput } else { voiceInput }
@@ -642,7 +674,7 @@ private struct LiveCaptions: View {
     var body: some View {
         VStack(spacing: 4) {
             if live.textMode {
-                if !live.heard.isEmpty { BadgeCaption(text: live.heard, user: true) }
+                if !live.compactHandoff && !live.heard.isEmpty { BadgeCaption(text: live.heard, user: true) }
                 if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
             } else if live.writtenReplies {
                 if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
@@ -892,6 +924,36 @@ private struct WaterDrop: View {
     @Published var menuOpen = false
 }
 
+/// The mask from our app icon, drawn directly on the glass at menu bar scale.
+struct DiveMark: View {
+    var width: CGFloat = 23
+    var warm = false
+    private var colors: [Color] {
+        warm ? [Color(red: 1, green: 0.79, blue: 0.27), Color(red: 1, green: 0.29, blue: 0.02)] :
+            [Color(red: 0.64, green: 1, blue: 0.91), .cyan]
+    }
+    var body: some View {
+        Path { path in
+            path.move(to: CGPoint(x: 7, y: 34))
+            path.addCurve(to: CGPoint(x: 28, y: 16), control1: CGPoint(x: 7, y: 19), control2: CGPoint(x: 14, y: 16))
+            path.addLine(to: CGPoint(x: 36, y: 16))
+            path.addCurve(to: CGPoint(x: 57, y: 34), control1: CGPoint(x: 50, y: 16), control2: CGPoint(x: 57, y: 19))
+            path.addCurve(to: CGPoint(x: 43, y: 48), control1: CGPoint(x: 57, y: 42), control2: CGPoint(x: 52, y: 48))
+            path.addCurve(to: CGPoint(x: 32, y: 40), control1: CGPoint(x: 37, y: 48), control2: CGPoint(x: 37, y: 40))
+            path.addCurve(to: CGPoint(x: 21, y: 48), control1: CGPoint(x: 27, y: 40), control2: CGPoint(x: 27, y: 48))
+            path.addCurve(to: CGPoint(x: 7, y: 34), control1: CGPoint(x: 12, y: 48), control2: CGPoint(x: 7, y: 42))
+            path.move(to: CGPoint(x: 17, y: 30))
+            path.addQuadCurve(to: CGPoint(x: 24, y: 24), control: CGPoint(x: 17, y: 24))
+        }
+        .applying(CGAffineTransform(scaleX: width / 64, y: width / 64))
+        .stroke(style: StrokeStyle(lineWidth: width * (warm ? 0.12 : 0.09), lineCap: .round, lineJoin: .round))
+        .foregroundStyle(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+        .frame(width: width, height: width)
+        .shadow(color: (warm ? Color.orange : .cyan).opacity(0.5), radius: warm ? 2 : 5)
+        .accessibilityHidden(true)
+    }
+}
+
 private struct NotchView: View {
     let layout: NotchLayout
     @ObservedObject var state: NotchState
@@ -901,14 +963,16 @@ private struct NotchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ScubadiveAvatar(size: min(28, layout.height - 6))
+                DiveMark(width: min(27, layout.height - 2))
+                    .scaleEffect(state.expanded && !reduceMotion ? 1.08 : 1)
                     .frame(width: 48, height: layout.height)
                     .accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: layout.gap, height: layout.height)
                 HStack(spacing: 3) {
                     if live.phase == .idle {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 12, weight: .semibold)).foregroundStyle(.mint)
+                        Circle().fill(Color(red: 0.4, green: 0.97, blue: 0.86))
+                            .frame(width: 6, height: 6)
+                            .shadow(color: .mint.opacity(0.8), radius: 5)
                             .accessibilityLabel("Scubadive ready")
                     } else if live.phase == .closing {
                         ProgressView().controlSize(.small).accessibilityLabel("Ending Live")

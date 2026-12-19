@@ -95,6 +95,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
     @Published var allowBrowsing = false
     private var directions = LiveDirections()
+    private var autoplay: Task<Void, Never>?
     private var arrowTask: Task<Void, Never>?
     private var pendingArrows = [String]()
     private var lastHeard = 0
@@ -105,6 +106,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     var callTime: String { phase == .talking ? callTimer.readout(elapsed: elapsed) : phase == .closing ? "Ending Live" : "Starting Live" }
     var endingSoon: Bool { phase == .talking && (callTimer.seconds.map { $0 - elapsed <= 60 } ?? false) }
     private var idleStatus: String { textMode ? "Type a message" : muted ? "Muted · Session still active" : "Listening" }
+    @Published private(set) var writing = false
     @Published private(set) var working = false {
         didSet { if phase == .talking { status = working ? "Working" : idleStatus } }
     }
@@ -334,6 +336,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
+    @Published private(set) var compactHandoff = false
+    func expandHandoff() { compactHandoff = false }
     private var pendingHandoff: String?
     private var phonePairID: String?
     private var activePair: String? {
@@ -364,6 +368,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         let id = UUID()
         run = id
         history.start(screen: allowDesktop)
+        compactHandoff = handoff != nil
         pendingHandoff = handoff
         textMode = handoff != nil || UserDefaults.standard.bool(forKey: "live.textMode")
         voiceMuted = false
@@ -607,6 +612,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func applyMode(_ value: Bool) {
         UserDefaults.standard.set(value, forKey: "live.textMode")
+        compactHandoff = false
         textMode = value
         muted = value || voiceMuted
         audio.quietReplies = value || quietReplies
@@ -650,6 +656,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         if wire.desktop {
             desktop.watchInput(includeMotion: handsFree) { [weak self] in
                 self?.directions.invalidateDecision()
+                self?.stopAutoplay()
                 guard let self, self.phase == .talking, let review = self.review, review.preview != nil else { return }
                 self.decide(review.id, allow: false, source: "manual input")
             }
@@ -682,6 +689,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private func cancelArrows() {
+        stopAutoplay()
         arrowTask?.cancel()
         arrowTask = nil
         pendingArrows.removeAll()
@@ -791,14 +799,94 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         history.add(.error, spoken)
     }
 
+    private func stopAutoplay() {
+        guard let autoplay else { return }
+        autoplay.cancel()
+        self.autoplay = nil
+        if phase == .talking { status = working ? "Working" : idleStatus }
+    }
+
+    // One explicit caller instruction, one verified web surface. Never let a
+    // model call, page text or the name of the game alone start this loop.
+    private func scheduleAutoplay(_ focus: LiveDesktop.GameFocus) {
+        let id = run, revision = desktop.activity.revision
+        autoplay = Task {
+            defer { if run == id && !Task.isCancelled { stopAutoplay() } }
+            // Let a correction or a trailing condition cancel the request.
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            @MainActor func ready() -> Bool {
+                !Task.isCancelled && run == id && phase == .talking && handsFree && wire.desktop &&
+                    !textMode && !muted && !changingMic && command == nil && review == nil &&
+                    !desktop.userBusy && desktop.activity.revision == revision && desktopReady
+            }
+            guard ready(), directions.requestsAutoplay else { return }
+            directions.claim()
+            if let pending = responseStart {
+                directions.retire(pending.delegation)
+                responseStart = nil
+                working = false
+            }
+            snapshotTimer?.cancel()
+            desktop.discard()
+            status = "Playing 2048"
+            heard = ""
+            spoken = ""
+            history.add(.action, "Play 2048 locally")
+            var moves = [String]()
+            let started = ContinuousClock.now
+            defer {
+                if run == id {
+                    history.add(.result, "2048 keys sent · " + moves.joined(separator: " "))
+                    history.diagnostic("2048 · \(moves.count) keys in \(milliseconds(since: started)) ms")
+                }
+            }
+            var last: [Int]?
+            var attempts = 0
+            while ready(), moves.count < 120, started.duration(to: .now) < .seconds(30) {
+                do {
+                    let image = try await desktop.gameImage(focus, stream: rtc?.gameFrame)
+                    guard ready() else { return }
+                    let sample = await Task.detached(priority: .userInitiated) { LiveBoard.read(image) }.value
+                    guard ready() else { return }
+                    guard let board = sample,
+                          last.map({ LiveBoard.follows(board, after: $0, move: moves.last ?? "") }) ?? true else {
+                        attempts += 1
+                        if attempts >= 4 {
+                            spoken = moves.isEmpty ? "Show the full 2048 board and try again." : "Paused. I couldn’t verify the board."
+                            fallbackReply = true
+                            return
+                        }
+                        try await Task.sleep(for: .milliseconds(40))
+                        continue
+                    }
+                    guard let key = LiveBoard.move(board) else { return }
+                    let batch: [JSON] = [["type":"keypress", "keys":[key]]]
+                    guard desktop.prepareWebArrows(batch, gamePage: LiveDirections.gamePage, matching: focus) != nil,
+                          ready() else { return }
+                    try await desktop.execute(batch, localDirections: true)
+                    moves.append(key)
+                    last = board
+                    attempts = 0
+                    try await Task.sleep(for: .milliseconds(100))
+                } catch { return }
+            }
+        }
+    }
+
     private func handleDirections(_ event: JSON) -> Bool {
         guard handsFree, wire.desktop, !textMode, !muted, !changingMic else { return false }
         let received = ContinuousClock.now
         let previous = directions.revision
         let moves = directions.receive(event, at: received)
         if directions.revision != previous {
+            stopAutoplay()
             shortcutTask?.cancel()
             shortcutTask = nil
+            if directions.requestsAutoplay, command == nil, review == nil, arrowTask == nil,
+               !desktop.userBusy, let focus = desktop.gameFocus() {
+                scheduleAutoplay(focus)
+                return true
+            }
             if !fromPhone, command == nil, review == nil, let shortcut = directions.shortcut {
                 scheduleShortcut(shortcut, received: received)
             }
@@ -942,7 +1030,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             spoken = String((spoken + (event["delta"] as? String ?? "")).suffix(360))
         case "session.delegation.created":
             if directions.owns(event) { return }
-            if shortcutTask == nil { directions.invalidateDecision() }
+            if shortcutTask == nil && autoplay == nil { directions.invalidateDecision() }
             if let id = (event["delegation"] as? JSON)?["id"] as? String ?? event["delegation_id"] as? String {
                 if expiredDelegations.contains(id) { return }
                 beginResponse(id)
@@ -1059,6 +1147,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func dispatch(_ call: LiveProtocol.Call) {
         guard command == nil else { stop("Concurrent desktop requests blocked."); return }
+        stopAutoplay()
         let id = run
         working = true
         directions.invalidateDecision()
@@ -1068,6 +1157,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         history.diagnostic("Tool requested · " + call.toolName)
         history.add(.action, call.activity)
         command = Task {
+            switch call {
+            case .write: writing = true
+            case .desktop(_, _, let actions): writing = actions.contains { $0["type"] as? String == "type" }
+            default: break
+            }
+            defer { if run == id { writing = false } }
             do {
                 let result = try await process(call)
                 guard run == id, phase == .talking, !Task.isCancelled else { return }
@@ -1481,6 +1576,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func stopLocal() {
         pendingHandoff = nil
+        compactHandoff = false
+        writing = false
         phonePairID = nil
         responseStart = nil
         cancelVoiceInput()

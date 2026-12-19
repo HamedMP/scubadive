@@ -180,6 +180,14 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     // LiveDesktop checks the foreground app, display and input revision on
     // both sides of this call. Wait at most one 8 fps interval plus jitter.
     func freshFrame(_ id: CGDirectDisplayID) async throws -> CGImage? {
+        try await nextFrame(id, log: true)
+    }
+
+    func gameFrame(_ id: CGDirectDisplayID) async throws -> CGImage? {
+        try await nextFrame(id, log: false)
+    }
+
+    private func nextFrame(_ id: CGDirectDisplayID, log: Bool) async throws -> CGImage? {
         guard videoReady, !ending, id == primary, let output = display,
               output.requestFrame() else { return nil }
         defer { output.releaseFrame() }
@@ -190,12 +198,12 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             if let pixels = output.requestedFrame() {
                 let image = CIImage(cvPixelBuffer: pixels)
                 guard let frame = imageContext.createCGImage(image, from: image.extent) else { return nil }
-                diagnostic?("Tool image from WebRTC screen stream")
+                if log { diagnostic?("Tool image from WebRTC screen stream") }
                 return frame
             }
             try await Task.sleep(for: .milliseconds(10))
         }
-        diagnostic?("No fresh stream frame · using screen capture")
+        if log { diagnostic?("No fresh stream frame · using screen capture") }
         return nil
     }
 

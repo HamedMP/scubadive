@@ -137,7 +137,7 @@ Diagnostic events stay on your Mac. Choose **Copy diagnostics** to put a report 
 In Mac build 45, enable **Settings → Assistant → Use memory on this Mac**. You can use any combination of three sources.
 
 - **Saved notes** hold up to 64 confirmed preferences or locations of 160 UTF-8 bytes each. Try “Remember that I keep meeting notes in Obsidian.” Review the proposed note or add it yourself. Forget individual notes or clear them all.
-- **Learn from writing apps** lets you select TextEdit, Notes, Pages, Word, iA Writer, Byword or Bear. Grant Accessibility to Scubadive. While Live is idle and the Mac is unlocked, Scubadive checks every 15 seconds for a short visible line near the caret after a pause in typing. It skips protected fields and filters likely secrets, links and numbers. Filters can miss private text. Choose only apps where you are comfortable with this. Turn an app off to pause both collection and recall. Review or delete captured lines separately.
+- **Learn from writing apps** lets you select TextEdit, Notes, Pages, Word, iA Writer, Byword or Bear. Grant Accessibility to Scubadive. While Live is idle and the Mac is unlocked, Scubadive checks every 15 seconds for a short visible line near the caret after a pause in typing. It skips protected fields and filters likely secrets, links and numbers. Filters can miss private text. Choose only apps where you are comfortable with this. In build 48, **Settings → Privacy → Pause** suspends new excerpts for 15 minutes, an hour or until you resume. Turn an app off to pause both collection and recall. Screen sharing during calls is independent. Review or delete captured lines separately.
 - **Recall recent requests from History** searches eligible user requests from the last 30 days of saved calls. Try “Pick up where we left off.” Deleting a call removes it as a source. The lookup excludes assistant replies, tool output and screen images.
 
 The Mac stores notes and up to 100 captured lines in `~/Library/Application Support/Scubadive/Memory/memory.sqlite3`. Each record’s content is encrypted with AES-GCM using a device-only Keychain key. Row IDs and record types are visible. Captured lines expire after 30 days and are pruned on use. Confirmed notes persist until forgotten.
@@ -148,9 +148,12 @@ Windows and Linux keep up to eight confirmed hints in preferences. For a standal
 
 ### Hand off a task at the cursor
 
-In Mac build 47, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. While Live works, a small mask appears beside the original caret where the editor provides a position. Click it to end the call. The mask disappears when you switch apps or Live needs approval. The usual Live controls remain available. Choose another shortcut if you use Control + S in a terminal.
+In Mac preview build 48, enable global shortcuts in **Settings → Shortcuts**. Select a paragraph in an editor, press **Control + S** and type “Turn this into a checklist.” Scubadive reads the selection through Accessibility where supported. You can edit or remove it before sending. If the editor does not expose a selection you can still type a request. Sending starts a paid Text call with your current screen preference or uses your active Mac call. Escape dismisses the draft. Choose another shortcut if you use Control + S in a terminal.
 
-<img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="404">
+After you send, a small orange mask appears near the original caret or, if unavailable, the pointer. The label shows when Live is writing. Click the mask to end the call. It disappears when you switch apps, the task finishes or Live needs approval. The call stays open. Click **Text Live** to reveal the full controls.
+
+<img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="342">
+<img src="images/mac-handoff-writing.png" alt="Writing status above the orange mask" width="96">
 
 ### Direct tools
 

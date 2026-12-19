@@ -93,7 +93,7 @@ struct LiveSettings: View {
     @AppStorage(LiveMemory.recallKey) private var recall = false
     @State private var confirmClearMemory = false
     @State private var confirmExcerpts = false
-    private enum Tab { case live, assistant, shortcuts }
+    private enum Tab { case live, assistant, privacy, shortcuts }
     @State private var tab = Tab.live
     @AppStorage(LiveBehavior.eagernessKey) private var eagerness = LiveBehavior.Eagerness.low
     @AppStorage(LiveBehavior.decisionsKey) private var quickDecisions = false
@@ -146,11 +146,14 @@ struct LiveSettings: View {
             Picker("Settings", selection: $tab) {
                 Text("Live").tag(Tab.live)
                 Text("Assistant").tag(Tab.assistant)
+                Text("Privacy").tag(Tab.privacy)
                 Text("Shortcuts").tag(Tab.shortcuts)
             }
-            .labelsHidden().pickerStyle(.segmented).frame(width: 330).padding(.top, 14)
+            .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 414).padding(.top, 14)
             if tab == .assistant {
                 assistantPreferences
+            } else if tab == .privacy {
+                LivePrivacy(live: live)
             } else if tab == .shortcuts {
                 Form { LiveShortcutSettings() }.formStyle(.grouped).scrollContentBackground(.hidden)
             } else {
@@ -247,17 +250,9 @@ struct LiveSettings: View {
                 }
             }
             if live.allowMemory {
-                DisclosureGroup("Learn from writing apps (\(live.contextApps.count) enabled)") {
-                    Text("While Live is idle, Accessibility can save a short visible line from the focused editor every 15 seconds. Filters may miss private details. Choose only apps you trust.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    ForEach(LiveContext.apps.keys.sorted(), id: \.self) { app in
-                        Toggle(LiveContext.apps[app] ?? app, isOn: Binding(
-                            get: { live.contextApps.contains(app) },
-                            set: { live.useContext(app, enabled: $0) }))
-                    }
-                    Text("Needs Accessibility in System Settings. Turning an app off pauses capture and recall for that app.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Button { tab = .privacy } label: {
+                    Label("Learn from writing apps (\(live.contextApps.count) enabled)", systemImage: "hand.raised")
+                }.buttonStyle(.link)
                 Toggle("Recall recent requests from History", isOn: $recall)
                 if recall {
                     Text("Searches your last 30 days of saved requests. To forget a request, delete its call in History.")
@@ -273,7 +268,7 @@ struct LiveSettings: View {
                 .font(.callout).foregroundStyle(.secondary)
             if !live.observations.isEmpty {
                 DisclosureGroup("Recent excerpts (\(live.observations.count))") {
-                    Text("Up to 100 excerpts for 30 days. Pause the source app above to prevent future capture.")
+                    Text("Up to 100 excerpts for 30 days. Choose which apps to include in Privacy.")
                         .font(.caption).foregroundStyle(.secondary)
                     ForEach(live.observations) { item in
                         HStack {
@@ -417,6 +412,84 @@ struct LiveSettings: View {
                 .buttonStyle(.borderedProminent).controlSize(.large).buttonBorderShape(.capsule)
                 .disabled(!access.ready || live.phase != .idle)
         }.padding(.horizontal, 22).padding(.vertical, 16)
+    }
+}
+
+@MainActor struct LivePrivacy: View {
+    @ObservedObject var live: LiveSession
+    @AppStorage(LiveContext.pauseKey) private var pausedUntil = 0.0
+    private let indefinite = Date.distantFuture.timeIntervalSince1970
+
+    var body: some View {
+        Form {
+            Section("Background memory") {
+                Toggle("Use memory on this Mac", isOn: $live.allowMemory)
+                    .disabled(live.phase != .idle)
+                if !live.memoryWarning.isEmpty {
+                    LabeledContent(live.memoryWarning) {
+                        Button("Retry") { live.loadMemory() }.disabled(live.phase != .idle)
+                    }
+                }
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    pauseControl(at: context.date)
+                }
+                Text("Pausing stops new excerpts. Previously saved text can still be recalled. Turn off an app below to stop both.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Learn from writing apps") {
+                Text("Every 15 seconds while Live is idle, Accessibility can read one short visible line near your cursor in the active editor. Only selected apps qualify. Filters can miss private details.")
+                    .font(.callout).foregroundStyle(.secondary)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 22)], spacing: 10) {
+                    ForEach(LiveContext.apps.sorted(by: { $0.value < $1.value }), id: \.key) { app in
+                        Toggle(app.value, isOn: Binding(
+                            get: { live.contextApps.contains(app.key) },
+                            set: { live.useContext(app.key, enabled: $0) }))
+                            .toggleStyle(.switch).controlSize(.small)
+                    }
+                }
+                .disabled(live.phase != .idle || !live.allowMemory)
+                if live.phase != .idle {
+                    Text("End Live to change memory sources.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Section("What leaves this Mac") {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Memory", systemImage: "lock").font(.headline)
+                    Text("Notes and excerpts are encrypted on this Mac. Live can send up to four matches to OpenAI per call. Review or delete excerpts in Assistant.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Screen sharing", systemImage: "display").font(.headline)
+                    Text("These choices only affect memory. Screen sharing sends video and snapshots of the primary display to OpenAI, including visible apps. Adjust sharing in Live.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .formStyle(.grouped).scrollContentBackground(.hidden)
+    }
+
+    private func pauseControl(at now: Date) -> some View {
+        let paused = pausedUntil > now.timeIntervalSince1970
+        let enabled = live.allowMemory && !live.contextApps.isEmpty
+        return HStack {
+            if paused {
+                if pausedUntil >= indefinite {
+                    Label("New excerpts paused", systemImage: "pause.circle")
+                } else {
+                    Label("Paused until \(Date(timeIntervalSince1970: pausedUntil), style: .time)", systemImage: "pause.circle")
+                }
+                Spacer()
+                Button("Resume") { pausedUntil = 0 }
+            } else {
+                Label(enabled ? "New excerpts enabled" : "New excerpts off", systemImage: "text.quote")
+                Spacer()
+                Menu("Pause") {
+                    Button("For 15 minutes") { pausedUntil = Date.now.addingTimeInterval(900).timeIntervalSince1970 }
+                    Button("For one hour") { pausedUntil = Date.now.addingTimeInterval(3600).timeIntervalSince1970 }
+                    Button("Until I resume") { pausedUntil = indefinite }
+                }.fixedSize().disabled(!enabled)
+            }
+        }
     }
 }
 

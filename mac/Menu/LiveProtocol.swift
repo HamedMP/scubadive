@@ -491,7 +491,7 @@ struct LiveBehavior {
                 backend.append("For explicit arrows on a focused web page use frame_id 0 immediately. A dispatched count is final. Never replay.")
             }
             if mode.approvals == .handsFree {
-                voice.append("In focused 2048 the Mac handles spoken direction-only moves locally. Stay silent and skip delegation for those moves. Use local results without repeating actions.")
+                voice.append("In focused 2048 Mac handles direction-only moves locally, also 'play it for me' on play2048.co. Stay silent. Never repeat local moves. Use local results without repeating actions.")
                 backend.append("Hands-free dispatches input immediately. Stay within the explicit goal. Never repeat locally handled actions.")
             } else {
                 backend.append("Submit actions through tools for Scubadive review, even after a spoken yes. Stop on denial or expiry.")

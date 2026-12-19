@@ -228,6 +228,9 @@ private func liveHotKeyHandler(_ next: EventHandlerCallRef?, _ event: EventRef?,
     private var phaseObserver: AnyCancellable?
     private var suspended = true
     private var handler: EventHandlerRef?
+    var handoffAvailable: Bool { registrations.values.contains { $0.0 == .handoff } }
+    var handoffKey: LiveKey { bindings[.handoff] }
+
     private var registrations: [UInt32: (LiveShortcut, EventHotKeyRef)] = [:]
     private var pressedIDs = Set<UInt32>()
     private var serial: UInt32 = 0

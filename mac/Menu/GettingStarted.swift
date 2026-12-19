@@ -2,10 +2,204 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// The menu and sidebar both open the guide in the main window.
+private final class CursorTourPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { GettingStarted.shared.dismissTour() }
+}
+
 @MainActor final class GettingStarted {
     static let shared = GettingStarted()
+    private var tour: CursorTourPanel?
+    private static let offered = "home.offeredCursorTour"
+
     func show() { ScubadiveHome.shared.show(.guide) }
+
+    // Only the ordinary, foreground launch can offer the tour. Keep the
+    // normal Home experience for people upgrading an already configured Mac.
+    func offerTour(access: LiveAccess) -> Bool {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: Self.offered), !Session.shared.dryRun,
+              !CommandLine.arguments.contains("--background"),
+              Bundle.main.bundleIdentifier == "dev.scubadive.menu" else { return false }
+        defaults.set(true, forKey: Self.offered)
+        guard access.presence == .missing, !Session.shared.trusted,
+              defaults.persistentDomain(forName: "dev.scubadive.menu")?.keys
+                .contains(where: { $0.hasPrefix("live.") }) != true else { return false }
+        return present(.welcome)
+    }
+
+    func dismissTour() {
+        tour?.orderOut(nil)
+        tour = nil
+    }
+
+    @discardableResult
+    func present(_ stage: CursorTourView.Stage) -> Bool {
+        guard LiveSession.shared.phase == .idle, LiveShortcuts.shared.desktopActive,
+              let screen = tour?.screen ?? NSScreen.main else { return false }
+        let area = screen.visibleFrame
+        let size = stage.size
+        guard size.width <= area.width, size.height <= area.height else { return false }
+        let origin = stage == .welcome
+            ? NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2)
+            : NSPoint(x: max(area.minX, area.maxX - size.width - 12),
+                      y: max(area.minY, area.maxY - size.height - 24))
+        dismissTour()
+        ScubadiveHome.shared.close()
+        let panel = CursorTourPanel(contentRect: NSRect(origin: origin, size: size).integral,
+                                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.hidesOnDeactivate = false
+        panel.isMovableByWindowBackground = true
+        panel.title = "Welcome to Scubadive"
+        let shortcuts = LiveShortcuts.shared
+        let host = NSHostingView(rootView: CursorTourView(
+            stage: stage, key: shortcuts.handoffKey, enabled: shortcuts.enabled, available: shortcuts.handoffAvailable,
+            advance: { [weak self] in
+                if !shortcuts.enabled { shortcuts.enabled = true }
+                self?.present(.practice)
+            },
+            setup: { [weak self] in
+                if stage == .practice { ScubadiveHome.shared.show(.settings) }
+                else { self?.show() }
+            },
+            close: { [weak self] in
+                self?.dismissTour()
+                if stage == .welcome { ScubadiveHome.shared.show(.live) }
+            })
+            .onReceive(LiveSession.shared.$phase) { [weak self] phase in
+                if phase != .idle { self?.dismissTour() }
+            })
+        host.sizingOptions = []
+        panel.contentView = host
+        tour = panel
+        if stage == .welcome {
+            panel.makeKeyAndOrderFront(nil)
+        } else {
+            // Let the user's editor keep focus. The existing Carbon shortcut
+            // dismisses the coach when the real composer opens.
+            if NSApp.isActive { NSApp.deactivate() }
+            panel.orderFrontRegardless()
+        }
+        return true
+    }
+}
+
+@MainActor struct CursorTourView: View {
+    enum Stage {
+        case welcome, practice
+        var size: CGSize {
+            self == .welcome ? CGSize(width: 580, height: 300) : CGSize(width: 404, height: 212)
+        }
+    }
+
+    let stage: Stage
+    let key: LiveKey
+    let enabled: Bool
+    let available: Bool
+    let advance: () -> Void
+    let setup: () -> Void
+    let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    private let ink = Color(red: 0.02, green: 0.12, blue: 0.17)
+    private let mint = Color(red: 0.44, green: 0.97, blue: 0.88)
+    private var conflict: Bool { enabled && !available }
+
+    var body: some View {
+        Group {
+            if stage == .welcome { welcome } else { practice }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.23), radius: 11, y: 5)
+        .offset(y: entered || reduceMotion ? 0 : 7)
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .timingCurve(0.19, 1, 0.22, 1, duration: 0.28)) {
+                entered = true
+            }
+        }
+    }
+
+    private var dismiss: some View {
+        Button(action: close) {
+            Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                .frame(width: 40, height: 40).contentShape(Rectangle())
+        }
+        .help("Dismiss tour").accessibilityLabel("Dismiss tour").keyboardShortcut(.cancelAction)
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 16) {
+            Text("Welcome to ") + Text("Scubadive").italic().foregroundColor(mint)
+            VStack(spacing: 7) {
+                Text("Bring Live to your cursor with \(key.label).").font(.headline)
+                Text(enabled ? "Try opening the text box. Your request stays here until you send it." :
+                    "Shortcuts can override app keys. You can try this one for free. Sending starts a paid call with your API key and sharing settings.")
+                    .foregroundStyle(.white.opacity(0.8)).font(.system(size: 14))
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                Button(action: setup) {
+                    Text("Open setup").padding(.horizontal, 18).frame(height: 40)
+                        .background(.white.opacity(0.12), in: Capsule())
+                }
+                Button(action: advance) {
+                    Text(enabled ? "Try the shortcut" : "Enable shortcuts and try")
+                        .foregroundStyle(ink).padding(.horizontal, 18).frame(height: 40)
+                        .background(mint, in: Capsule())
+                }
+            }
+            .font(.system(size: 14, weight: .semibold))
+        }
+        .font(.system(size: 38, weight: .medium, design: .serif))
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 30).padding(.top, 36).padding(.bottom, 21).frame(width: 514)
+        .background(ink.opacity(0.94), in: RoundedRectangle(cornerRadius: 32, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous).strokeBorder(.white.opacity(0.2)))
+        .overlay(alignment: .topTrailing) { dismiss.padding(5) }
+        .overlay(alignment: .top) { FloatingAvatar(size: 54, visible: true).offset(y: -26) }
+        .padding(.top, 24)
+    }
+
+    private var practice: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            VStack(alignment: .trailing, spacing: 7) {
+                HStack(spacing: 0) {
+                    Text(conflict ? "That shortcut is in use. Change it in Settings → Shortcuts." :
+                        "Click in a text box in another app, like Notes or Messages.")
+                        .padding(.vertical, 12).padding(.leading, 16).fixedSize(horizontal: false, vertical: true)
+                    dismiss
+                }
+                .background(ink.opacity(0.96), in: RoundedRectangle(cornerRadius: 21, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.white.opacity(0.22)))
+                HStack(spacing: 7) {
+                    if conflict {
+                        Button("Open Settings", action: setup).frame(height: 40)
+                    } else {
+                        Text("Then press")
+                        Text(key.label).fontWeight(.semibold).lineLimit(1)
+                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .background(ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(ink.opacity(0.38)))
+                    }
+                }
+                .foregroundStyle(ink)
+                .padding(.horizontal, 16).frame(minHeight: 48)
+                .background(mint, in: UnevenRoundedRectangle(topLeadingRadius: 21, bottomLeadingRadius: 21,
+                                                             bottomTrailingRadius: 5, topTrailingRadius: 21))
+            }.frame(width: 302)
+            FloatingAvatar(size: 44, visible: true)
+        }
+        .font(.system(size: 15, weight: .medium, design: .rounded))
+    }
 }
 
 /// Preflight checks only. Opening this view never starts a call or asks for access.
@@ -44,6 +238,13 @@ import SwiftUI
             Text("Welcome to Scubadive")
                 .font(.system(size: 25, weight: .semibold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
+            Button { GettingStarted.shared.present(.welcome) } label: {
+                Label("Try handoff at the cursor", systemImage: "text.cursor")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(aqua)
+                    .padding(.horizontal, 14).frame(height: 40)
+                    .background(aqua.opacity(0.12), in: Capsule())
+            }
+            .buttonStyle(.plain).disabled(live.phase != .idle || session.dryRun)
             Text("Choose what to share. Pair a phone anytime.")
                 .font(.system(size: 14)).foregroundStyle(detail)
         }
@@ -146,7 +347,7 @@ import SwiftUI
             if !control {
                 Button("Open control settings…") { session.openControlSettings() }
             }
-            Text("Review each batch of clicks or keystrokes before it runs. If macOS asks you to reopen Scubadive, quit from the dive mask menu first.")
+            Text("Choose when to review clicks and keystrokes in Settings. If macOS asks you to reopen Scubadive, quit it first.")
                 .foregroundStyle(detail)
             destination("Open Settings", symbol: "gearshape", action: onSettings)
         }

@@ -51,6 +51,8 @@ import SwiftUI
     }
 
     func show(_ destination: Page? = nil) {
+        if destination == nil, window == nil, GettingStarted.shared.offerTour(access: access) { return }
+        GettingStarted.shared.dismissTour()
         if let destination { page = destination }
         if window == nil {
             if access.keyStatus.isEmpty { access.refresh() }
@@ -85,6 +87,7 @@ import SwiftUI
     }
 
     func suspend() {
+        GettingStarted.shared.dismissTour()
         close()
         Session.shared.liveAuthorization?.cancel()
         LiveSession.shared.finish()

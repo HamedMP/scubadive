@@ -2,11 +2,23 @@
 
 The [Mac alpha.6 preview](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is Developer ID signed and Apple notarized. It includes phone pairing and [experimental Scubadive Live](../../docs/live.md). In **Settings → Live**, enter the OpenAI API key and select **Save in Keychain**. Scubadive stores it only in this Mac’s Keychain and reuses it for calls you start or authorize. Choose **Forget saved key** to remove it. Review screen sharing, remembered locations and browsing here, or choose **Allow one phone call** for a paired iPhone. A virtual microphone is installed separately for phone pairing.
 
-Launching Scubadive opens **Home**. Click its Dock icon to bring it back. The **Phone** tab and the dive mask menu both offer pairing controls. To start in the background, use `open Scubadive.app --args --background` when the app is closed. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
+On a new Mac, Scubadive offers a shortcut tour before opening **Home**. Click its Dock icon to bring it back. The **Phone** tab and the dive mask menu both offer pairing controls. To start in the background, use `open Scubadive.app --args --background` when the app is closed. **Getting started** checks microphone, screen and control access, shows driver availability and explains how to pair an iPhone. You can write or draw on the transparent **Canvas** without starting a call.
 
 Under **Settings → Shortcuts**, enable Control + Space to start and stop Live from another app. Use Control + Option + Space instead if your Mac uses the first shortcut. During calls, Control + Option + M toggles mute and Control + Option + Escape ends Live.
 
 Saving the key never starts a call. Choose **Start Live** on Home or in Settings when ready for a paid call. On a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.
+
+## Mac preview build 48
+
+Choose **Getting started → Try handoff at the cursor** to replay the tour. In another app, click in a text field and press Control + S, or the key you chose in **Settings → Shortcuts**. Review any selected text before sending. Escape closes the draft. Sending starts or continues a paid Live call.
+
+An orange mask near your cursor shows when Live is working or writing. Hover over the mask to end the call. If the editor does not expose a caret position, the mask appears near the pointer. The mask disappears when the task ends or you switch apps. A call you started here stays open until you end it. Click **Text Live** to expand the controls.
+
+In **Settings → Privacy**, choose which supported editors can contribute short text excerpts to local memory. Pause new excerpts for 15 minutes, an hour or until you resume. Existing excerpts remain available while paused. Screen sharing during a call has its own switch.
+
+For [2048](https://play2048.co/), show the entire light board on your primary display and start a Hands-free voice call with screen sharing. Say “Go left, up, right, down” for individual moves or “Play it for me” for automatic play. The Mac checks each move locally. A new transcript, manual input, loss of focus or an unverified board interrupts play. Each request runs for up to 30 seconds or 120 moves. See the [test procedure](../../docs/computer-use-tests.md#check-local-2048-play).
+
+For a local installation preview, [build the drag-to-Applications installer](../../docs/mac-dmg.md).
 
 ## Mac preview build 36
 

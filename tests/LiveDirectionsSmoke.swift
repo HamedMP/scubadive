@@ -91,6 +91,26 @@ import Foundation
             }
             precondition(actual == ["left","right","right","up","down"], "Split at \(split)")
         }
+        let intro = "Let’s play 2048. Go left, up, right, down."
+        let auto = "Actually, play it for me as fast as you can."
+        for phrase in [intro, auto] {
+            for split in 0...phrase.count {
+                var stream = LiveDirections()
+                let result = [phrase.prefix(split), phrase.dropFirst(split)].flatMap {
+                    stream.receive(["type":"session.input_transcript.delta", "delta":String($0)])
+                }
+                precondition(result == (phrase == intro ? ["left","up","right","down"] : []))
+                precondition(stream.requestsAutoplay == (phrase == auto))
+                stream.invalidateDecision()
+                precondition(!stream.requestsAutoplay)
+            }
+        }
+        for phrase in ["Let’s play 2048", "do not play it for me", "play it for me but wait",
+                       "Stop playing", "I said play it for me", "let’s play 2048. Don’t move left"] {
+            var stream = LiveDirections()
+            precondition(stream.receive(["type":"session.input_transcript.delta", "delta":phrase]).isEmpty)
+            precondition(!stream.requestsAutoplay)
+        }
         var decisions = LiveDirections()
         func indirect(_ id: String, _ phrase: String = "Could you slide it to the left?") {
             let keys = decisions.receive(["type":"session.input_transcript.delta", "event_id":id,

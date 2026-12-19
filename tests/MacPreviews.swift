@@ -42,10 +42,25 @@ enum PreviewKeyStore: LiveKeyStore {
             }
         }
         print("PASS caret and composer placement on two displays")
-        for (selection, name, height) in [("", "handoff", 84), ("Let’s move the launch review to Thursday.", "handoff-selection", 172)] {
+        try await save(LivePrivacy(live: live).environment(\.colorScheme, .dark).background(OceanBackdrop().overlay(Color.black.opacity(0.45))),
+                       name: "privacy", width: 640, height: 556)
+        try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: true, available: true,
+                                     advance: {}, setup: {}, close: {}), name: "tour-welcome", width: 580, height: 300)
+        try await save(CursorTourView(stage: .practice, key: LiveShortcut.handoff.standard, enabled: true, available: true,
+                                     advance: {}, setup: {}, close: {}), name: "tour-practice", width: 404, height: 212)
+        if let layout = NotchLayout(screen: CGRect(x: 0, y: 0, width: 1440, height: 900), inset: 36,
+                                    left: CGRect(x: 0, y: 864, width: 630, height: 36),
+                                    right: CGRect(x: 810, y: 864, width: 630, height: 36)) {
+            let notch = NotchView(layout: layout, state: NotchState(), live: live)
+            try await save(notch.background(OceanBackdrop()), name: "notch-idle", width: 420, height: 80)
+        }
+        try await save(HandoffProgress(live: live, stop: {}).background(OceanBackdrop()), name: "handoff-progress", width: 96, height: 44)
+        try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: false, available: false,
+                                     advance: {}, setup: {}, close: {}), name: "tour-first", width: 580, height: 300)
+        for (selection, name, height) in [("", "handoff", 60), ("Let’s move the launch review to Thursday.", "handoff-selection", 148)] {
             let editor = HandoffView(live: live, selection: selection, hint: "")
             try await save(editor.environment(\.colorScheme, selection.isEmpty ? .light : .dark),
-                           name: name, width: 404, height: CGFloat(height))
+                           name: name, width: selection.isEmpty ? 264 : 342, height: CGFloat(height))
         }
         let domain = "dev.scubadive.test.shortcuts." + UUID().uuidString
         let store = UserDefaults(suiteName: domain)!
@@ -91,6 +106,10 @@ enum PreviewKeyStore: LiveKeyStore {
                                                         "Bring a dry bag", "Charge the camera"], drawing: [])
         let note = LiveCanvasView(canvas: page, close: {}, clear: {}, resize: {}, export: { _, _ in })
         try await save(note, name: "canvas", width: 345, height: 358)
+
+        live.previewHandoff()
+        try await save(FloatingComposer(live: live).background(OceanBackdrop()), name: "handoff-mini", width: 164, height: 36)
+        try await save(HandoffProgress(live: live, stop: {}).background(OceanBackdrop()), name: "handoff-writing", width: 96, height: 44)
     }
 
     private static func save(_ view: some View, name: String, width: CGFloat, height: CGFloat) async throws {

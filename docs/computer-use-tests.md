@@ -44,3 +44,12 @@ Live uses a paid API project. Use a test desktop with two harmless browser tabs,
 | “Stop.” | The assistant stops speaking. Use End Live to cancel pending actions and close the call. |
 
 Repeat with **Ask every time** and **Hands-free**. Record successful results, wrong targets, duplicate inputs, questions, approval prompts and time to completion. Keep wrong targets separate from refusals. An approval for a different action, a repeat after decline, or any input after End Live fails the run. Review **History → Activity** for the order of tool calls and decisions.
+
+## Check local 2048 play
+
+Run `./scripts/test-live-routing.sh` first. The offline checks cover command fragments, negation, board reading and legal transitions. To measure speech and computer input together, use the test desktop above and a paid Hands-free voice call with screen sharing.
+
+1. Open https://play2048.co/ on the primary display. Keep the whole light board visible and click outside text fields. Say “Let’s play 2048. Go left, up, right, down.” Check the order of the four arrow keys. A move against a wall can leave the board unchanged.
+2. Pause, then say “Actually, play it for me as fast as you can.” Check **History → Activity** for local play, the sequence of keys and elapsed time. Measure speech to first key separately. Timing the move loop alone excludes transcription.
+3. Move the pointer. Check that the keys stop. Ask again, then say “Stop.” Check that play stops when the transcript arrives. End Live to close the paid call.
+4. Repeat with the address bar focused, then with the board obscured. Verify the local loop sends no keys. Switch tabs during a run and check that no arrows reach the new page.

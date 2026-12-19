@@ -94,6 +94,13 @@ extension LiveSession {
         print("PASS phone review, marked preview, decline, replay rejection, changed goal and handoff limits")
     }
 
+    func previewHandoff() {
+        phase = .talking
+        textMode = true
+        compactHandoff = true
+        writing = true
+    }
+
     func previewReply() {
         phase = .talking
         textMode = false

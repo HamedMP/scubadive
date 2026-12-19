@@ -22,8 +22,8 @@ private final class ProgressHost: NSHostingView<HandoffProgress> {
 enum HandoffLayout {
     static func composer(at anchor: NSPoint, selection: Bool, visible: NSRect) -> NSRect {
         let frame = visible.insetBy(dx: 10, dy: 10)
-        let width = min(frame.width, 404)
-        let height = min(frame.height, selection ? 172 : 84)
+        let width = min(frame.width, selection ? 342 : 264)
+        let height = min(frame.height, selection ? 148 : 60)
         let x = min(max(frame.minX, anchor.x - 30), frame.maxX - width)
         let below = anchor.y - height - 10
         let y = below >= frame.minY ? below : min(anchor.y + 28, frame.maxY - height)
@@ -31,10 +31,11 @@ enum HandoffLayout {
     }
 
     static func badge(at caret: NSRect, visible: NSRect) -> NSRect? {
-        // Keep the entire hit target clear of the insertion point.
-        let y = min(max(visible.minY, caret.midY - 16), visible.maxY - 32)
-        for x in [caret.minX - 36, caret.maxX + 4] {
-            let frame = NSRect(x: x, y: y, width: 32, height: 32)
+        // Keep the status and stop button clear of the editor and its selection.
+        let width: CGFloat = 96, height: CGFloat = 44
+        let x = min(max(visible.minX, caret.minX - width / 2), visible.maxX - width)
+        for y in [caret.maxY + 4, caret.minY - height - 4] {
+            let frame = NSRect(x: x, y: y, width: width, height: height)
             if visible.contains(frame) { return frame }
         }
         return nil
@@ -73,7 +74,8 @@ enum HandoffLayout {
         let visible = NSScreen.screens.first { $0.frame.contains(capture.anchor) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 800, height: 600)
         collapsedFrame = HandoffLayout.composer(at: capture.anchor, selection: false, visible: visible)
-        badgeFrame = capture.caret.flatMap { HandoffLayout.badge(at: $0, visible: visible) }
+        let origin = capture.caret ?? NSRect(origin: capture.anchor, size: NSSize(width: 1, height: 1))
+        badgeFrame = HandoffLayout.badge(at: origin, visible: visible)
         let rect = HandoffLayout.composer(at: capture.anchor, selection: !capture.selection.isEmpty, visible: visible)
         let window = HandoffPanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
@@ -91,6 +93,7 @@ enum HandoffLayout {
         window.contentView = host
         sourcePID = source.processIdentifier
         panel = window
+        GettingStarted.shared.dismissTour()
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -126,7 +129,7 @@ enum HandoffLayout {
         window.hasShadow = false
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
-        let host = ProgressHost(rootView: HandoffProgress { [weak self, weak window] in
+        let host = ProgressHost(rootView: HandoffProgress(live: live) { [weak self, weak window] in
             guard let self, let window, self.progress === window, !live.fromPhone,
                   live.phase == .connecting || live.working else { return }
             self.hideProgress()
@@ -241,32 +244,39 @@ enum HandoffLayout {
     }
 }
 
-struct HandoffProgress: View {
+@MainActor struct HandoffProgress: View {
+    @ObservedObject var live: LiveSession
     let stop: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    @State private var afloat = false
+    private var title: String {
+        if hovering { return "End Live" }
+        if live.phase == .connecting { return "Connecting" }
+        if live.status == "Your turn" { return live.status }
+        return live.writing ? "Writing" : "Working"
+    }
 
     var body: some View {
         Button(action: stop) {
-            ZStack {
-                ScubadiveAvatar(size: 21)
-                    .offset(y: !reduceMotion && afloat ? -1.5 : 1)
-                    .opacity(hovering ? 0 : 1)
-                Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.white).frame(width: 22, height: 22)
-                    .background(Color(red: 0.02, green: 0.23, blue: 0.29), in: Circle())
-                    .opacity(hovering ? 1 : 0)
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    Image(systemName: hovering ? "stop.fill" : "ellipsis")
+                        .font(.system(size: 10, weight: .bold)).foregroundStyle(.orange)
+                        .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !hovering)
+                    Text(title).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7).frame(height: 20)
+                .background(Color(white: 0.13).opacity(0.96), in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.14)))
+                DiveMark(width: 22, warm: true)
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
-            .frame(width: 32, height: 32).contentShape(Rectangle())
+            .frame(width: 96, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .onAppear {
-            if !reduceMotion { withAnimation(.easeInOut(duration: 0.78).repeatForever()) { afloat = true } }
-        }
-        .help("End Live").accessibilityLabel("End Live")
+        .help("End Live").accessibilityLabel("End Live").accessibilityValue(title)
     }
 }
 
@@ -282,13 +292,13 @@ struct HandoffProgress: View {
     private var message: String? { LiveHandoff.message(instruction: instruction, selection: selection) }
 
     private var notice: String {
-        if failed { return "Couldn’t send. Refocus your editor and try again." }
+        if failed { return "Refocus your editor and try again." }
         if message == nil && !instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Shorten the request and selection to 2,048 bytes."
+            return "Shorten to 2,048 bytes."
         }
-        let sharing = live.allowDesktop ? "Screen + actions on" : "Screen off"
-        let mode = live.phase == .idle ? "Start paid Text Live" : "Send to Live"
-        return (hint.isEmpty ? "" : hint + " ") + mode + " · OpenAI · " + sharing
+        let sharing = live.allowDesktop ? "Screen + actions" : "Screen off"
+        let mode = live.phase == .idle ? "Paid OpenAI" : "OpenAI"
+        return (hint.isEmpty ? "" : "No selection · ") + mode + " · " + sharing
     }
 
     private func submit() {
@@ -298,22 +308,22 @@ struct HandoffProgress: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                ScubadiveAvatar(size: 28)
+            HStack(spacing: 6) {
+                DiveMark(width: 21, warm: true)
                 TextField(selection.isEmpty ? "Ask Scubadive…" : "What should change?", text: $instruction)
-                    .textFieldStyle(.plain).font(.system(size: 16)).focused($focused)
+                    .textFieldStyle(.plain).font(.system(size: 13)).focused($focused)
                     .accessibilityLabel("Request for Scubadive").onSubmit(submit)
                 Button(action: submit) {
-                    Image(systemName: "arrow.up").font(.system(size: 15, weight: .bold))
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
                         .foregroundStyle(message == nil ? Color.secondary : Color(red: 0, green: 0.18, blue: 0.22))
-                        .frame(width: 30, height: 30)
+                        .frame(width: 23, height: 23)
                         .background(message == nil ? Color.primary.opacity(0.08) : Color(red: 0.34, green: 0.93, blue: 0.83), in: Circle())
-                        .frame(width: 40, height: 40).contentShape(Rectangle())
+                        .frame(width: 32, height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(message == nil || !(live.phase == .idle || live.canSubmitText))
                 .accessibilityLabel(live.phase == .idle ? "Send and start paid Text Live" : "Send to Live")
                 .help("Send to OpenAI (Return)")
-            }.padding(.leading, 14).padding(.trailing, 7).frame(height: 48)
+            }.padding(.leading, 10).padding(.trailing, 4).frame(height: 33)
             if !selection.isEmpty {
                 HStack(alignment: .top, spacing: 0) {
                     TextEditor(text: $selection).font(.system(size: 13))
@@ -329,21 +339,21 @@ struct HandoffProgress: View {
                 .padding(.horizontal, 10).padding(.vertical, 4)
             }
             HStack(spacing: 4) {
-                Text(notice).font(.system(size: 11, weight: .medium)).lineLimit(2)
+                Text(notice).font(.system(size: 10, weight: .medium)).lineLimit(2).minimumScaleFactor(0.94)
                 Spacer(minLength: 0)
                 Button { LiveHandoff.shared.dismiss() } label: {
-                    Text("esc").font(.system(size: 11, weight: .medium))
+                    Text("esc").font(.system(size: 10, weight: .medium))
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.secondary.opacity(0.35)))
-                        .frame(width: 40, height: 32).contentShape(Rectangle())
+                        .frame(width: 32, height: 24).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Close").help("Close (Escape)")
             }
-            .foregroundStyle(.secondary).padding(.leading, 16).padding(.trailing, 7)
+            .foregroundStyle(.secondary).padding(.leading, 12).padding(.trailing, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.primary.opacity(0.12)))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.primary.opacity(0.12)))
         .onAppear { focused = true }
         .onChange(of: instruction) { _, _ in failed = false }
         .onChange(of: selection) { old, new in
