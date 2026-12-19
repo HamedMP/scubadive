@@ -34,11 +34,19 @@
 
     <h2>Scubadive Live</h2>
     <p><a href="/docs/live">Live on desktop</a> requires a paid OpenAI API project with model access. On Mac alpha.6, choose <strong>Getting started</strong> in Home to check permissions. In <strong>Settings → Live</strong>, enter your API key and choose <strong>Save in Keychain</strong>. Scubadive reuses the key for future calls. Saving it never starts a call. Choose <strong>Forget saved key</strong> to remove it. Review sharing options and choose <strong>Start Live</strong> from Home or Settings. You can opt in to a global start shortcut under <strong>Settings → Shortcuts</strong>. The browser receiver supports pairing only.</p>
-    <p>For <a href="/docs/phone-live">Live on iPhone</a>, pair with a Live-capable Mac using WebRTC. Keep the laptop feed muted. In Scubadive’s <strong>Settings → Live</strong> on the Mac, choose <strong>Allow one phone call</strong>. On iPhone choose <strong>Paired Mac</strong>, review the optional hint and tap <strong>Start Live</strong> within two minutes. Each retry needs a fresh grant. The hosted invite service is unavailable.</p>
+    <p>For <a href="/docs/phone-live">Mac control from iPhone</a>, use preview builds starting with Mac build 17 and iPhone build 14. For a camera call with Mac alpha.6, pair with a Live-capable Mac using WebRTC. Keep the laptop feed muted. In Scubadive’s <strong>Settings → Live</strong> on the Mac, choose <strong>Allow one phone call</strong>. On iPhone choose <strong>Paired Mac</strong>, review the optional hint and tap <strong>Start Live</strong> within two minutes. Each retry needs a fresh grant. The hosted invite service is unavailable.</p>
     <p>Voice and optional rear-camera video go directly to OpenAI. The Mac’s project pays. Tap <strong>Stop sharing camera</strong> to stop video. Mute keeps the call running. Tap <strong>End call</strong> on iPhone to finish. Leaving the app ends Live.</p>
 
+    <h2>Mac preview build 19</h2>
+    <p>The <a href="/docs/installation">public download is alpha.6</a> (build 16). The following settings apply to the newer preview.</p>
+    <ul>
+      <li><strong>Voice only.</strong> Calls started on the Mac share the primary screen by default. Turn off <strong>Share primary screen and allow actions</strong> before starting. The Mac remembers your choice. With sharing on, you still approve desktop actions.</li>
+      <li><strong>Call history.</strong> New Mac Live calls, including Mac control from iPhone, are saved locally by default. Phone-only calls are excluded. After ending Live, open <strong>History</strong> to turn off <strong>Save future sessions</strong>, delete a call or clear all history. See <a href="/docs/privacy#local-history-in-mac-preview-build-19">what gets saved</a>.</li>
+      <li><strong>Diagnostics.</strong> Select a saved call in <strong>History</strong> and choose <strong>Diagnostics</strong>. Events stay on the Mac. <strong>Copy diagnostics</strong> copies a report without transcripts or app names. Review it before sharing.</li>
+    </ul>
+
     <h2>Troubleshooting</h2>
-    <details><summary>Where are the Mac Live controls?</summary><p>During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar.</p></details>
+    <details><summary>Where are the Mac Live controls?</summary><p>During Live on a MacBook with a display notch, hover over the notch to reveal the controls. On displays without a notch, use the floating controls below the menu bar. In preview build 19, controls follow the pointer onto an external display. The Mac continues sharing its primary display.</p></details>
     <details>
       <summary>How can I hear what reached my Mac?</summary>
       <p>With the current Mac menu app, mute the phone mic, open <strong>Skydive</strong> or <strong>Options</strong> on the phone and tap <strong>Test my voice · 5s</strong>. Count out loud with the phone open. Click the dive mask on the Mac and select <strong>Play recording</strong>. Check your speaker volume or use headphones.</p>
@@ -76,7 +84,7 @@
 
     <aside id="contact">
       <h2>Contact Scubadive support</h2>
-      <p><a href="https://github.com/HamedMP/scubadive/issues">Ask a question or report a problem on GitHub</a>. Include your operating system, browser or app version, connection mode and what went wrong. GitHub issues are public. Keep API keys, invites, personal information, pairing codes, links, screenshots and recordings out of reports.</p>
+      <p><a href="https://github.com/HamedMP/scubadive/issues">Ask a question or report a problem on GitHub</a>. Include your operating system, browser or app version, connection mode and what went wrong. GitHub issues are public. Keep API keys, invites, personal information, pairing codes, links, transcripts, screenshots and recordings out of reports.</p>
       <p>For security issues, <a href="https://github.com/HamedMP/scubadive/security/advisories/new">use the private reporting form</a>.</p>
     </aside>
   </main>

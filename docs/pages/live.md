@@ -2,13 +2,15 @@
 
 Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.6](/docs/installation). Windows and Linux clients are available from source.
 
+**Mac preview build 19 and later** turn on primary-screen sharing and local call history by default. Check both settings before starting. The [public alpha.6 download](/docs/installation) is build 16 and does not include these changes.
+
 ## Prepare for your first call
 
-You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. The project pays for voice, optional video and delegated tasks. WebRTC setup can incur a charge even if the connection fails. Check your project’s usage before retrying.
+You’ll need an OpenAI API project with access to GPT-Live 1.2 and GPT-6 Luna. On Mac preview build 35, you can also choose GPT-6.2 Sol or GPT-6.3 Astra under **Settings → Assistant → Backend model**. This changes which model plans tasks on your next Mac call. The project pays for voice, optional video and delegated tasks. WebRTC setup can incur a charge even if the connection fails. Check your project’s usage before retrying.
 
 - **Mac.** Install the [signed Mac app](/docs/installation). A regular Mac microphone works without an audio driver. Open **Getting started** in the main window to check permissions. Open **Settings → Live**, enter your OpenAI API key and choose **Save in Keychain**. Scubadive stores the key only in this Mac’s Keychain and reuses it automatically. Saving the key never starts a call. Choose **Forget saved key** to remove it.
 
-![Mac Live settings show Saved in Keychain and switches for screen sharing, separate browsing and remembered locations, all turned off.](/shots/settings.png "For a voice-only call, check that the summary beside Start Live says Microphone only. Sharing options reset when Live ends.")
+![Mac Live settings with a saved key, controls for spoken replies and captions, and trusted phone access.](/shots/settings.png "Mac preview shown. Check the screen-sharing switch before you start.")
 
 - **Windows or Linux.** Open the native desktop app. Enter an API key for this call or use a saved key. Saving is optional on these platforms. Linux needs PortAudio and Qt system libraries. Screen sharing and desktop actions require X11 on Linux.
 
@@ -23,19 +25,47 @@ uv run --frozen python main.py
 ## Try voice first
 
 1. Plug in headphones to reduce echo. Choose your usual microphone and speakers in system settings.
-2. Leave screen sharing, browsing and remembered locations off for the first call.
+2. Turn off **Share primary screen and allow actions** on Mac, or **Share primary screen and review actions** on Windows and Linux. Leave browsing and remembered locations off. In Mac preview build 19, the app remembers your screen-sharing choice. To skip local transcripts too, open **History** and turn off **Save future sessions**.
 3. Choose **Start Live** and allow microphone access. On Mac, you can start directly from Home or Settings once configured. Try “Help me plan a 20-minute walk before lunch.”
 4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. The ten-minute timer is a local safeguard and cannot guarantee a spending limit.
 
-On a MacBook with a display notch, hover over the notch during Live to reveal controls. On displays without a notch, use the floating controls below the menu bar. Choose **Talk or type** to enter a request. Return sends a typed request and Escape cancels it. Typing leaves the microphone setting unchanged.
+In Mac preview build 19, the mask stays beside the notch while Scubadive is running. Hover to reveal **Start Live** or **Set up Live**. Hovering alone never starts a call. On alpha.6, the notch controls appear during Live. On displays without a notch, use the floating controls below the menu bar. In older previews, **Talk or type** leaves your microphone setting unchanged.
+
+On a Mac with multiple displays, build 19 moves the controls to the display under your pointer. **The shared screen stays on the primary display**, even when the controls appear on an external monitor. OpenAI can receive video and snapshots of that screen during sharing. Desktop actions require approval by default.
+
+## Type a quiet request
+
+In Mac preview build 23 and later, choose **Text** on Home or click the floating mask during a call. The input stays below the notch. Return sends your message and Escape releases keyboard focus. Text mode silences the microphone and spoken replies. Video, actions and billing continue. Choose **Voice** to return to speaking.
+
+## Choose the controls and replies
+
+In Mac preview build 27, open **Settings → Shortcuts → Placement**. **Automatic** uses the notch and hides the menu bar icon. On displays without a notch it shows the floating mask and menu bar icon. Choose **Menu bar only**, **Bubble only** or **App only** to keep a fixed preference. App only leaves the Dock and shortcuts available. During a call you can still see the controls.
+
+Use the speaker button at the bottom right of Home for ocean sounds. They start off muted and pause during calls. This button is separate from spoken replies.
+
+Under **Settings → Assistant**, choose **Patient** to give yourself time to pause or correct a request. **Balanced** and **Quick** respond sooner. [Mac actions](/docs/screen#choose-when-live-asks-on-mac) controls when you see an approval.
+
+In Mac preview build 30, choose **Talk & read** on Home. Speak a request like “Open my browser.” Live shows only its written replies. Use the speaker in the floating controls to hear replies for this call. Your next call in this mode starts silent. Your mic, video and billing are independent of reply volume.
+
+In Voice mode, turn off **Show captions in voice mode** to hide both speakers’ words. This setting leaves **History** unchanged. Mac screenshots can include captions, Canvas and History, so check what’s visible before sharing a screenshot.
+
+## Review a call in Mac preview build 19 and later
+
+Open **History** and select a session. Saving starts with new Mac Live calls, including [Mac control from iPhone](/docs/phone-live). Earlier calls and phone-only camera conversations do not appear.
+
+- **Transcript** shows available text from you and Live, including typed prompts. Some words may be missing.
+- **Activity** shows tool requests, approvals, results and errors. When you share your screen, it also shows foreground apps with approximate timestamps.
+- **Diagnostics** shows technical events stored on this Mac. **Copy diagnostics** copies a report without transcripts or app names. Review it before sharing.
+
+After ending Live, turn off **Save future sessions** to stop adding entries. Existing entries stay on the Mac. Use the trash icon to delete one call or choose **Clear all history…** to remove all entries. Read [what History saves](/docs/privacy#local-history-in-mac-preview-build-19) before using a shared Mac.
 
 ## Mac keyboard shortcuts
 
-Go to **Settings → Shortcuts** to turn on **Enable global shortcut to start Live**. Starting can activate your microphone, use the sharing options you chose and bill your OpenAI project. The start shortcut stays off until you enable it. If macOS uses Control + Space to switch input sources, choose Control + Option + Space instead.
+Go to **Settings → Shortcuts** to turn on **Enable global shortcut to start or stop Live**. Starting can activate your microphone, use the sharing options you chose and bill your OpenAI project. The start shortcut stays off until you enable it. If macOS uses Control + Space to switch input sources, choose Control + Option + Space instead.
 
 | Action | Keys |
 | --- | --- |
-| Start Live | Control + Space |
+| Start or stop Live (Mac preview build 32) | Control + Space |
 | Mute or unmute during a call | Control + Option + M |
 | End Live | Control + Option + Escape |
 
@@ -44,8 +74,8 @@ Keep Scubadive running to use the shortcuts in other apps. Mute and End Live reg
 ## Choose what Live can do
 
 - Ask for a [checklist or sketch on Mac](/docs/canvas) without sharing your display.
-- Ask “Open my browser” and review the launch prompt. Your regular browser may restore tabs from your profile.
+- Ask “Open my browser” and review the launch prompt if it appears. Your regular browser may restore tabs from your profile.
 - For a separate Mac reader, enable **Browse in a separate Scubadive window** before starting. Approve each suggested public HTTPS address. Live can then read the title and short excerpts and scroll without further prompts. Use the final address because the reader rejects redirects. Ending the call closes the reader.
 - To ask about an app or request clicks and typing, review [screen sharing and approvals](/docs/screen) first.
 
-For a call on your phone, follow [Authorize iPhone Live](/docs/phone-live). See [privacy and saved credentials](/docs/privacy) before using a shared computer.
+For a call on your phone, follow [Start Live from your iPhone](/docs/phone-live). See [privacy and saved credentials](/docs/privacy) before using a shared computer.

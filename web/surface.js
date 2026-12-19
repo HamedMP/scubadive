@@ -62,6 +62,7 @@ precision highp float;
 uniform float time;
 uniform vec2 res;
 uniform bool sky;
+uniform float eye;
 attribute vec2 uv;
 varying vec3 world;
 varying vec3 slope;
@@ -89,7 +90,7 @@ void main() {
   float lens = max(.96,.54*aspect);
   float z = lens*.94 / pow(1.-.982*uv.y,1.7);
   vec2 p = vec2(uv.x*(z*aspect*.53/lens + .42),z);
-  vec3 pos = vec3(p.x,-1.15,p.y);
+  vec3 pos = vec3(p.x,-eye,p.y);
   slope = vec3(0.);
   swell(p,vec2( .29, .72),.141,.82,pos);
   swell(p,vec2(-.52,1.08),.091,3.54,pos);
@@ -110,6 +111,7 @@ uniform sampler2D field;
 uniform vec2 res;
 uniform float time;
 uniform bool sky;
+uniform float eye;
 varying vec3 world;
 varying vec3 slope;
 
@@ -176,13 +178,13 @@ void main() {
     // into the ocean's average reflectance instead of a perfect mirror.
     float distant = smoothstep(7.,65.,dist);
     fresnel = mix(fresnel,.23,distant*.88);
-    float backlight = smoothstep(-.15,.42,world.y+1.15+.22*crest)*max(dot(d.xz,sun.xz),0.);
+    float backlight = smoothstep(-.15,.42,world.y+eye+.22*crest)*max(dot(d.xz,sun.xz),0.);
     vec3 body = vec3(.001,.025,.048)+vec3(.001,.273,.242)*backlight;
     body += vec3(0.,.059,.063)*max(0.,dot(n,sun));
     vec3 skyLight = atmosphere(reflection,facing);
     skyLight = mix(skyLight, vec3(.08,.27,.39), .54*distant);
     color = mix(body,skyLight*vec3(.76,.97,1.),fresnel*.82);
-    vec3 scatter = vec3(.005,.12,.116) * smoothstep(.08,.38,world.y+1.15+.27*crest);
+    vec3 scatter = vec3(.005,.12,.116) * smoothstep(.08,.38,world.y+eye+.27*crest);
     color += scatter*exp(-.12*dist);
     float halfAngle = max(0.,dot(n,normalize(sun-d)));
     float glitter = pow(halfAngle,mix(1100.,95.,distant))*mix(25.,.11,distant)
@@ -205,7 +207,8 @@ export function startSurface(canvas) {
     alpha: false, antialias: false, depth: false, powerPreference: "low-power"
   });
   if (!gl) return null;
-  let program, buffer, elements, texture, time, sky, res, count;
+  let program, buffer, elements, texture, time, sky, res, count, eyeLocation;
+  let height = 1.15;
   function build() {
     program = gl.createProgram();
     function attach(type, source) {
@@ -242,6 +245,7 @@ export function startSurface(canvas) {
     res = gl.getUniformLocation(program, "res");
     sky = gl.getUniformLocation(program, "sky");
     time = gl.getUniformLocation(program, "time");
+    eyeLocation = gl.getUniformLocation(program, "eye");
     return true;
   }
   if (!build()) return null;
@@ -253,6 +257,7 @@ export function startSurface(canvas) {
   let paused = reduced.matches, disposed = false, lost = false, frame = 0, last = 0, elapsed = 0;
   function draw() {
     gl.uniform1f(time, elapsed);
+    gl.uniform1f(eyeLocation, height);
     gl.uniform1i(sky, 1);
     // The sea covers everything below this line, including tilted troughs.
     gl.enable(gl.SCISSOR_TEST);
@@ -301,6 +306,14 @@ export function startSurface(canvas) {
   }, options);
   refresh();
   return {
+    // Lower the camera toward the water while scrolling. The projected grid
+    // still covers the bottom of the frame down to about 0.6.
+    setEye(value) {
+      const next = Math.max(.65, Math.min(1.15, value));
+      if (Math.abs(next - height) < .002 || disposed || lost) return;
+      height = next;
+      if (paused) draw();
+    },
     setPaused(value) {
       if (paused === value || disposed) return;
       paused = value;

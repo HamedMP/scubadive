@@ -9,7 +9,7 @@ Scubadive alpha.6 (build 16) runs on Apple silicon Macs with macOS 14 or later. 
 3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
 4. Scubadive opens **Home**. Choose **Getting started** in the sidebar to check [permissions](/docs/permissions), review audio setup or read the iPhone guide. Click the Dock icon or choose **Home** in the dive mask menu to reopen the window.
 
-![Scubadive Home with Live selected, a Start Live button and a sidebar for Phone, Canvas, Getting started and Settings.](/shots/live.png "Home after setup. Before you save a project key, the button reads Set up Live. You can use Phone and Canvas without a key.")
+![Scubadive Home with Live selected, a Start Live button and a sidebar for Phone, Canvas, Getting started and Settings.](/shots/live.png "Mac preview shown. The alpha.6 download has no History tab and starts with screen sharing off. Phone and Canvas work without an API key.")
 
 ## Keep Scubadive in the Dock
 
