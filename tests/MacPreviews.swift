@@ -121,6 +121,7 @@ enum PreviewKeyStore: LiveKeyStore {
         print("PASS shortcut capture, defaults, conflicts, migration and preferences")
         try await save(Form { LiveShortcutSettings() }.formStyle(.grouped), name: "shortcuts", width: 650, height: 610)
         try await save(MeetingsExample(), name: "meetings", width: 800, height: 500)
+        live.checkPrewarming()
         live.checkDelayedResponse()
         try await live.checkPhoneClickReview()
         live.previewReply()

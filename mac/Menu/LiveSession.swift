@@ -216,11 +216,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     var standardAudio: Bool { phase == .talking && !fromPhone && !allowDesktop && audio.usingFallback }
     private var rtc: LiveRTC?
     private var standby: LiveRTC?
+    private var resumePrewarming: ContinuousClock.Instant?
     private var expiry: Task<Void, Never>?
     @Published var instantConnect = UserDefaults.standard.bool(forKey: LiveRTC.instantKey) {
         didSet {
             UserDefaults.standard.set(instantConnect, forKey: LiveRTC.instantKey)
-            if !instantConnect { cancelStandby() }
+            if !instantConnect {
+                cancelStandby()
+                resumePrewarming = nil
+            }
         }
     }
 
@@ -231,8 +235,16 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         standby = nil
     }
 
+    private func canPrewarm(at now: ContinuousClock.Instant = .now) -> Bool {
+        resumePrewarming.map { now >= $0 } ?? true
+    }
+
+    private func rejectInstantTicket(at now: ContinuousClock.Instant = .now) {
+        resumePrewarming = now.advanced(by: .seconds(300))
+    }
+
     func prepareScreenCall() {
-        guard instantConnect, phase == .idle, allowDesktop, standby == nil,
+        guard instantConnect, canPrewarm(), phase == .idle, allowDesktop, standby == nil,
               LiveShortcuts.shared.desktopActive, CGPreflightScreenCaptureAccess(),
               let key = try? LiveKeychain.read(interactive: false) else { return }
         let config = LiveProtocol(desktop: true, memory: storeReady && allowMemory, browsing: true, behavior: .local(),
@@ -606,12 +618,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             guard run == id, phase == .connecting else { return }
             if wire.desktop {
-                let peer = standby ?? LiveRTC()
+                // Instant Connect only saves time if we prepared before Start.
+                let prepared = standby
                 standby = nil
                 cancelStandby()
+                let peer = prepared ?? LiveRTC()
                 history.diagnostic("Access granted · requesting video session")
                 guard let session = wire.start()["session"] as? JSON else { finish("Configuration failed."); return }
-                await openVideo(peer, key: token, session: session, id: id, instant: instantConnect)
+                await openVideo(peer, key: token, session: session, id: id, instant: prepared != nil)
                 // A rejection callback may already have scheduled a replacement.
                 guard rtc === peer else { return }
             } else {
@@ -641,13 +655,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
         status = "Connecting with screen sharing…"
         arm(35) { self.finish("Screen connection timed out.") }
-        if instant { peer.prepare(key: key, session: session) }
         do {
             try await peer.connect(key: key, session: session, onTicketRejected: { [weak self, weak peer] in
                 guard let self, let peer, self.run == id, self.phase == .connecting,
                       self.rtc === peer, instant else { return }
                 self.rtc = nil
-                self.history.diagnostic("Retrying once with standard WebRTC")
+                self.rejectInstantTicket()
+                self.history.diagnostic("Retrying once with standard WebRTC · Instant Connect paused for 5 minutes")
                 self.opening = Task { [weak self] in
                     guard let self, self.run == id, self.phase == .connecting, !Task.isCancelled else { return }
                     guard LiveShortcuts.shared.desktopActive, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess()

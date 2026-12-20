@@ -2,6 +2,16 @@
 import SwiftUI
 
 extension LiveSession {
+    func checkPrewarming() {
+        let session = LiveSession()
+        let now = ContinuousClock.now
+        precondition(session.canPrewarm(at: now))
+        session.rejectInstantTicket(at: now)
+        precondition(!session.canPrewarm(at: now.advanced(by: .seconds(299))))
+        precondition(session.canPrewarm(at: now.advanced(by: .seconds(300))))
+        print("PASS temporary Instant Connect cooldown after rejection")
+    }
+
     // Exercise routing with the preview's in-memory History and no transport.
     func checkDelayedResponse() {
         let session = LiveSession()
