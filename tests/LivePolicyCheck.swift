@@ -59,7 +59,15 @@ struct LivePolicyCheck {
                 let newNote = try accepts("mac_desktop", ["frame_id":0, "actions":[key]])
                 let twice = try accepts("mac_desktop", ["frame_id":0, "actions":[key,key]])
                 precondition(screenshot == (!phone && !video) && newNote == video && !twice)
+                let enter: JSON = ["type":"keypress", "keys":["enter"]]
+                let immediate = try accepts("mac_desktop", ["frame_id":0, "actions":[enter]])
+                let afterDraft = try accepts("mac_desktop", ["frame_id":1, "actions":[enter]])
+                precondition(immediate == video && afterDraft == !phone)
                 if video {
+                    let instructions = executor["instructions"] as! String
+                    precondition(instructions.contains("frame_id=N") && instructions.contains("even Enter"))
+                    precondition(!instructions.contains("one action at a time with frame_id 0"))
+                    precondition(instructions.utf8.count <= 4000)
                     let schema = tools.first { $0["name"] as? String == "mac_desktop" }!["parameters"]!
                     let data = try JSONSerialization.data(withJSONObject: schema)
                     precondition(!String(decoding: data, as: UTF8.self).contains("screenshot"))
@@ -114,6 +122,13 @@ struct LivePolicyCheck {
                     precondition(policy.contains("Hands-free dispatches input") == free, label)
                     precondition(policy.contains("frame_id 0") == direct, label)
                     precondition(policy.contains("Never type moves as text") == screen, label)
+                    precondition(policy.contains("Draft only by default") == screen, label)
+                    precondition(policy.contains("On explicit send or Return") == screen, label)
+                    precondition(policy.contains("A follow-up Enter uses existing text") == screen, label)
+                    precondition(policy.contains("Never execute shell commands") == screen, label)
+                    precondition(voice.contains("Pass explicit send or Return") == screen, label)
+                    precondition(policy.contains("[done]") == !paired, label)
+                    precondition(!policy.contains("Never send or execute drafts") && !policy.contains("Never submit other forms"), label)
                     precondition(policy.contains("all modifiers") == screen, label)
                     precondition(!screen || !paired || policy.contains("Pause for Mac access"), label)
                     precondition((session["triggers"] != nil) == (free && quick && !paired), label)

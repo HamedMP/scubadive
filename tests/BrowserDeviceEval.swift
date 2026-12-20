@@ -22,7 +22,7 @@ extension LiveSession {
         }
         await shortcutTask?.value
         await command?.value
-        guard directions.ownsTurn, spoken == "Sent 2048 to your browser." else { throw EvalError("Local voice shortcut missed") }
+        guard directions.ownsTurn, spoken.isEmpty else { throw EvalError("Local voice shortcut missed") }
         let tab: JSON = ["type": "keypress", "keys": ["command", "option", "down"]]
         // A foreground app and window title can precede a usable web area.
         // Confirm the expected origin twice on the same accessible element.

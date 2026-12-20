@@ -43,7 +43,7 @@ extension LiveSession {
         session.handle(["type": "session.delegation.created", "delegation_id": "game"])
         await session.shortcutTask?.value
         await session.command?.value
-        guard Self.launches.count == 1, let opened = Self.launches.first,
+        guard session.spoken.isEmpty, Self.launches.count == 1, let opened = Self.launches.first,
               opened.app == LiveApp.destination(nil), opened.page?.absoluteString == "https://play2048.co/"
         else { fatalError("Expected exactly one 2048 URL in the default browser") }
         let item: JSON = ["type":"function_call", "name":"open_browser", "arguments":"{}", "call_id":"late", "status":"completed"]

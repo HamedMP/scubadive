@@ -28,6 +28,35 @@ extension LiveSession {
         precondition(session.shortcutTask != nil)
         session.handle(["type":"session.input_transcript.delta", "delta":" history"])
         precondition(session.shortcutTask == nil)
+        session.readMode = true
+        func reply(_ text: String, phase: String = "final_answer") {
+            response("send", "response.output_item.done", item: [
+                "type": "message", "phase": phase, "content": [["text": text]]
+            ])
+        }
+        func speech(_ text: String) {
+            session.handle(["type": "session.output_transcript.delta", "delta": text])
+        }
+        speech("Got it, ")
+        speech("working on that.")
+        reply("Checking the chat.", phase: "commentary")
+        reply("[done]")
+        precondition(session.spoken.isEmpty)
+        reply("Focus the intended chat.")
+        speech("Please click the chat first.")
+        precondition(session.spoken == "Focus the intended chat.")
+        session.handle(["type":"session.input_transcript.delta","delta":"What is the status?","start_ms":3000])
+        speech("Build ")
+        speech("passed.")
+        precondition(session.spoken == "Build passed.")
+        session.textMode = true
+        session.spoken = ""
+        reply("[done]")
+        precondition(session.spoken.isEmpty)
+        reply("Go")
+        precondition(session.spoken == "Go")
+        session.textMode = false
+        print("PASS silent action completion, no duplicate read reply, questions and blockers")
         response("old", "response.created")
         precondition(session.working)
         let old = session.responseStart!.time

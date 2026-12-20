@@ -134,5 +134,35 @@ extension LiveDesktop {
         let ok = pressed == keys.map { "Arrow" + $0.capitalized } && pressed == released
         precondition(ok, "WebKit received incorrect arrow keys")
         print("PASS WebKit received eight arrow pairs in order", start.duration(to: .now))
+
+        // A follow-up Return must reach the focused composer once, without
+        // changing its draft. The local page has no form or network sink.
+        _ = try await web.evaluateJavaScript("""
+        window.sent = [];
+        const draft = document.createElement('textarea');
+        document.body.appendChild(draft);
+        draft.value = "what's the latest status";
+        draft.addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); sent.push(draft.value); }
+        });
+        draft.focus();
+        """)
+        var wire = LiveProtocol(desktop: true, memory: false, behavior: .init(approvals: .handsFree), streamInputs: true)
+        let item: [String: Any] = ["type": "function_call", "name": "mac_desktop", "call_id": "return",
+            "arguments": #"{"frame_id":0,"actions":[{"type":"keypress","keys":["enter"]}]}"#]
+        let event: [String: Any] = ["type": "response.event", "delegation_id": "prompt",
+            "event": ["type": "response.output_item.done", "item": item]]
+        for _ in 0..<2 {
+            guard case .desktop(_, 0, let batch)? = try wire.call(event) else { continue }
+            for command in try parse(batch, frame: frame) {
+                try emitPress(command, pid: getpid(), sessionAuthorized: false, held: [], secure: false) { cg, route in
+                    guard route == .application(getpid()), let event = NSEvent(cgEvent: cg) else { fatalError() }
+                    if event.type == .keyDown { sink.keyDown(with: event) } else { sink.keyUp(with: event) }
+                }
+            }
+        }
+        let sent = try await web.evaluateJavaScript("window.sent") as? [String]
+        precondition(sent == ["what's the latest status"])
+        print("PASS focused WebKit draft received one Enter across duplicate delivery")
     }
 }

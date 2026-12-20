@@ -42,6 +42,22 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
     private var voiceMuted = false
     private var fallbackReply = false
+    private var delegatedReply = false
+    private var voiceCaption = ""
+
+    // Keep the unmodified transcript in History. Do not flash acknowledgments
+    // on screen while the voice model streams them one fragment at a time.
+    private static func visibleReply(_ text: String, streaming: Bool = false) -> String {
+        let phrase = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if phrase == "[done]" || phrase.isEmpty { return "" }
+        guard streaming else { return text }
+        // Avoid hiding short answers like “Go” or “On” just because they
+        // share their first letters with an acknowledgment.
+        if ["on it", "on it.", "done", "done."].contains(phrase) { return "" }
+        if phrase.hasPrefix("got it"), "got it, working on that.".hasPrefix(phrase) { return "" }
+        if phrase.hasPrefix("okay,"), "okay, setting that up.".hasPrefix(phrase) { return "" }
+        return text
+    }
     @Published var quietReplies = UserDefaults.standard.bool(forKey: "live.quietReplies") {
         didSet {
             if !readMode { UserDefaults.standard.set(quietReplies, forKey: "live.quietReplies") }
@@ -794,6 +810,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         history.add(.user, raw)
         lastHeard = 0
         lastSpoken = 0
+        delegatedReply = false
+        voiceCaption = ""
         fallbackReply = false
         spoken = ""
         heard = String(raw.suffix(240))
@@ -889,6 +907,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         observeDesktop()
         lastHeard = 0
         lastSpoken = 0
+        delegatedReply = false
+        voiceCaption = ""
         history.diagnostic("Call timer · " + callTimer.label)
         if let seconds = callTimer.seconds {
             arm(seconds) { self.stop("Live ended at your \(self.callTimer.rawValue)-minute timer.") }
@@ -972,13 +992,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             history.add(.action, "Voice shortcut · " + shortcut.rawValue)
             command = Task {
                 guard run == id, !Task.isCancelled else { return }
-                let result = await runShortcut(shortcut, localTab: localTab)
+                let outcome = await runShortcut(shortcut, localTab: localTab)
+                let result = outcome.text
                 guard run == id, phase == .talking, !Task.isCancelled else { return }
                 command = nil
                 working = responseStart != nil
                 history.diagnostic("Voice shortcut · " + shortcut.rawValue + " · " +
                                    String(milliseconds(since: received)) + " ms since last fragment")
-                if result.hasPrefix("New note shortcut sent.") || result == "Notes opened." {
+                if outcome.silent {
                     history.add(.result, result)
                 } else {
                     history.add(.assistant, result)
@@ -992,33 +1013,33 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
     }
 
-    private func runShortcut(_ shortcut: LiveDirections.Shortcut, localTab: JSON?) async -> String {
+    private func runShortcut(_ shortcut: LiveDirections.Shortcut, localTab: JSON?) async -> (text: String, silent: Bool) {
         switch shortcut {
         case .notes:
             let url = URL(fileURLWithPath: "/System/Applications/Notes.app")
             guard Bundle(url: url)?.bundleIdentifier == "com.apple.Notes",
-                  !ScreenPrivacy.current.blocked("com.apple.Notes") else { return "Notes unavailable." }
+                  !ScreenPrivacy.current.blocked("com.apple.Notes") else { return ("Notes unavailable.", false) }
             desktop.discard()
-            return (try? await activate(url)) == true ? "Notes opened." : "Couldn’t open Notes."
+            return (try? await activate(url)) == true ? ("Notes opened.", true) : ("Couldn’t open Notes.", false)
         case .newNote:
             do {
                 try await desktop.execute([LiveDesktop.newNote])
-                return "New note shortcut sent. Never repeat. Use write_text for the title."
-            } catch { return "Couldn’t verify the new note." }
+                return ("New note shortcut sent. Never repeat. Use write_text for the title.", true)
+            } catch { return ("Couldn’t verify the new note.", false) }
         case .nextTab, .previousTab, .optionDown, .optionUp:
-            guard let action = localTab else { return "Tab shortcut paused." }
+            guard let action = localTab else { return ("Tab shortcut paused.", false) }
             do {
                 try await desktop.execute([action])
                 history.add(.result, "Tab shortcut dispatched")
-                return "Tab shortcut sent."
-            } catch { return "Tab change unverified." }
+                return ("Tab shortcut sent.", true)
+            } catch { return ("Tab change unverified.", false) }
         case .storage:
             let home = FileManager.default.homeDirectoryForCurrentUser
             guard let bytes = try? home.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity
-            else { return "I couldn’t read the available disk space." }
-            return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free on your Mac."
+            else { return ("I couldn’t read the available disk space.", false) }
+            return (ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free on your Mac.", false)
         case .browser, .google, .open2048:
-            guard !desktop.userBusy, desktopReady else { return "Browser request paused." }
+            guard !desktop.userBusy, desktopReady else { return ("Browser request paused.", false) }
             desktop.discard()
             let page: URL? = switch shortcut {
             case .google: URL(string: "https://www.google.com/")
@@ -1028,13 +1049,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             let destination = page == nil ? LiveApp.destination(nil) :
                 LiveApp.pageBrowser(front: NSWorkspace.shared.frontmostApplication)
             guard let browser = destination, !LiveApp.isPasswords(browser) else {
-                return "I couldn’t find a browser."
+                return ("I couldn’t find a browser.", false)
             }
             guard (try? await activate(browser, page: page)) == true else {
-                return "I couldn’t confirm the browser opened."
+                return ("I couldn’t confirm the browser opened.", false)
             }
-            if shortcut == .open2048 { return "Sent 2048 to your browser." }
-            return page == nil ? "Browser opened." : "Sent Google to your browser."
+            if shortcut == .open2048 { return ("Sent 2048 to your browser.", true) }
+            return (page == nil ? "Browser opened." : "Sent Google to your browser.", true)
         }
     }
 
@@ -1298,6 +1319,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   command == nil, !working, !desktop.userBusy, let move = directions.decision(event) else { return }
             if queueDirections([move], received: .now) { history.diagnostic("Decisions · local game move") }
         case "session.input_transcript.delta":
+            delegatedReply = false
+            voiceCaption = ""
             interruptArrows(event)
             if handleDirections(event) { return }
             if writtenReplies, !spoken.isEmpty {
@@ -1308,12 +1331,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             lastHeard = event["end_ms"] as? Int ?? lastHeard
             heard = String((heard + (event["delta"] as? String ?? "")).suffix(240))
         case "session.output_transcript.delta":
-            if directions.ownsTurn { return }
-            if offscreen { taskReply = "" }
-            if fallbackReply { spoken = ""; fallbackReply = false }
-            if let start = event["start_ms"] as? Int, start - lastSpoken > 1500 { spoken = "" }
+            if directions.ownsTurn || (delegatedReply && (textMode || writtenReplies)) { return }
+            if let start = event["start_ms"] as? Int, start - lastSpoken > 1500 { voiceCaption = "" }
             lastSpoken = event["end_ms"] as? Int ?? lastSpoken
-            spoken = String((spoken + (event["delta"] as? String ?? "")).suffix(360))
+            voiceCaption = String((voiceCaption + (event["delta"] as? String ?? "")).suffix(360))
+            let caption = Self.visibleReply(voiceCaption, streaming: true)
+            guard !caption.isEmpty else { return }
+            if offscreen { taskReply = "" }
+            fallbackReply = false
+            spoken = caption
         case "session.delegation.created":
             if directions.owns(event) { return }
             if shortcutTask == nil && autoplay == nil { directions.invalidateDecision() }
@@ -1351,13 +1377,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 }
                 if nested == "response.output_item.done", let item = body["item"] as? JSON,
                    item["type"] as? String == "message", let parts = item["content"] as? [JSON] {
-                    let text = parts.compactMap { $0["text"] as? String }.joined()
+                    let raw = parts.compactMap { $0["text"] as? String }.joined()
+                    let text = item["phase"] as? String == "commentary" ? "" : Self.visibleReply(raw)
                     if offscreen && !text.isEmpty { taskReply = String(text.prefix(3000)) }
                     if textMode || writtenReplies, !text.isEmpty, spoken.isEmpty || fallbackReply {
                         spoken = text
+                        delegatedReply = true
                         fallbackReply = true
                     }
-                    if !text.isEmpty { history.add(.result, "Delegated reply\n" + text) }
+                    if !raw.isEmpty { history.add(.result, "Delegated reply\n" + raw) }
                 }
                 if nested == "response.created" {
                     working = true

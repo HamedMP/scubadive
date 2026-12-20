@@ -6,6 +6,14 @@ For a quick routing check, run `./scripts/test-live-routing.sh` on macOS 14 or l
 
 Run `./scripts/test-live-input.sh` in a logged-in Mac session for native and WebKit input checks. It uses a hidden window and a local document. See the [library comparison](computer-use-research.md) for what these checks cover.
 
+## Check typing and sending a prompt
+
+The Mac suite sends Return to a hidden WebKit text area and checks that repeating the same tool event submits the existing draft exactly once. It also checks that action completion and intermediate commentary stay out of the Mac reply bubble, while a question or blocker remains readable.
+
+For an optional **paid** model check, set `OPENAI_API_KEY` in your environment and run `./scripts/eval-live-prompts.sh --paid` on a Mac. This uses the GPT-6.2 Sol Fast executor, synthetic descriptions of a chat composer and simulated tool results. It checks the proposed actions for a follow-up Enter, a send request, a draft, a shell in focus and a two-step type-and-submit request. Each run uses up to nine Responses requests. It never posts input to the desktop, reads call history or starts a microphone or video stream.
+
+To check the whole voice path, use a test chat you control. Say “Write what's the latest status” and check that the draft stays put. Say “Now hit Return” and check that the chat contains one copy. Repeat with both instructions in one turn, then ask a direct question and check for a single answer.
+
 ## Replay a browser request with Canvas visible
 
 On each pull request and push to main, the Mac CI job runs `./tests/mac-previews.sh`. It replays a fragmented request to open 2048 through the Live session scheduler with a recording app launcher. It checks that Canvas leaves the keyboard alone, a wrong-focus shortcut returns a recovery instruction, a corrected or negated request does nothing and a late model response cannot launch a second tab.
