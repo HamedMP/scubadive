@@ -402,10 +402,11 @@ struct LiveCanvasView: View {
     var expanded = false
     var resize: (() -> Void)? = nil
     var export: ((String, String) -> Void)? = nil
+    var editingText: ((Bool) -> Void)? = nil
 
     var body: some View {
         CanvasPage(canvas: canvas, close: close, clear: clear, expanded: expanded,
-                   resize: resize, export: export)
+                   resize: resize, export: export, editingText: editingText)
     }
 }
 
@@ -452,6 +453,7 @@ private struct CanvasPage: View {
     let expanded: Bool
     let resize: (() -> Void)?
     let export: ((String, String) -> Void)?
+    let editingText: ((Bool) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var completed: Set<Int> = []
     @State private var copied = ""
@@ -677,6 +679,7 @@ private struct CanvasPage: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .foregroundStyle(ink)
+        .onChange(of: editing) { _, value in editingText?(value) }
         .padding(8)
         .environment(\.colorScheme, .light)
     }

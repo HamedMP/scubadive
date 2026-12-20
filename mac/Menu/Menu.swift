@@ -118,6 +118,7 @@ enum DiveMask {
             }
             #endif
             NSApp.setActivationPolicy(.regular)
+            ScubadiveHome.shared.trackForegroundApp()
             Session.shared.configurePhoneLive = { LiveSession.shared.configurePhone($0) }
             LiveSession.shared.loadMemory()
             LiveShortcuts.shared.start()

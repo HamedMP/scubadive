@@ -838,10 +838,10 @@ import QuartzCore
         guard !ScreenPrivacy.current.blocked(NSRunningApplication(processIdentifier: frame.desktop.front)?.bundleIdentifier)
         else { throw Failure("This app is hidden from Live. No input sent.") }
         guard !IsSecureEventInputEnabled() else { throw Failure("Leave secure input before continuing.") }
-        guard frame.expires > .now,
-              try Self.desktop() == frame.desktop, frame.desktop.front != getpid(),
-              NSApp.keyWindow == nil else {
-            throw Failure("The screenshot expired or focus changed. Request a new screenshot.")
+        guard frame.expires > .now else { throw Failure("The screen view expired. Refresh the view.") }
+        guard try Self.desktop() == frame.desktop else { throw Failure("The foreground app or display changed. Check the current target.") }
+        guard frame.desktop.front != getpid(), NSApp.keyWindow == nil else {
+            throw Failure("Scubadive has keyboard focus. Activate the intended app first.")
         }
         guard AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
             throw Failure("Allow Accessibility and Screen Recording for Scubadive in System Settings.")

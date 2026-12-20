@@ -4,6 +4,18 @@ Start with `./scripts/test-live-routing.sh` on macOS 14 or later. This checks in
 
 Run `./scripts/test-live-input.sh` in a logged-in Mac session for native and WebKit input checks. It uses a hidden window and a local document. See the [library comparison](computer-use-research.md) for what these checks cover.
 
+## Replay a browser request with Canvas visible
+
+On each pull request and push to main, the Mac CI job runs `./tests/mac-previews.sh`. It replays a fragmented request to open 2048 through the Live session scheduler with a recording app launcher. It checks that Canvas leaves the keyboard alone, a wrong-focus shortcut returns a recovery instruction, a corrected or negated request does nothing and a late model response cannot launch a second tab.
+
+For the real browser check, use an idle, unlocked Apple silicon Mac with an existing Developer ID build in `~/Applications/Scubadive.app`, Accessibility and Screen Recording access, and the same signing identity. From the repository root, run
+
+```sh
+./scripts/eval-live-browser.sh --open-2048 "$SIGNING_IDENTITY"
+```
+
+The temporary build opens play2048.co in the active HTTPS browser or the default browser and leaves the page open. It checks the foreground app, Canvas focus, the focused web area's origin and whether the same page can accept tab shortcuts and arrow keys. It uses synthetic transcript fragments and sends no keys. It does not exercise speech recognition, the model or the browser's response to a keystroke. Use the Live session checks below for those.
+
 ## Check the installed app without starting Live
 
 1. Open Scubadive from the Dock. Verify Home appears and responds to a sidebar click. Toggle ocean sound twice.
@@ -19,7 +31,8 @@ Live uses a paid API project. Use a test desktop with two harmless browser tabs,
 | Say or type | Check the result |
 | --- | --- |
 | “Open my browser.” | Try with the default browser closed, behind another window and already active. The registered browser comes forward without a prompt in Hands-free. Repeat with “Go to my browser.” |
-| “Open Google in a new tab.” | In Mac Hands-free voice mode, verify one handoff to the default browser. Check the browser’s external link preference if a window opens. “Open Google Docs” must skip the homepage shortcut. |
+| “Open Google in a new tab.” | In Mac Hands-free voice mode, verify one handoff to the active browser, falling back to the default browser when another app is active. Check the browser’s external link preference if a window opens. “Open Google Docs” must skip the homepage shortcut. |
+| “Next tab” with Canvas visible | Open two test tabs in a browser. Start Live from Home and verify focus returns to the original tab. Ask for a Canvas list, then say “Next tab”. Only the intended browser should change tabs, once. Repeat from the hotkey and from a paired phone. |
 | “How much free space do I have on this Mac?” | Verify the result against the home volume. Inspect the “Voice shortcut” time in History. No Finder navigation or typing is needed. |
 | Stop while waiting for an action | End a Mac screen call, start another, and check that a late response from the previous call cannot trigger actions or close the new call. |
 | “Search for ocean currents.” | In Hands-free, check browser focus, query and Return without a review. Move the mouse before a click. Check that the pointer yields, waits for quiet and uses the new view. |

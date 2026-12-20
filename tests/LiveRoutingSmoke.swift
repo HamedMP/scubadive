@@ -31,6 +31,8 @@ struct LiveRoutingSmoke {
                     precondition(voice.utf8.count <= 2100 && policy.utf8.count <= 4000)
                     precondition(voice.contains("Stay silent") && voice.contains("halt silently"))
                     precondition(voice.contains("Never ask for a second confirmation"))
+                    precondition(voice.contains("active app’s active tab") == screen)
+                    precondition(policy.contains("active app’s active tab") == screen)
                     precondition(policy.contains("verified result") && policy.contains("Never bypass review"))
                     for tool in ["open_browser", "update_canvas", "mac_desktop", "write_text", "open_app",
                                  "browse_workspace", "annotate_screen", "find_memory", "remember_memory"] {

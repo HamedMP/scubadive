@@ -15,8 +15,12 @@ struct LiveDirections {
             var phrase = text.lowercased().replacingOccurrences(of: "’", with: "'")
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?.!")))
                 .split(whereSeparator: { $0.isWhitespace || $0 == "," }).joined(separator: " ")
-            phrase = phrase.replacingOccurrences(of: #"^okay cool\s*\.\s*like "#, with: "", options: .regularExpression)
-            for options in [["okay cool ", "okay ", "ok ", "hi "], ["can you ", "could you ", "would you ", "let's "], ["please "]] {
+            // Only discard standalone fillers at the start. Never search for
+            // an imperative inside a negation, quotation or longer request.
+            phrase = phrase.replacingOccurrences(
+                of: #"^(?:(?:okay|ok|hi|cool|awesome|uh|um)(?:\s*[.!]+\s*|\s+))+(?:like )?"#,
+                with: "", options: .regularExpression)
+            for options in [["can you ", "could you ", "would you ", "let's "], ["please "]] {
                 if let prefix = options.first(where: { phrase.hasPrefix($0) }) { phrase.removeFirst(prefix.count) }
             }
             if phrase.hasSuffix(" please") { phrase.removeLast(7) }

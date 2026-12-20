@@ -106,7 +106,7 @@ jobs:
       - name: Build, package and verify the Mac app
         if: runner.os == 'macOS'
         run: ./scripts/package-mac.sh
-      - name: Render the floating controls and Canvas offline
+      - name: Replay browser goals, check Canvas focus and render Mac controls offline
         if: runner.os == 'macOS'
         run: ./tests/mac-previews.sh
       - name: Save synthetic Mac previews

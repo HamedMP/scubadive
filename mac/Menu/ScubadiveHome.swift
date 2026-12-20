@@ -11,6 +11,20 @@ import SwiftUI
         Session.shared.liveAuthorization?.disconnect()
     }
     private var window: NSWindow?
+    private var previousApp: NSRunningApplication?
+
+    func trackForegroundApp() {
+        let workspace = NSWorkspace.shared
+        previousApp = workspace.frontmostApplication
+        workspace.notificationCenter.addObserver(self, selector: #selector(leavingApp(_:)),
+            name: NSWorkspace.didDeactivateApplicationNotification, object: nil)
+    }
+
+    @objc private func leavingApp(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != getpid(), app.activationPolicy == .regular else { return }
+        previousApp = app
+    }
     @Published fileprivate var visible = false
     private var ambience: AVAudioPlayer?
     private var preparingSound: Task<Void, Never>?
@@ -109,7 +123,13 @@ import SwiftUI
         close()
         // Give the user’s previous app its keyboard focus back. Only the small
         // text editor in the HUD can subsequently take focus on request.
-        if NSApp.isActive { NSApp.deactivate() }
+        guard NSApp.isActive, NSApp.keyWindow == nil else { return }
+        if let app = previousApp, !app.isTerminated, !app.isHidden,
+           app.processIdentifier != getpid(), app.activationPolicy == .regular {
+            NSApp.yieldActivation(to: app)
+            if app.activate(from: .current, options: []) { return }
+        }
+        NSApp.deactivate()
     }
 }
 
@@ -192,7 +212,7 @@ import SwiftUI
             navigation(.history, "History", "clock.arrow.circlepath")
             navigation(.phone, "Phone", session.online ? "iphone.radiowaves.left.and.right" : "iphone")
             Button {
-                home.close()
+                home.returnToBubble()
                 LiveWorkspace.shared.show()
             } label: {
                 HStack {

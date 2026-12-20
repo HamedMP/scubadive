@@ -4,7 +4,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private final class CanvasPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    var editingText = false
+    override var canBecomeKey: Bool { editingText }
+    override var canBecomeMain: Bool { false }
     var dismiss: (() -> Void)?
 
     override func cancelOperation(_ sender: Any?) { dismiss?() }
@@ -97,7 +99,7 @@ private final class CanvasPanel: NSPanel {
     static let shared = LiveWorkspace()
     @Published private(set) var canvas: LiveCanvas?
     @Published private(set) var restoreFrame: NSRect?
-    private var note: NSPanel?
+    private var note: CanvasPanel?
     private var ink: DrawingOverlay?
     private var onDisplay = false
     private var previewing = false
@@ -172,7 +174,10 @@ private final class CanvasPanel: NSPanel {
     var canvasVisible: Bool { note?.isVisible == true || ink?.isVisible == true }
 
     func present(_ value: LiveCanvas, appending: Bool = false) {
-        if !appending { pageID = UUID() }
+        if !appending {
+            setEditingText(false)
+            pageID = UUID()
+        }
         previewing = false
         canvas = value
         onDisplay = value.drawingOnly && note?.attachedSheet == nil
@@ -192,10 +197,22 @@ private final class CanvasPanel: NSPanel {
         show(fitContent: false)
     }
 
+    // Buttons, drawing and updates never need keyboard focus. Only a user
+    // choosing Edit can give the nonactivating panel a text field editor.
+    fileprivate func setEditingText(_ editing: Bool) {
+        guard let note, note.editingText != editing else { return }
+        if !editing && note.isKeyWindow {
+            note.makeFirstResponder(nil)
+            note.orderOut(nil)
+            note.orderFrontRegardless()
+        }
+        note.editingText = editing
+    }
+
     private func show(fitContent: Bool) {
         if separate { restoreNote = true; return }
         backgrounded = false
-        let panel: NSPanel
+        let panel: CanvasPanel
         let isNew = note == nil
         if let note {
             panel = note
@@ -204,6 +221,7 @@ private final class CanvasPanel: NSPanel {
                                      styleMask: [.borderless, .nonactivatingPanel, .resizable],
                                      backing: .buffered, defer: false)
             window.dismiss = { [weak self] in self?.hide() }
+            window.becomesKeyOnlyIfNeeded = true
             panel = window
             panel.backgroundColor = .clear
             panel.isOpaque = false
@@ -365,7 +383,7 @@ private struct NoteSurface: View {
         let blank = LiveCanvas(title: "Canvas", text: "", style: .numbered, items: [], drawing: [])
         LiveCanvasView(canvas: workspace.canvas ?? blank, close: workspace.hide, clear: workspace.clear,
                        expanded: workspace.restoreFrame != nil, resize: workspace.toggleSize,
-                       export: workspace.exportDrawing)
+                       export: workspace.exportDrawing, editingText: workspace.setEditingText)
             .id(workspace.pageID)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }

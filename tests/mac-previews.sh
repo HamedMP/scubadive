@@ -29,6 +29,14 @@ sed -i "" -e 's/rtc?.setScreenShared(false) == true/true/' -e 's/rtc?.setScreenS
 sed -i "" 's@let html = try await PublicPage.fetch(url)@let html = "<h1>Lisbon offsite</h1><h2>Travel budget</h2><p>Flights — €1,200</p><p>Accommodation — €1,650</p><p>Local transport — €250</p><h2>Total — €3,100</h2>"@' "$work/LiveBrowser.swift"
 grep -q 'let html = "<h1>Lisbon offsite' "$work/LiveBrowser.swift"
 cat tests/PreviewRTC.swift >>"$work/LiveRTC.swift"
+# Run the real turn scheduler with a recording launcher. The fixture supplies
+# the replacement declarations, so a failed rename is a compile error.
+sed -i "" -e 's/private func activate(/private func unusedActivate(/' \
+    -e 's/private var desktopReady: Bool/private var unusedDesktopReady: Bool/' \
+    -e 's/LiveApp.pageBrowser(front: NSWorkspace.shared.frontmostApplication)/LiveApp.pageBrowser(front: .current)/' \
+    -e 's/let front = NSWorkspace.shared.frontmostApplication$/let front: NSRunningApplication? = .current/' "$work/LiveSession.swift"
+grep -q 'let front: NSRunningApplication? = .current' "$work/LiveSession.swift"
+cat tests/BrowserEval.swift >>"$work/LiveSession.swift"
 cat tests/PreviewReply.swift >>"$work/LiveSession.swift"
 cat tests/PreviewPointer.swift >>"$work/LiveDesktop.swift"
 cat tests/MacPreviews.swift >>"$work/LiveHUD.swift"

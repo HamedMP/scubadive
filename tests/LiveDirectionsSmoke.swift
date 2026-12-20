@@ -9,6 +9,8 @@ import Foundation
             ("Next tab", .nextTab), ("Another tab.", .nextTab), ("Go to the previous tab", .previousTab),
             ("Yeah, do it again, command option down", .optionDown), ("Option Command arrow up", .optionUp),
             ("Open 2048", .open2048), ("Let's go back to browser and play 2048 game", .open2048),
+            ("Cool. Awesome. Uh, let's go to 2048 game ", .open2048),
+            ("Okay! Um, could you open my browser?", .browser),
             ("Can you open my browser?", .browser), ("Go to my browser.", .browser),
             ("Okay, let’s in a new tab open Google", .google),
             ("Can you check how much free space I have on this computer?", .storage)
@@ -24,7 +26,8 @@ import Foundation
                 precondition(stream.shortcut == nil)
             }
         }
-        for phrase in ["don't press command option down", "do not switch to the next tab", "command option up or down", "play 2048 for me", "open 2048 cheats", "don't open my browser", "open Google Docs", "open google.com.evil",
+        for phrase in ["Cool. Awesome. Uh, don't open 2048", "Cool. Say open my browser", "Uh, open 2048 and close it", "Open it",
+                       "don't press command option down", "do not switch to the next tab", "command option up or down", "play 2048 for me", "open 2048 cheats", "don't open my browser", "open Google Docs", "open google.com.evil",
                        "don't create a new note", "open my notes about taxes", "create a new note titled abc", "say open my browser", "open my browser then quit", "what if I open my browser?"] {
             precondition(LiveDirections.Shortcut(phrase) == nil)
         }

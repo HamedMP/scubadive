@@ -1019,20 +1019,22 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) + " free on your Mac."
         case .browser, .google, .open2048:
             guard !desktop.userBusy, desktopReady else { return "Browser request paused." }
-            guard let browser = LiveApp.destination(nil), !LiveApp.isPasswords(browser) else {
-                return "I couldn’t find your default browser."
-            }
             desktop.discard()
             let page: URL? = switch shortcut {
             case .google: URL(string: "https://www.google.com/")
             case .open2048: URL(string: "https://play2048.co/")
             default: nil
             }
+            let destination = page == nil ? LiveApp.destination(nil) :
+                LiveApp.pageBrowser(front: NSWorkspace.shared.frontmostApplication)
+            guard let browser = destination, !LiveApp.isPasswords(browser) else {
+                return "I couldn’t find a browser."
+            }
             guard (try? await activate(browser, page: page)) == true else {
                 return "I couldn’t confirm the browser opened."
             }
-            if shortcut == .open2048 { return "Sent 2048 to your default browser." }
-            return page == nil ? "Browser opened." : "Sent Google to your default browser."
+            if shortcut == .open2048 { return "Sent 2048 to your browser." }
+            return page == nil ? "Browser opened." : "Sent Google to your browser."
         }
     }
 
@@ -1538,6 +1540,16 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             var actions = requested
             let front = NSWorkspace.shared.frontmostApplication
             let kind = requested.first?["type"] as? String
+            // A nonactivating overlay can leave Scubadive frontmost while the
+            // video shows another app. No input has been attempted at this point.
+            if front?.processIdentifier == getpid(), requested.contains(where: {
+                ["keypress", "type", "next_tab", "previous_tab"].contains($0["type"] as? String ?? "")
+            }) {
+                desktop.discard()
+                history.diagnostic("Keyboard focus on Scubadive · no input sent")
+                return try LiveProtocol.result(id, fields: ["applied": false, "reason":
+                    "Scubadive has keyboard focus. No input sent. For a browser task call open_browser now, or open_app for the requested app. Verify focus and continue the original goal."])
+            }
             let semanticTab = kind == "next_tab" || kind == "previous_tab"
             if semanticTab {
                 actions = [["type": "keypress", "keys": tabKeys(next: kind == "next_tab", app: front?.localizedName ?? "")]]
