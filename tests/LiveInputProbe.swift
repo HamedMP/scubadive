@@ -23,6 +23,31 @@ private final class InputProbeView: NSView {
 }
 
 extension LiveDesktop {
+    fileprivate static func probeVideo() throws {
+        var control = Control(app: "com.apple.Safari", role: "AXButton", subrole: "",
+                              title: "playback speed", source: URL(string: "https://example.org/video"))
+        precondition(control.playback)
+        control.source = nil
+        precondition(!control.playback)
+        control.source = URL(string: "http://example.org/video")
+        precondition(!control.playback)
+        for label in ["play now", "pay", "playback speed and subscribe", ""] {
+            let item = Control(app: "com.apple.Safari", role: "AXButton", subrole: "",
+                               title: label, source: URL(string: "https://example.org/video"))
+            precondition(!item.playback)
+        }
+
+        // Realistic detail without capturing the user's desktop.
+        let image = NSImage(contentsOfFile: "web/surface.jpg")!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let limit = 150 * 1024
+        let (_, full) = try encodeFrame(image, jpegLimit: limit, compact: false)
+        let (small, quick) = try encodeFrame(image, jpegLimit: limit, compact: true)
+        let decoded = NSBitmapImageRep(data: quick)!
+        precondition(quick.count <= limit && quick.count < full.count)
+        precondition(decoded.pixelsWide == small.width && decoded.pixelsHigh == small.height)
+        print("PASS video controls and frame geometry. Standard \(full.count) bytes, Fast \(quick.count) bytes")
+    }
+
     fileprivate static func probeBoard() throws {
         // AX identities only. All attributes and ancestry are synthetic.
         let window = AXUIElementCreateApplication(101)
@@ -137,6 +162,7 @@ extension LiveDesktop {
         print("PASS mouse movement yields, ignores self and stops monitoring at session end")
         try LiveDesktop.probeInput()
         try LiveDesktop.probeBoard()
+        try LiveDesktop.probeVideo()
         try await LiveDesktop.testPage()
     }
 }

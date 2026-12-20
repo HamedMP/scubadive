@@ -345,6 +345,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private var responseTimer: Task<Void, Never>?
+    private var pendingContinuation: (delegation: String, sent: ContinuousClock.Instant)?
     private var responseProgress = ContinuousClock.now
     private var responseStart: (delegation: String, time: ContinuousClock.Instant)? {
         didSet {
@@ -1390,6 +1391,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     if !raw.isEmpty { history.add(.result, "Delegated reply\n" + raw) }
                 }
                 if nested == "response.created" {
+                    if let pendingContinuation, pendingContinuation.delegation == delegation {
+                        history.diagnostic("Tool result to next response · " + String(milliseconds(since: pendingContinuation.sent)) + " ms")
+                    }
+                    pendingContinuation = nil
                     working = true
                     if let delegation { beginResponse(delegation) }
                 }
@@ -1443,7 +1448,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                         // A refreshed game frame still belongs to the same loop.
                         if delegation != arrowDelegation { arrowDelegation = nil }
                     } else { arrowDelegation = nil }
-                    dispatch(call)
+                    dispatch(call, delegation: delegation)
                 }
             } catch LiveProtocol.Failure.taskLimit(let id, let first) {
                 // Return each result once. Allow a final summary, but never
@@ -1489,7 +1494,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         if phase == .talking { send(LiveProtocol.event("response.create")) }
     }
 
-    private func dispatch(_ call: LiveProtocol.Call) {
+    private func dispatch(_ call: LiveProtocol.Call, delegation: String?) {
         guard command == nil else { stop("Concurrent desktop requests blocked."); return }
         stopAutoplay()
         let id = run
@@ -1519,6 +1524,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 guard run == id, phase == .talking, !Task.isCancelled else { return }
                 command = nil
                 history.diagnostic("Tool returned · " + call.toolName + " · " + String(milliseconds(since: requested)) + " ms including review")
+                pendingContinuation = delegation.map { ($0, .now) }
                 send(result)
                 send(LiveProtocol.event("response.create"))
             } catch {
@@ -1590,7 +1596,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             // A standalone wait requests a fresh view without desktop input.
             let wait = actions.count == 1 && actions[0].count == 1 && actions[0]["type"] as? String == "wait"
-            if wait { try await Task.sleep(for: .milliseconds(500)) }
+            // A Fast video refresh already waits for a new post-request
+            // stream sample. Avoid adding half a second on top of it.
+            let fastVideo = wire.videoInput && rtc != nil && wire.behavior.speed == .fast
+            if wait && !fastVideo { try await Task.sleep(for: .milliseconds(500)) }
             // Stream coordinates need a current, independently verified target.
             // Otherwise return a fresh image without dispatching the proposal.
             var takeover = desktop.interrupted || desktop.userBusy
@@ -1669,7 +1678,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 try await waitForUser()
                 status = "Sharing a primary screen snapshot"
                 do {
-                    data = try await desktop.screenshot(jpegLimit: limit, streamFrame: rtc?.freshFrame)
+                    data = try await desktop.screenshot(jpegLimit: limit, compact: fastVideo, streamFrame: rtc?.freshFrame)
                     break
                 } catch is LiveDesktop.Takeover {
                     takeover = true
@@ -2026,6 +2035,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         writing = false
         phonePairID = nil
         responseStart = nil
+        pendingContinuation = nil
         cancelVoiceInput()
         expiredDelegations.removeAll()
         arrowDelegation = nil

@@ -466,16 +466,19 @@ import QuartzCore
     }
 
     // Bound the encoded tool result so the base64 event fits the WebRTC data channel.
-    private static func compress(_ image: CGImage, limit: Int) -> Data? {
+    private static func compress(_ image: CGImage, limit: Int, compact: Bool = false) -> Data? {
         let rep = NSBitmapImageRep(cgImage: image)
-        for quality in [0.72, 0.48, 0.30, 0.16] {
+        // Keep text sharp on simple screens. Avoid saturating the ordered
+        // channel with high-entropy video frames before response.create.
+        let qualities = compact ? [0.60, 0.38, 0.24] : [0.72, 0.48, 0.30, 0.16]
+        for quality in qualities {
             if let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]),
                jpeg.count <= limit { return jpeg }
         }
         return nil
     }
 
-    func screenshot(jpegLimit: Int, forVideo: Bool = false,
+    func screenshot(jpegLimit: Int, forVideo: Bool = false, compact: Bool = false,
                     streamFrame: (@MainActor (CGDirectDisplayID) async throws -> CGImage?)? = nil) async throws -> Data {
         guard !busy else { throw Failure("The desktop is busy.") }
         busy = true
@@ -496,21 +499,32 @@ import QuartzCore
             image = try await Self.captureDisplay(before.display, forVideo: forVideo)
         }
         try Task.checkCancellation()
+        let (scaled, jpeg) = try Self.encodeFrame(image, jpegLimit: jpegLimit, compact: compact && !forVideo)
+        let after = try Self.desktop()
+        if forVideo, after.display == before.display { return jpeg }
+        guard forVideo || revision == activity.revision else { throw Takeover() }
+        guard after == before else {
+            throw Failure("The active app or display changed. Request a new screenshot.")
+        }
+        let snapshot = Frame(desktop: before, width: scaled.width, height: scaled.height, taken: taken, revision: revision)
+        guard snapshot.expires > .now else { throw Failure("Screen capture timed out.") }
+        frame = snapshot
+        self.jpeg = jpeg
+        return jpeg
+    }
+
+    private static func encodeFrame(_ image: CGImage, jpegLimit: Int, compact: Bool) throws -> (CGImage, Data) {
         var scaled = image
         while true {
             try Task.checkCancellation()
-            if let jpeg = Self.compress(scaled, limit: jpegLimit) {
-                let after = try Self.desktop()
-                if forVideo, after.display == before.display { return jpeg }
-                guard forVideo || revision == activity.revision else { throw Takeover() }
-                guard after == before else {
-                    throw Failure("The active app or display changed. Request a new screenshot.")
-                }
-                let snapshot = Frame(desktop: before, width: scaled.width, height: scaled.height, taken: taken, revision: revision)
-                guard snapshot.expires > .now else { throw Failure("Screen capture timed out.") }
-                frame = snapshot
-                self.jpeg = jpeg
-                return jpeg
+            // One downscale at most for the fast path. If it still exceeds
+            // the soft budget, retain detail up to the transport limit.
+            let fast = compact && scaled.width >= 800
+            let limit = fast ? min(jpegLimit, 52 * 1024) : jpegLimit
+            let encoded = Self.compress(scaled, limit: limit, compact: fast)
+            let fallback = fast && (scaled.width * 3 / 4 < 800 || scaled.width < image.width)
+            if let jpeg = encoded ?? (fallback ? Self.compress(scaled, limit: jpegLimit) : nil) {
+                return (scaled, jpeg)
             }
             let width = scaled.width * 3 / 4
             let height = scaled.height * 3 / 4
@@ -977,7 +991,7 @@ import QuartzCore
         let failure = Failure("Couldn’t create a desktop input event.")
         func verify() throws {
             guard let target else { return }
-            guard let current = Self.resolve(command, frame: frame, videoDrag: target.board != nil),
+            guard let current = Self.resolve(command, frame: frame, liveVideo: target.board != nil || target.info.playback),
                   current.board == target.board,
                   CFEqual(current.window, target.window), CFEqual(current.element, target.element),
                   current.info == target.info else { throw Failure("The action target changed. Request a fresh view.") }
@@ -1186,7 +1200,7 @@ import QuartzCore
     func prepareVideoInput(_ action: [String: Any], notesOnly: Bool = false) -> String? {
         guard !busy, !userBusy, !interrupted, let view = videoView,
               let command = try? Self.parse([action], frame: view).first,
-              (try? check(view)) != nil, let target = Self.resolve(command, frame: view, videoDrag: true),
+              (try? check(view)) != nil, let target = Self.resolve(command, frame: view, liveVideo: true),
               !notesOnly || target.info.app == "com.apple.Notes" else { return nil }
         videoView = nil
         discard()
@@ -1379,6 +1393,13 @@ import QuartzCore
             if browser { return ["AXWebArea", "AXGroup", "AXCanvas", "AXImage", "AXScrollArea"].contains(role) }
             return role == "AXCanvas" || (ordinary && ["AXList","AXOutline","AXTable","AXWindow"].contains(role))
         }
+        // Browser page buttons normally require a numbered frame. Only
+        // exact playback labels may use AXPress directly over live video.
+        var playback: Bool {
+            guard browser, source?.scheme == "https", role == "AXButton", subrole.isEmpty else { return false }
+            return ["play", "pause", "play video", "pause video", "play (k)", "pause (k)",
+                    "playback speed", "playback rate"].contains(title)
+        }
         var details: Bool {
             guard settings || ordinary else { return false }
             if role == "AXDisclosureTriangle" { return true }
@@ -1443,7 +1464,7 @@ import QuartzCore
             }
         }
         if command.plainArrow && control.arrowSurface { return true }
-        if case .click(.left, 1) = command.input, command.flags.isEmpty, control.details { return true }
+        if case .click(.left, 1) = command.input, command.flags.isEmpty, control.details || control.playback { return true }
         if control.settings {
             switch command.input {
             case .key(let key): return command.flags == .maskCommand && key == codes["f"]
@@ -1543,7 +1564,7 @@ import QuartzCore
         return url.standardizedFileURL
     }
 
-    private static func resolve(_ command: Command, frame: Frame, videoDrag: Bool = false,
+    private static func resolve(_ command: Command, frame: Frame, liveVideo: Bool = false,
                                 blocked: ((ArrowBlock) -> Void)? = nil) -> Target? {
         let pid = frame.desktop.front
         guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
@@ -1659,7 +1680,7 @@ import QuartzCore
             info.defaultBrowser = bundle.standardizedFileURL == handler.standardizedFileURL
         }
         if info.browser {
-            if videoDrag, let end = BoardTarget.destination(command) {
+            if liveVideo, let end = BoardTarget.destination(command) {
                 var drop: AXUIElement?
                 if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(end.x),
                                                      Float(end.y), &drop) == .success, let drop,
@@ -1675,7 +1696,7 @@ import QuartzCore
             for _ in 0..<32 {
                 if CFEqual(node, window) { break }
                 guard let current = read(node, kAXRoleAttribute) as? String else { return nil }
-                if command.plainArrow && (current == "AXGroup" || current == "AXSheet" || current == "AXDialog") {
+                if (command.plainArrow || liveVideo) && (current == "AXGroup" || current == "AXSheet" || current == "AXDialog") {
                     let sub = read(node, kAXSubroleAttribute) as? String ?? ""
                     inDialog = inDialog || current != "AXGroup" || sub.contains("Dialog")
                 }
@@ -1692,6 +1713,10 @@ import QuartzCore
                             return nil
                         }
                     case .key(let key) where command.flags == .maskCommand || browserTab(key, command.flags): break
+                    case .click(.left, 1) where liveVideo && !inDialog && role == "AXButton" && info.source == nil:
+                        let url = read(node, "AXURL")
+                        info.source = (url as? URL) ?? (url as? String).flatMap(URL.init(string:))
+                        guard info.playback else { return nil }
                     case .click where role == "AXLink" && info.source == nil:
                         guard let source = read(node, "AXURL") as? URL else { return nil }
                         info.source = source
@@ -1702,7 +1727,7 @@ import QuartzCore
                 guard let parent = child(node, kAXParentAttribute) else { return nil }
                 node = parent
             }
-            guard CFEqual(node, window) else { return nil }
+            guard CFEqual(node, window), !info.playback || !inDialog else { return nil }
         }
         guard permits(command, on: info) else { return nil }
         if case .drag(let points, .center) = command.input {

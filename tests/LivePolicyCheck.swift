@@ -70,6 +70,8 @@ struct LivePolicyCheck {
                 if video {
                     let instructions = executor["instructions"] as! String
                     precondition(instructions.contains("one drag with two points"))
+                    precondition(instructions.contains("Batch independent navigation"))
+                    precondition(instructions.contains("Never toggle the same control twice"))
                     precondition(instructions.contains("frame_id=N") && instructions.contains("even Enter"))
                     precondition(!instructions.contains("one action at a time with frame_id 0"))
                     precondition(instructions.utf8.count <= 4000)
