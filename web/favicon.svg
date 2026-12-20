@@ -1,12 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
- <defs>
-  <radialGradient id="ocean" cx=".42" cy="-.2" r="1" gradientTransform="translate(.42 -.2) scale(.82 1.7) translate(-.42 .2)">
-   <stop stop-color="#00a4ac"/><stop offset=".36" stop-color="#006379"/>
-   <stop offset=".75" stop-color="#002645"/><stop offset="1" stop-color="#001d31"/>
-  </radialGradient>
- </defs>
- <rect width="64" height="64" rx="15" fill="url(#ocean)"/>
- <g transform="translate(2.24 2.24) scale(.93)">
- <path fill="none" stroke="#90ffe9" stroke-width="5" stroke-linecap="round" d="M7 34C7 19 14 16 28 16H36C50 16 57 19 57 34C57 42 52 48 43 48C37 48 37 40 32 40C27 40 27 48 21 48C12 48 7 42 7 34ZM17 30Q17 24 24 24"/>
- </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="98 80 852 852">
+  <defs>
+    <linearGradient id="depth" x2=".28" y2="1">
+      <stop stop-color="#214983"/><stop offset=".36" stop-color="#092249"/>
+      <stop offset=".82" stop-color="#041733"/><stop offset="1" stop-color="#0b2f62"/>
+    </linearGradient>
+    <linearGradient id="pearl" x2=".3" y2="1">
+      <stop offset=".4" stop-color="#fff"/><stop offset=".8" stop-color="#d8f6ff"/><stop offset="1" stop-color="#77cbff"/>
+    </linearGradient>
+    <linearGradient id="lens" x2=".2" y2="1">
+      <stop stop-color="#06102a"/><stop offset=".6" stop-color="#09244b"/><stop offset="1" stop-color="#085693"/>
+    </linearGradient>
+    <radialGradient id="sun" cx=".35" cy=".2" r=".8">
+      <stop stop-color="#fff999"/><stop offset=".6" stop-color="#ffd43b"/><stop offset="1" stop-color="#ff9417"/>
+    </radialGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#a7dbff" stop-opacity=".7"/><stop offset=".4" stop-color="#4086dd" stop-opacity=".18"/><stop offset="1" stop-color="#4195ef" stop-opacity=".48"/>
+    </linearGradient>
+  </defs>
+  <circle cx="478" cy="556" r="362" fill="#287cbe"/>
+  <circle cx="478" cy="535" r="362" fill="url(#pearl)" stroke="#092249" stroke-width="32"/>
+  <path d="M215 490Q215 357 380 357H576Q741 357 741 490C741 607 693 684 600 684C534 684 523 624 478 624C433 624 422 684 356 684C263 684 215 607 215 490Z" fill="url(#lens)"/>
+  <path d="M270 475Q276 409 358 409" fill="none" stroke="#88e8ff" stroke-width="33" stroke-linecap="round"/>
+  <circle cx="790" cy="223" r="128" fill="url(#sun)" stroke="#092249" stroke-width="40"/>
+  <ellipse cx="757" cy="183" rx="32" ry="17" transform="rotate(-32 757 183)" fill="white" opacity=".8"/>
 </svg>

@@ -54,6 +54,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     @Published private(set) var status = ""
     @Published private(set) var heard = ""
     @Published private(set) var spoken = ""
+    @Published private(set) var captionStyle = CaptionStyle()
     @Published private(set) var review: Review?
     @Published private(set) var memory = LiveMemory()
     private static let screenPreference = "live.sharePrimary"
@@ -167,6 +168,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     func moveTask() {
         guard canMoveTask, !offscreen, LiveWorkspace.shared.separateScreen() else { return }
+        discardDrawingPreview()
         guard fromPhone || rtc?.setScreenShared(false) == true else {
             LiveWorkspace.shared.bringBack()
             stop("Couldn’t pause sharing. Live stopped.")
@@ -205,6 +207,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         history.add(.session, "Primary screen sharing resumed")
     }
 
+    @Published private(set) var iPhone: LiveIPhone?
+    private var deviceExpiry: Task<Void, Never>?
     private var wire = LiveProtocol(desktop: false, memory: false)
     private var desktop = LiveDesktop()
     private var snapshotID = 0
@@ -232,7 +236,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
               LiveShortcuts.shared.desktopActive, CGPreflightScreenCaptureAccess(),
               let key = try? LiveKeychain.read(interactive: false) else { return }
         let config = LiveProtocol(desktop: true, memory: storeReady && allowMemory, browsing: true, behavior: .local(),
-                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
+                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)), streamInputs: true)
         guard let session = config.start()["session"] as? JSON else { return }
         let peer = LiveRTC()
         standby = peer
@@ -290,10 +294,44 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             padded.contains(" " + $0 + " ")
         }
     }
+    private var canvasStream: LiveCanvas.Stream?
+
+    private func discardDrawingPreview() {
+        guard canvasStream != nil else { return }
+        canvasStream = nil
+        LiveWorkspace.shared.cancelPreview()
+    }
+
+    private func previewDrawing(_ body: JSON, delegation: String) {
+        guard !offscreen, command == nil, !delegation.isEmpty, responseStart?.delegation == delegation else { return }
+        switch body["type"] as? String {
+        case "response.output_item.added":
+            discardDrawingPreview()
+            guard let item = body["item"] as? JSON, item["type"] as? String == "function_call",
+                  item["name"] as? String == "update_canvas", let call = item["call_id"] as? String,
+                  wire.canPreview(call, delegation: delegation),
+                  item["pending_safety_checks"] == nil || (item["pending_safety_checks"] as? [JSON])?.isEmpty == true,
+                  let id = item["id"] as? String, (1...256).contains(id.utf8.count) else { return }
+            canvasStream = LiveCanvas.Stream(itemID: id, callID: call)
+        case "response.function_call_arguments.delta":
+            guard let id = body["item_id"] as? String, canvasStream?.itemID == id,
+                  let delta = body["delta"] as? String, let partial = canvasStream?.receive(delta) else { return }
+            let workspace = LiveWorkspace.shared
+            let previous = liveCanvas?.document
+            if let page = try? partial.composed(over: previous == workspace.canvas ? previous : nil) {
+                workspace.preview(page)
+            }
+        default: break
+        }
+    }
+
     private var responseTimer: Task<Void, Never>?
     private var responseProgress = ContinuousClock.now
     private var responseStart: (delegation: String, time: ContinuousClock.Instant)? {
-        didSet { watchResponse() }
+        didSet {
+            if oldValue?.delegation != responseStart?.delegation { discardDrawingPreview() }
+            watchResponse()
+        }
     }
 
     private func milliseconds(since start: ContinuousClock.Instant) -> Int64 {
@@ -494,13 +532,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     func handoff(_ message: String) -> Bool {
-        guard !fromPhone, LiveProtocol.typed(message) != nil else { return false }
+        guard iPhone == nil, !fromPhone, LiveProtocol.typed(message) != nil else { return false }
         if phase != .idle { return submitText(message) }
         ScubadiveHome.shared.startLive(handoff: message)
         return phase == .connecting
     }
 
-    func start(key: String, handoff: String? = nil) {
+    func start(key: String, handoff: String? = nil, iPhone device: LiveIPhone? = nil) {
         guard phase == .idle else { return }
         let token = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
@@ -509,7 +547,12 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         }
         let id = UUID()
         run = id
-        history.start(screen: allowDesktop)
+        if device != nil {
+            cancelStandby()
+            allowDesktop = false
+        }
+        iPhone = device
+        history.start(screen: allowDesktop, iPhoneTarget: device != nil)
         compactHandoff = handoff != nil
         pendingHandoff = handoff
         textMode = handoff != nil || UserDefaults.standard.bool(forKey: "live.textMode")
@@ -519,9 +562,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         audio.quietReplies = textMode || quietReplies
         lastOutbound = ""
         wire = LiveProtocol(desktop: allowDesktop, memory: storeReady && allowMemory, browsing: allowDesktop || allowBrowsing, behavior: .local(),
-                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)))
+                                  google: LiveGoogle.enabled, recall: !contextApps.isEmpty || (history.enabled && UserDefaults.standard.bool(forKey: LiveMemory.recallKey)), streamInputs: true, controlsIPhone: device != nil)
         history.diagnostic(wire.behavior.modelDiagnostic)
-        history.add(.approval, "Mac action reviews · " + wire.behavior.approvals.label)
+        history.add(.approval, device.map { $0.handsFree ? "iPhone · Hands-free" : "iPhone · Review each action" } ?? "Mac action reviews · " + wire.behavior.approvals.label)
         if handsFree && wire.behavior.quickDecisions { history.diagnostic("Decisions · game move trigger requested") }
         memory = LiveMemory(memory.notes)
         desktop = LiveDesktop()
@@ -531,6 +574,21 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         LiveHUD.shared.show()
         finishMessage = ""
         opening = Task {
+            if let device {
+                status = "Connecting to iPhone…"
+                arm(40) { self.finish("iPhone connection timed out.") }
+                do { try await device.connect() }
+                catch {
+                    if run == id { finish((error as? LiveIPhone.Failure)?.message ?? "Couldn’t start iPhone control.") }
+                    return
+                }
+                guard run == id, phase == .connecting else { return }
+                deadline?.cancel()
+                deviceExpiry = Task { [weak self = self] in
+                    do { try await Task.sleep(for: .seconds(900)) } catch { return }
+                    if self?.run == id { self?.stop("iPhone session ended.") }
+                }
+            }
             if !textMode, !(await AVCaptureDevice.requestAccess(for: .audio)) {
                 if run == id { finish("Allow Scubadive in Privacy & Security → Microphone.") }
                 return
@@ -551,29 +609,11 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 let peer = standby ?? LiveRTC()
                 standby = nil
                 cancelStandby()
-                rtc = peer
-                peer.quietReplies = textMode || quietReplies
-                peer.setMuted(textMode)
-                peer.diagnostic = { [weak self = self] message in
-                    if self?.run == id { self?.history.diagnostic(message) }
-                }
                 history.diagnostic("Access granted · requesting video session")
-                status = "Connecting with screen sharing…"
-                arm(35) { self.finish("Screen connection timed out.") }
                 guard let session = wire.start()["session"] as? JSON else { finish("Configuration failed."); return }
-                if instantConnect { peer.prepare(key: token, session: session) }
-                do {
-                    try await peer.connect(key: token, session: session, onEvent: { [weak self = self] event in
-                        if self?.run == id { self?.handle(event) }
-                    }, onFailure: { [weak self = self] message in
-                        if self?.run == id { self?.finish(message) }
-                    })
-                } catch {
-                    if run == id {
-                        history.diagnostic("Screen setup error code " + String((error as NSError).code))
-                        finish((error as? LocalizedError)?.errorDescription ?? "Couldn’t start a screen call. Check network and project access.")
-                    }
-                }
+                await openVideo(peer, key: token, session: session, id: id, instant: instantConnect)
+                // A rejection callback may already have scheduled a replacement.
+                guard rtc === peer else { return }
             } else {
                 do {
                     if !textMode { try await openAudio(id) }
@@ -588,6 +628,43 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             guard run == id else { return }
             opening = nil
+        }
+    }
+
+    private func openVideo(_ peer: LiveRTC, key: String, session: JSON, id: UUID, instant: Bool) async {
+        guard run == id, phase == .connecting, !Task.isCancelled else { return }
+        rtc = peer
+        peer.quietReplies = textMode || quietReplies
+        peer.setMuted(textMode)
+        peer.diagnostic = { [weak self] message in
+            if self?.run == id { self?.history.diagnostic(message) }
+        }
+        status = "Connecting with screen sharing…"
+        arm(35) { self.finish("Screen connection timed out.") }
+        if instant { peer.prepare(key: key, session: session) }
+        do {
+            try await peer.connect(key: key, session: session, onTicketRejected: { [weak self, weak peer] in
+                guard let self, let peer, self.run == id, self.phase == .connecting,
+                      self.rtc === peer, instant else { return }
+                self.rtc = nil
+                self.history.diagnostic("Retrying once with standard WebRTC")
+                self.opening = Task { [weak self] in
+                    guard let self, self.run == id, self.phase == .connecting, !Task.isCancelled else { return }
+                    guard LiveShortcuts.shared.desktopActive, AXIsProcessTrusted(), CGPreflightScreenCaptureAccess()
+                    else { self.finish("Check Mac screen and control access before starting Live."); return }
+                    await self.openVideo(LiveRTC(), key: key, session: session, id: id, instant: false)
+                    if self.run == id { self.opening = nil }
+                }
+            }, onEvent: { [weak self, weak peer] event in
+                if let self, let peer, self.run == id, self.rtc === peer { self.handle(event) }
+            }, onFailure: { [weak self, weak peer] message in
+                if let self, let peer, self.run == id, self.rtc === peer { self.finish(message) }
+            })
+        } catch {
+            if run == id, rtc === peer {
+                history.diagnostic("Screen setup error code " + String((error as NSError).code))
+                finish((error as? LocalizedError)?.errorDescription ?? "Couldn’t start a screen call. Check network and project access.")
+            }
         }
     }
 
@@ -846,6 +923,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func scheduleShortcut(_ shortcut: LiveDirections.Shortcut, received: ContinuousClock.Instant) {
         let id = run
         let revision = desktop.activity.revision
+        if shortcut == .newNote { desktop.beginVideoTurn() }
         shortcutTask = Task {
             do { try await Task.sleep(for: .milliseconds(480)) } catch { return }
             shortcutTask = nil
@@ -854,6 +932,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   desktop.activity.revision == revision, !desktop.userBusy, desktopReady,
                   directions.shortcut == shortcut else { return }
             var localTab: JSON?
+            if shortcut == .newNote {
+                guard let label = desktop.prepareVideoInput(LiveDesktop.newNote, notesOnly: true) else { return }
+                history.add(.approval, "Hands-free · " + label)
+            }
             if shortcut.tab {
                 guard let front = NSWorkspace.shared.frontmostApplication else { return }
                 let next = shortcut == .nextTab || shortcut == .optionDown
@@ -882,9 +964,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 working = responseStart != nil
                 history.diagnostic("Voice shortcut · " + shortcut.rawValue + " · " +
                                    String(milliseconds(since: received)) + " ms since last fragment")
-                history.add(.assistant, result)
-                spoken = result
-                fallbackReply = true
+                if result.hasPrefix("New note shortcut sent.") || result == "Notes opened." {
+                    history.add(.result, result)
+                } else {
+                    history.add(.assistant, result)
+                    spoken = result
+                    fallbackReply = true
+                }
                 let speak = !quietReplies && shortcut == .storage
                 send(LiveProtocol.event(speak ? "session.commentary.append" : "session.thinking.append",
                     ["delegation_id": NSNull(), "content": result]))
@@ -894,6 +980,17 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
 
     private func runShortcut(_ shortcut: LiveDirections.Shortcut, localTab: JSON?) async -> String {
         switch shortcut {
+        case .notes:
+            let url = URL(fileURLWithPath: "/System/Applications/Notes.app")
+            guard Bundle(url: url)?.bundleIdentifier == "com.apple.Notes",
+                  !ScreenPrivacy.current.blocked("com.apple.Notes") else { return "Notes unavailable." }
+            desktop.discard()
+            return (try? await activate(url)) == true ? "Notes opened." : "Couldn’t open Notes."
+        case .newNote:
+            do {
+                try await desktop.execute([LiveDesktop.newNote])
+                return "New note shortcut sent. Never repeat. Use write_text for the title."
+            } catch { return "Couldn’t verify the new note." }
         case .nextTab, .previousTab, .optionDown, .optionUp:
             guard let action = localTab else { return "Tab shortcut paused." }
             do {
@@ -932,6 +1029,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             expiredDelegations.insert(prior.delegation)
             history.diagnostic("New task superseded pending response")
         }
+        if wire.videoInput && handsFree && responseStart?.delegation != id { desktop.beginVideoTurn() }
         responseStart = (id, .now)
     }
 
@@ -1153,6 +1251,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             let failure = LiveProtocol.failure(error, after: lastOutbound)
             history.diagnostic(failure.summary)
             history.add(.error, failure.detail)
+            if phase == .connecting, error["code"] as? String == "internal_error" {
+                stop("OpenAI couldn’t start Live. Try again in a moment.")
+                return
+            }
             stop(failure.summary)
             return
         }
@@ -1223,6 +1325,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     }
                     return
                 }
+                if let delegation { previewDrawing(body, delegation: delegation) }
                 if responseStart?.delegation == delegation, nested?.hasSuffix(".delta") == true {
                     responseProgress = .now
                 }
@@ -1267,7 +1370,17 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     } else { stop("The delegated request stopped.") }
                     return
                 }
+                defer {
+                    if nested == "response.output_item.done", let delegation, responseStart?.delegation == delegation {
+                        discardDrawingPreview()
+                    }
+                }
                 if let call = try wire.call(event) {
+                    if case .canvas(let id, _) = call, canvasStream?.callID == id,
+                       responseStart?.delegation == delegation, command == nil {
+                        // Hand the preview to process() without blanking it between frames.
+                        canvasStream = nil
+                    }
                     if let responseStart, responseStart.delegation == event["delegation_id"] as? String {
                         history.diagnostic("Response start to tool request · " + String(milliseconds(since: responseStart.time)) + " ms")
                     }
@@ -1396,6 +1509,17 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 "reason": "Separate screen. No Mac access. Continue the same goal with \(tools). If a Mac app is required, explain briefly and wait. Do not retry."])
         }
         switch call {
+        case .iPhone(let id, let input):
+            guard let device = iPhone, wire.controlsIPhone, !fromPhone, phase == .talking else { throw CancellationError() }
+            if input["action"] as? String != "observe" && !device.handsFree {
+                let (title, detail, preview) = try device.review(input)
+                guard await confirm(title, detail, button: "Allow once", preview: preview) else {
+                    return try LiveProtocol.result(id, fields: ["applied":false, "reason":"Declined. Stop and never retry."])
+                }
+            }
+            try Task.checkCancellation()
+            guard iPhone === device, phase == .talking else { throw CancellationError() }
+            return try await device.perform(input, id: id)
         case .desktop(let id, let frameID, let requested):
             var actions = requested
             let front = NSWorkspace.shared.frontmostApplication
@@ -1431,6 +1555,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 }
                 if !current { direct = label }
             }
+            if wire.videoInput, handsFree, rtc != nil, frameID == 0, direct == nil, !takeover,
+               !arrows, !semanticTab, !wait, kind != "screenshot", actions.count == 1 {
+                direct = desktop.prepareVideoInput(actions[0])
+            }
             if (current || direct != nil) && !takeover {
                 do {
                     if arrows && arrowDelegation == nil {
@@ -1448,6 +1576,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                     try await desktop.execute(actions)
                     applied = true
                     history.add(.result, "Desktop input dispatched")
+                    if direct != nil, wire.videoInput, !desktop.userBusy, kind == "keypress",
+                       let keys = actions.first?["keys"] as? [String],
+                       Set(keys.map { $0.lowercased() }) == Set(["command", "n"]),
+                       front?.bundleIdentifier == "com.apple.Notes" {
+                        return try LiveProtocol.result(id, fields: ["applied": true,
+                            "note":"New note shortcut dispatched. Never repeat. Use write_text directly for the requested title."])
+                    }
                     if direct != nil && arrows && !desktop.userBusy {
                         return try LiveProtocol.result(id, fields: ["applied": true, "keys_dispatched": actions.count,
                             "note": "Requested arrow keys dispatched. Do not replay. Request a fresh frame only if further visual work is required."])
@@ -1489,6 +1624,11 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             guard !fromPhone, wire.desktop else { throw LiveProtocol.Failure.invalid }
             if note.isEmpty {
                 LiveAnnotation.clear()
+            } else if note.frameID == 0 && wire.videoInput {
+                guard !ScreenPrivacy.current.blocked(NSWorkspace.shared.frontmostApplication?.bundleIdentifier),
+                      (try? note.draw(width: 1000, height: 1000)) != nil else {
+                    return try LiveProtocol.result(id, fields: ["displayed": false, "error": "Target unavailable."])
+                }
             } else {
                 guard note.frameID == snapshotID, (try? desktop.draw(note)) != nil else {
                     history.add(.result, "Annotation skipped · refresh the screen")
@@ -1534,7 +1674,14 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             return try await launch(nil, id: id)
         case .openApp(let id, let app):
             return try await launch(app, id: id)
+        case .captions(let id, let change):
+            guard !fromPhone else { return try LiveProtocol.result(id, fields: ["applied": false]) }
+            captionStyle.apply(change)
+            LiveHUD.shared.position()
+            return try LiveProtocol.result(id, fields: ["applied": true, "size": captionStyle.size,
+                                                       "x": captionStyle.x, "y": captionStyle.y])
         case .canvas(let id, let update):
+            defer { LiveWorkspace.shared.cancelPreview() }
             desktop.discard()
             let workspace = LiveWorkspace.shared
             let previous = liveCanvas?.document
@@ -1553,7 +1700,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             guard let liveCanvas, workspace.canvas == liveCanvas.document else {
                 return try LiveProtocol.result(id, fields: ["error": "No current call drawing or note."])
             }
-            if visible { workspace.show() } else { workspace.hide() }
+            if visible { workspace.resumeCanvas() } else { workspace.hide() }
             return try LiveProtocol.result(id, fields: ["displayed": workspace.canvasVisible])
         case .browse(let id, let arguments):
             guard !fromPhone, allowBrowsing || offscreen else {
@@ -1774,7 +1921,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func confirm(_ title: String, _ detail: String, button: String,
                          preview: LiveDesktop.Preview? = nil) async -> Bool {
         reviewInterrupted = false
-        history.add(.approval, ["Visit once", "Share once"].contains(button) ? title : title + "\n" + detail)
+        history.add(.approval, iPhone != nil || ["Visit once", "Share once"].contains(button) ? title : title + "\n" + detail)
         return await withCheckedContinuation { continuation in
             decision = continuation
             review = Review(title: title, detail: detail, approve: button, preview: preview)
@@ -1797,6 +1944,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     }
 
     private func stopLocal() {
+        deviceExpiry?.cancel()
+        deviceExpiry = nil
+        iPhone?.stop()
+        iPhone = nil
         offerTimer?.cancel()
         offerTimer = nil
         offered = false
@@ -1828,6 +1979,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         phoneEventIDs.removeAll()
         sentPreview = nil
         liveCanvas = nil
+        captionStyle = CaptionStyle()
         phoneScreen.discard()
         working = false
         LiveHUD.shared.hide()

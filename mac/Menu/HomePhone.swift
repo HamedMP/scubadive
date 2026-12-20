@@ -2,20 +2,22 @@ import SwiftUI
 
 @MainActor struct HomePhone: View {
     @ObservedObject var session: Session
+    let canControlDevice: Bool
+    @State private var showDevice = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 HStack(spacing: 12) {
                     Image(systemName: "iphone")
-                        .font(.title2).foregroundStyle(.teal)
+                        .font(.title2).foregroundStyle(Color.diveLink)
                         .frame(width: 44, height: 44)
-                        .background(.teal.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                        .background(Color.white.opacity(0.65), in: RoundedRectangle(cornerRadius: 13))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Phone").font(.title.bold()).accessibilityAddTraits(.isHeader)
                         if session.phase == .idle && !session.trusted && !session.storageError {
-                            Text("Talk to Live on this Mac from your iPhone.").foregroundStyle(.secondary)
+                            Text("To control this Mac, open Scubadive on your iPhone and tap Pair Mac.").foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -28,12 +30,24 @@ import SwiftUI
                     .padding(20).oceanGlass()
                 }
                 PhoneControls(session: session, compact: false)
+                if LiveIPhone.installed && canControlDevice {
+                    DisclosureGroup("Developer tools") {
+                        HStack(spacing: 12) {
+                            Text("Let Scubadive operate a developer-enabled iPhone from this Mac.")
+                                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            Button("Control iPhone…") { showDevice = true }
+                        }.padding(.top, 10)
+                    }
+                    .padding(18).oceanGlass()
+                }
             }
             .frame(maxWidth: 580, alignment: .leading)
             .padding(28)
             .frame(maxWidth: .infinity)
         }
         .id(session.phase)
+        .sheet(isPresented: $showDevice) { IPhoneSetup() }
         .scrollBounceBehavior(.basedOnSize)
     }
 }

@@ -103,6 +103,7 @@ struct LiveSettings: View {
     @AppStorage("livePointerSpeed") private var mouse = "normal"
     @AppStorage(LiveBehavior.instructionsKey) private var instructions = ""
     @AppStorage(LiveCallTimer.key) private var timer = LiveCallTimer.unlimited
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewing = false
 
     @AppStorage("live.showCaptions") private var showCaptions = true
@@ -113,7 +114,7 @@ struct LiveSettings: View {
             switch access.presence {
             case .saved:
                 HStack {
-                    Label("Saved in Keychain", systemImage: "lock.fill").foregroundStyle(.mint)
+                    Label("Saved in Keychain", systemImage: "lock.fill").foregroundStyle(Color.diveLink)
                     Spacer()
                     Button("Forget saved key", role: .destructive) { confirmForget = true }
                         .confirmationDialog("Remove Scubadive’s API key from this Mac?", isPresented: $confirmForget) {
@@ -151,15 +152,21 @@ struct LiveSettings: View {
                 Text("Shortcuts").tag(Tab.shortcuts)
             }
             .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 414).padding(.top, 14)
-            if tab == .assistant {
-                assistantPreferences
-            } else if tab == .privacy {
-                LivePrivacy(live: live)
-            } else if tab == .shortcuts {
-                Form { LiveShortcutSettings() }.formStyle(.grouped).scrollContentBackground(.hidden)
-            } else {
-                livePreferences
+            Group {
+                if tab == .assistant {
+                    assistantPreferences
+                } else if tab == .privacy {
+                    LivePrivacy(live: live)
+                } else if tab == .shortcuts {
+                    Form {
+                        LiveShortcutSettings()
+                    }.formStyle(.grouped).scrollContentBackground(.hidden)
+                } else {
+                    livePreferences
+                }
             }
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: tab)
         }
         .oceanGlass(26)
         .onDisappear { draft = "" }

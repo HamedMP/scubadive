@@ -88,7 +88,7 @@ import SwiftUI
                 .font(.callout).foregroundStyle(.secondary)
             if !editable {
                 Label("End Live to change or delete history.", systemImage: "lock")
-                    .font(.callout).foregroundStyle(.mint)
+                    .font(.callout).foregroundStyle(Color.diveLink)
             }
             if !history.errorMessage.isEmpty {
                 Label { Text(verbatim: history.errorMessage).textSelection(.enabled) }
@@ -113,7 +113,7 @@ import SwiftUI
                             .buttonStyle(.plain).accessibilityLabel("Clear search")
                     }
                 }
-                .padding(8).background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 9))
+                .padding(8).background(Color.diveSea.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
                 .padding(12)
                 List(selection: Binding<UUID?>(get: { current?.id }, set: { selection = $0 })) {
                     ForEach(records) { record in
@@ -128,7 +128,7 @@ import SwiftUI
                                 if let end = record.ended {
                                     Text(duration(record.started, end)).monospacedDigit()
                                 } else {
-                                    Text("Live").foregroundStyle(.mint)
+                                    Text("Live").foregroundStyle(Color.diveLink)
                                 }
                             }.font(.caption).foregroundStyle(.secondary)
                         }
@@ -142,7 +142,7 @@ import SwiftUI
                     .disabled(!editable).padding(14)
             }
             .frame(width: 194)
-            .background(.black.opacity(0.09))
+            .background(Color.diveSea.opacity(0.07))
             Divider()
             if let current {
                 SessionDetail(record: current, editable: editable,
@@ -158,7 +158,7 @@ import SwiftUI
 
     private func placeholder(_ title: String, description: String) -> some View {
         VStack(spacing: 10) {
-            Image(systemName: "clock.arrow.circlepath").font(.largeTitle).foregroundStyle(.mint)
+            Image(systemName: "clock.arrow.circlepath").font(.largeTitle).foregroundStyle(Color.diveLink)
             Text(title).font(.title3.bold())
             Text(description).foregroundStyle(.secondary).frame(maxWidth: 290)
         }
@@ -221,7 +221,7 @@ private func duration(_ start: Date, _ end: Date) -> String {
                 LazyVStack(alignment: .leading, spacing: 15) {
                     Text(verbatim: record.outcome)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(record.ended == nil ? Color.mint : Color.secondary)
+                        .foregroundStyle(record.ended == nil ? Color.diveLink : Color.secondary)
                     if events.isEmpty {
                         Text("No entries in this view.").foregroundStyle(.secondary)
                     }
@@ -307,11 +307,11 @@ private extension LiveHistory.Kind {
 
     var tint: Color {
         switch self {
-        case .user: return .white
-        case .assistant: return .white.opacity(0.82)
-        case .result: return .mint
+        case .user: return .diveInk
+        case .assistant: return .diveInk.opacity(0.82)
+        case .result: return .diveLink
         case .error, .approval: return .orange
-        default: return .white
+        default: return .diveInk
         }
     }
 }

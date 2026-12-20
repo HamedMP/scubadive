@@ -1,6 +1,7 @@
+@font-face{font-family:Bricolage;src:url(/Bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
 @font-face{font-family:Instrument;src:url(/docs/instrument-sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
-:root{color-scheme:light dark;--paper:#fff;--ink:#112c3b;--muted:#516875;--line:#dfe9ec;--tint:#eff6f7;--aqua:#006c71;--active:#dff6f2;--top:calc(70px + env(safe-area-inset-top));font:16px/1.6 Instrument,system-ui,sans-serif;background:var(--paper);color:var(--ink);scroll-padding-top:calc(var(--top) + 22px)}
-@media(prefers-color-scheme:dark){:root{--paper:#08161e;--ink:#effafa;--muted:#acc3cd;--line:#263c49;--tint:#112631;--aqua:#7ee9d9;--active:#133e44}}
+:root{color-scheme:light dark;--paper:#fff;--ink:#0b2545;--muted:#455e79;--line:#d4e5f6;--tint:#ecf6ff;--aqua:#065ba6;--active:#d8edff;--top:calc(70px + env(safe-area-inset-top));font:16px/1.6 Instrument,system-ui,sans-serif;background:var(--paper);color:var(--ink);scroll-padding-top:calc(var(--top) + 22px)}
+@media(prefers-color-scheme:dark){:root{--paper:#081b34;--ink:#effafa;--muted:#acc3cd;--line:#263c49;--tint:#102b49;--aqua:#85ceff;--active:#143e67}}
 *{box-sizing:border-box}
 body,h1,h2,p{margin:0}
 a,button{color:inherit;text-decoration:none}
@@ -12,14 +13,15 @@ header{height:var(--top);padding-top:env(safe-area-inset-top);background:var(--p
 .top,.layout{max-width:1440px;margin:auto;padding-inline:max(4vw,env(safe-area-inset-left)) max(4vw,env(safe-area-inset-right))}
 .top,.brand,#search,.meta,.pager,footer,.searchbar{display:flex;align-items:center}
 .top{height:100%;gap:16px}
-.brand{font-size:21px;font-weight:700;letter-spacing:-.8px;gap:9px}
+h1,article h2,.brand{font-family:Bricolage,system-ui,sans-serif;font-weight:800}
+.brand{font-size:22px;letter-spacing:-.8px;gap:9px}
 .home{border-left:1px solid var(--line);padding-left:16px;font-weight:500;color:var(--muted)}
 #search,.pair{font-size:14px;border-radius:12px;padding:8px 14px}
 #search{gap:12px;background:var(--tint);color:var(--muted);margin-left:auto;width:clamp(204px,25vw,360px)}
 .lens{width:14px;height:14px;border-radius:50%;border:1.75px solid currentColor;position:relative}
 .lens:after{content:"";position:absolute;transform:rotate(45deg);width:6px;bottom:-3px;right:-5px;height:2px;background:currentColor}
 kbd{margin-left:auto;font:12px system-ui;border:1px solid var(--line);border-radius:5px;padding:1px 5px;background:var(--paper)}
-.pair{background:#073847;color:#a6f7df;font-weight:600}
+.pair{background:#0b2545;color:#ffffff;font-weight:600}
 .layout{display:grid;grid-template-columns:196px minmax(0,1fr) 196px;gap:clamp(32px,5vw,86px)}
 #sidebar,aside{position:sticky;top:var(--top);max-height:calc(100dvh - var(--top));align-self:start;overflow-y:auto;padding:43px 0 56px;font-size:14px;color:var(--muted)}
 #sidebar h2,aside h2{color:var(--ink);font-size:14px;margin-bottom:9px;font-weight:650}
@@ -35,7 +37,7 @@ main{padding:42px 0 65px;min-width:0;overflow-wrap:anywhere}
 #copy{border:1px solid var(--line);border-radius:9px;color:var(--muted);padding:4px 11px;font-weight:500}
 h1{font-size:clamp(36px,4vw,54px);line-height:1.06;letter-spacing:-.048em;text-wrap:balance;margin:18px 0}
 .lead{font-size:20px;line-height:1.54;color:var(--muted)}
-.banner{margin:28px 0 32px;border-radius:20px;background:#062e47 url(/scubadive-live.jpg) center top /auto 350% no-repeat;height:184px;display:grid;place-items:center}
+.banner{margin:28px 0 32px;border-radius:20px;background:url(/caustics.svg) center/740px auto,linear-gradient(#72c5ff,#46adf7);height:184px;display:grid;place-items:center}
 .banner img{width:116px;height:auto;filter:drop-shadow(0 10px 24px #04243277)}
 article h2{font-size:26px;letter-spacing:-.028em;line-height:1.25;margin:42px 0 18px}
 article{font-size:17px;line-height:1.72}

@@ -1,3 +1,4 @@
+import CoreText
 import SwiftUI
 
 // Render the three swells and bubble clusters from web/water.js once off
@@ -74,32 +75,47 @@ enum OceanSound {
     }
 }
 
+enum DiveStyle {
+    static func register() {
+        if let file = Bundle.main.url(forResource: "Bricolage", withExtension: "ttf") {
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        }
+    }
+    static func title(_ size: CGFloat) -> Font {
+        .custom("BricolageGrotesque-96ptExtraBold", size: size)
+    }
+}
+
+extension Color {
+    static let diveInk = Color(red: 0.043, green: 0.145, blue: 0.27)
+    static let diveSea = Color(red: 0.275, green: 0.678, blue: 0.969)
+    static let diveSun = Color(red: 1, green: 0.83, blue: 0.23)
+    static let diveLink = Color(red: 0, green: 0.32, blue: 0.62)
+}
+
 struct OceanBackdrop: View {
     var paused = false
-    private static let surface = Bundle.main.url(forResource: "Ocean", withExtension: "jpg")
-        .flatMap { NSImage(contentsOf: $0) }
+    private static let surface = Bundle.main.url(forResource: "Ocean", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
+    private static let waves = Bundle.main.url(forResource: "Caustics", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 
     var body: some View {
         GeometryReader { area in
-            let depth = Color(red: 0.005, green: 0.055, blue: 0.12)
-            ZStack {
-                depth
-                if let image = Self.surface {
-                    Image(nsImage: image).resizable().scaledToFill()
-                        .frame(width: area.size.width, height: area.size.height, alignment: .top)
-                        .clipped()
-                    OceanShoal(paused: paused)
+            let w = area.size.width, h = area.size.height
+            ZStack(alignment: .bottom) {
+                LinearGradient(colors: [.diveSea, Color(red: 0.54, green: 0.82, blue: 1), .diveSea],
+                               startPoint: .bottom, endPoint: .top)
+                if let waves = Self.waves {
+                    Image(nsImage: waves).resizable().scaledToFill().frame(width: w, height: h)
+                        .opacity(0.65).mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
                 }
-                LinearGradient(stops: [
-                    .init(color: depth.opacity(0.32), location: 0),
-                    .init(color: depth.opacity(0.22), location: 0.24),
-                    .init(color: depth.opacity(0.56), location: 0.54),
-                    .init(color: depth.opacity(0.32), location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+                if let image = Self.surface {
+                    Image(nsImage: image).resizable().scaledToFill().frame(width: w, height: h * 0.43, alignment: .top)
+                        .clipped().opacity(0.7)
+                        .mask(LinearGradient(colors: [.clear, .black.opacity(0.16), .black], startPoint: .top, endPoint: .bottom))
+                    OceanShoal(paused: paused).offset(y: h * 0.395)
+                }
+            }.frame(width: w, height: h).clipped()
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -112,7 +128,7 @@ private struct OceanShoal: View {
 
     var body: some View {
         GeometryReader { area in
-            TimelineView(.animation(minimumInterval: activity == .inactive ? 1/12 : 1/25,
+            TimelineView(.animation(minimumInterval: activity == .inactive ? 1/15 : 1/60,
                                     paused: paused || reduceMotion)) { tick in
                 let elapsed = reduceMotion ? 0 : tick.date.timeIntervalSince(start)
                 Canvas { context, _ in
@@ -192,23 +208,9 @@ private struct OceanGlass: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        if reduceTransparency {
-            content.background(Color(red: 0.035, green: 0.16, blue: 0.22), in: shape)
-        } else {
-            content.background {
-                let tint = shape.fill(Color(red: 0.01, green: 0.09, blue: 0.15)
-                    .opacity(sidebar ? 0.29 : 0.54))
-                #if compiler(>=6.2)
-                if #available(macOS 26, *) {
-                    // Keep the glass on the backing layer so controls retain their contrast.
-                    Color.clear.glassEffect(.clear, in: shape).overlay(tint)
-                } else {
-                    tint.background(.ultraThinMaterial, in: shape)
-                }
-                #else
-                tint.background(.ultraThinMaterial, in: shape)
-                #endif
-            }
+        content.background {
+            shape.fill(Color.white.opacity(reduceTransparency ? 1 : sidebar ? 0.92 : 0.97))
+                .shadow(color: Color.diveInk.opacity(0.13), radius: 14, y: 7)
         }
     }
 }

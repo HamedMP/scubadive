@@ -18,6 +18,11 @@ mkdir "$stage"
 ditto --norsrc target/release/Scubadive.app "$stage/Scubadive.app"
 cp LICENSE THIRD_PARTY.md scripts/qr-license.txt "$stage/"
 ditto --norsrc notices "$stage/notices"
+extra=()
+if [[ ${SCUBADIVE_IPHONE:-0} == 1 ]]; then
+    extra=(ScubadivePhone)
+    ditto --norsrc mac/PhoneControl/notices "$stage/notices/PhoneControl"
+fi
 framework=$(./mac/Menu/framework.sh)
 cp "$framework/../LICENSE" "$stage/notices/WebRTC.txt"
 cp target/DerivedData/SourcePackages/checkouts/webrtc/LICENSE.md "$stage/notices/WebRTC-package.md"
@@ -41,7 +46,7 @@ ditto -x -k "$work/$archive" "$work/check"
 app="$work/check/Scubadive.app"
 codesign --verify --deep --strict "$app"
 cmp web/shots/badge.png "$app/Contents/Resources/LiveMask.png"
-for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen; do
+for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen ${extra[@]+"${extra[@]}"}; do
     binary="$app/Contents/MacOS/$tool"
     test -x "$binary"
     test "$(lipo -archs "$binary")" = arm64
@@ -67,7 +72,7 @@ done
         find . -type f | LC_ALL=C sort
     fi
 ) > "$work/files"
-diff -u - "$work/files" <<'LIST'
+cat > "$work/expected" <<'LIST'
 ./Contents/Frameworks/WebRTC.framework/Versions/A/Resources/Info.plist
 ./Contents/Frameworks/WebRTC.framework/Versions/A/Resources/PrivacyInfo.xcprivacy
 ./Contents/Frameworks/WebRTC.framework/Versions/A/WebRTC
@@ -77,11 +82,17 @@ diff -u - "$work/files" <<'LIST'
 ./Contents/MacOS/ScubadiveMenu
 ./Contents/MacOS/ScubadiveScreen
 ./Contents/MacOS/scubadive
+./Contents/Resources/Bricolage.ttf
+./Contents/Resources/Caustics.png
+./Contents/Resources/OFL.txt
+./Contents/Resources/Pearl.png
 ./Contents/Resources/LiveMask.png
 ./Contents/Resources/Ocean.jpg
 ./Contents/Resources/Scubadive.icns
 ./Contents/_CodeSignature/CodeResources
 LIST
+if [[ ${SCUBADIVE_IPHONE:-0} == 1 ]]; then echo './Contents/MacOS/ScubadivePhone' >> "$work/expected"; fi
+LC_ALL=C sort "$work/expected" | diff -u - "$work/files"
 for file in LICENSE THIRD_PARTY.md qr-license.txt; do
     cmp "$stage/$file" "$work/check/$file"
 done

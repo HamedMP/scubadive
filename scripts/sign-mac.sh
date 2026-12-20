@@ -22,8 +22,10 @@ app="$stage/Scubadive.app"
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")
 test "$bundle" = dev.scubadive.menu
 
+extra=()
+if [[ ${SCUBADIVE_IPHONE:-0} == 1 ]]; then extra=(ScubadivePhone); fi
 # Sign the standalone helpers first, then seal the outer bundle and main binary.
-for tool in scubadive ScubadiveBridge ScubadiveScreen; do
+for tool in scubadive ScubadiveBridge ScubadiveScreen ${extra[@]+"${extra[@]}"}; do
     codesign --force --options runtime --timestamp --sign "$identity" \
         --identifier "$bundle.$tool" "$app/Contents/MacOS/$tool"
 done
@@ -40,7 +42,7 @@ codesign --verify --deep --strict --all-architectures "$app"
 team() { codesign -dv --verbose=4 "$1" 2>&1 | sed -n 's/^TeamIdentifier=//p'; }
 test -n "$(team "$app")"
 test "$(team "$app")" = "$(team "$app/Contents/Frameworks/WebRTC.framework")"
-for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen; do
+for tool in ScubadiveMenu scubadive ScubadiveBridge ScubadiveScreen ${extra[@]+"${extra[@]}"}; do
     binary="$app/Contents/MacOS/$tool"
     codesign --verify --strict -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$binary"
     detail=$(codesign --display --verbose=4 "$binary" 2>&1)

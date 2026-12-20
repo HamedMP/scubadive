@@ -1,3 +1,4 @@
+import {execFileSync} from "node:child_process";
 import {chromium} from "playwright-core";
 import {readFile,mkdir,writeFile} from "node:fs/promises";
 const root="ios/Scubadive/Assets.xcassets";
@@ -21,12 +22,8 @@ try {
     await page.waitForTimeout(500);
     if(!await page.evaluate(()=>document.querySelector("#ocean").getContext("webgl")!==null))throw Error("WebGL required");
     await page.screenshot({path:ocean+"/Ocean.jpg",quality:91});
-    const mask=(await readFile("web/favicon.svg","utf8")).match(/<path[^>]+>/)[0];
-    await page.setViewportSize({width:1024,height:1024});
-    await page.setContent(`<style>body{margin:0;background:radial-gradient(ellipse at 42% -20%,#00a4ac 0%,#006379 36%,#002645 75%,#001d31 100%);height:100vh;display:grid;place-items:center}svg{width:93%;filter:drop-shadow(0 16px 30px #00233559)}</style><svg viewBox="0 0 64 64">${mask}</svg>`);
-    await page.screenshot({path:icon+"/AppIcon.png"});
   }
-
+  execFileSync(process.execPath, ["scripts/render-dock.cjs"]);
   // Render the same app icon at avatar and browser sizes. Apple supplies
   // the corner mask for Home Screen icons, but the in-app image needs it too.
   const source = (await readFile(icon+"/AppIcon.png")).toString("base64");
@@ -37,7 +34,6 @@ try {
     if (!rounded) await page.locator('img').evaluate(img=>img.style.borderRadius='0');
     return page.screenshot({omitBackground:true});
   }
-  await writeFile("web/shots/badge.png",await avatar(512));
   await writeFile("web/apple-touch-icon.png",await avatar(180,{rounded:false}));
   const png = await avatar(32);
   const header = Buffer.from("00000100010020200000010020000000000016000000","hex");

@@ -24,6 +24,35 @@ struct LiveCanvas: Hashable, Sendable {
     let items: [String]
     let drawing: [Mark]
     var append = false
+    var drawingOnly: Bool { !drawing.isEmpty && text.isEmpty && items.isEmpty }
+
+    // Only preview complete, validated marks. Never run a tool, publish to
+    // History or replace the editable document from a partial response.
+    struct Stream {
+        let itemID: String
+        let callID: String
+        private var bytes = Data()
+        private var count = 0
+
+        init(itemID: String, callID: String) {
+            self.itemID = itemID
+            self.callID = callID
+        }
+
+        mutating func receive(_ chunk: String) -> LiveCanvas? {
+            guard bytes.count + chunk.utf8.count <= 16_384 else { count = 96; return nil }
+            guard count < 96 else { return nil }
+            bytes.append(contentsOf: chunk.utf8)
+            guard chunk.utf8.contains(125), let end = bytes.lastIndex(of: 125) else { return nil }
+            // Strict schema emits drawing last. Close just the array and
+            // object, falling back to the final item for other field orders.
+            let prefix = String(decoding: bytes[...end], as: UTF8.self)
+            guard let page = try? LiveCanvas.parse(prefix + "]}"),
+                  page.drawingOnly, page.drawing.count > count else { return nil }
+            count = page.drawing.count
+            return page
+        }
+    }
 
     private enum Invalid: Error { case document }
     private typealias JSON = [String: Any]
@@ -58,7 +87,8 @@ struct LiveCanvas: Hashable, Sendable {
         return [
             "type": "function", "name": "update_canvas", "strict": true,
             "description": """
-            Create a Canvas page (append=false). Use a short title, "" and [] for unused fields.
+            Start with append=false. For drawings use title, text="" and items=[]: this paints a transparent layer over the whole Mac display. For documents include text or items. Never imitate UI.
+            Emit fields in schema order, drawing last. Each finished mark can appear immediately. Use separate marks for successive strokes.
             Draw back to front on a 100 × 60 viewBox from top left. Use any #RRGGBB colors.
             color is the stroke or text, fill is the interior. Use none for no paint. width in grid units, 0.5 typical.
             For freeform shapes use path with SVG d commands M L H V C Q Z, e.g. M20 50 Q50 0 80 50 Z.
@@ -289,6 +319,7 @@ private extension LiveCanvas.Mark {
 struct CanvasSketch: View {
     let marks: [LiveCanvas.Mark]
     var strokes: [CanvasStroke] = []
+    var fullDisplay = false
 
     private func draw(_ mark: LiveCanvas.Mark, in context: GraphicsContext, unit: CGFloat) {
         let ink = mark.color.color
@@ -332,11 +363,15 @@ struct CanvasSketch: View {
     }
 
     var body: some View {
-        Canvas { context, size in
+        let surface = Canvas { context, size in
             let unit = min(size.width / 104, size.height / 64)
             guard unit > 0 else { return }
             var diagram = context
-            diagram.translateBy(x: (size.width - unit * 100) / 2, y: (size.height - unit * 60) / 2)
+            if fullDisplay {
+                diagram.scaleBy(x: size.width / (100 * unit), y: size.height / (60 * unit))
+            } else {
+                diagram.translateBy(x: (size.width - unit * 100) / 2, y: (size.height - unit * 60) / 2)
+            }
             for mark in marks { draw(mark, in: diagram, unit: unit) }
             for line in strokes where !line.points.isEmpty {
                 var stroke = Path()
@@ -345,10 +380,11 @@ struct CanvasSketch: View {
                                style: StrokeStyle(lineWidth: line.width * unit, lineCap: .round, lineJoin: .round))
             }
         }
-        .aspectRatio(104.0 / 64, contentMode: .fit)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Drawing")
         .accessibilityValue(Text(verbatim: marks.map(\.label).filter { !$0.isEmpty }.joined(separator: ", ")))
+        if fullDisplay { surface }
+        else { surface.aspectRatio(104.0 / 64, contentMode: .fit) }
     }
 }
 
@@ -651,11 +687,12 @@ private struct CanvasPage: View {
 @MainActor struct LiveAnnotation {
     private typealias JSON = [String: Any]
     private enum Invalid: Error { case mark, display }
-    private enum Kind: String, CaseIterable { case ring, arrow, label, path }
+    private enum Kind: String, CaseIterable { case ring, arrow, label, path, flash }
     private struct Mark {
         let kind: Kind
         let points: [CGPoint]
         let label: String
+        let paint: CanvasPaint
     }
     let frameID: Int
     private let marks: [Mark]
@@ -663,32 +700,34 @@ private struct CanvasPage: View {
     private static var overlay: Panel?
     private static var timer: Task<Void, Never>?
 
-    static var tool: [String: Any] {
+    static func tool(video: Bool) -> [String: Any] {
         let coord: JSON = ["type": "integer", "minimum": 0, "maximum": 16383]
         let point: JSON = ["type": "object", "required": ["x", "y"], "additionalProperties": false,
                            "properties": ["x": coord, "y": coord]]
         let fields: JSON = [
             "kind": ["type": "string", "enum": Kind.allCases.map(\.rawValue)] as JSON,
             "points": ["type": "array", "items": point, "minItems": 1, "maxItems": 32] as JSON,
-            "label": ["type": "string"]
+            "label": ["type": "string"],
+            "color": ["type": "string", "description": "Color name or #RRGGBB, e.g. yellow"]
         ]
-        let mark: JSON = ["type": "object", "required": ["kind", "points", "label"],
+        let mark: JSON = ["type": "object", "required": ["kind", "points", "label", "color"],
                           "properties": fields, "additionalProperties": false]
         let parameters: JSON = [
-            "frame_id": ["type": "integer", "minimum": 1, "maximum": LiveProtocol.maxFrameID],
+            "frame_id": ["type": "integer", "minimum": video ? 0 : 1, "maximum": LiveProtocol.maxFrameID],
             "marks": ["type": "array", "items": mark, "maxItems": 6] as JSON
         ]
         return [
             "type": "function", "name": "annotate_screen", "strict": true,
             "description": """
-            Point out an object on the Mac for ten seconds without clicking. Use the latest screenshot             frame_id and its pixel coordinates from top left. Ring needs top-left and bottom-right corners,             arrow starts at point one and points to point two, label takes one point, path takes 2–32.             Use a short object name or "" for no label. Never draw instructions or simulated UI. [] clears.
+            Mark the whole Mac display for ten seconds. \(video ? "Use frame_id 0 with live video x,y each 0–999 from top left. No screenshot." : "Use the latest numbered frame and pixel coordinates from top left.")
+            Ring takes opposite corners from top left, arrow takes start and end, label or flash (gentle pulse) takes one point, path takes 2–32. Use a short name or "". No instructions or simulated UI. [] clears.
             """,
             "parameters": ["type": "object", "required": ["frame_id", "marks"],
                            "properties": parameters, "additionalProperties": false] as JSON
         ]
     }
 
-    static func parse(_ args: String) throws -> LiveAnnotation {
+    static func parse(_ args: String, video: Bool = false) throws -> LiveAnnotation {
         func integer(_ value: Any?) throws -> Int {
             guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(),
                   let v = Int(exactly: n.doubleValue), (0...16383).contains(v) else { throw Invalid.mark }
@@ -698,18 +737,24 @@ private struct CanvasPage: View {
               let raw = try JSONSerialization.jsonObject(with: Data(args.utf8)) as? JSON,
               raw.count == 2, let list = raw["marks"] as? [JSON], list.count <= 6 else { throw Invalid.mark }
         let id = try integer(raw["frame_id"])
-        guard (1...LiveProtocol.maxFrameID).contains(id) else { throw Invalid.mark }
+        guard ((video ? 0 : 1)...LiveProtocol.maxFrameID).contains(id) else { throw Invalid.mark }
         let marks = try list.map { item -> Mark in
-            guard item.count == 3, let kind = Kind(rawValue: item["kind"] as? String ?? ""),
+            guard item.count == (item["color"] == nil ? 3 : 4),
+                  let paint = CanvasPaint(rawValue: (item["color"] ?? "#3DFCD6") as? String ?? ""), paint != .none,
+                  let kind = Kind(rawValue: item["kind"] as? String ?? ""),
                   let label = item["label"] as? String, label.utf8.count <= 64,
                   label == label.trimmingCharacters(in: .whitespacesAndNewlines),
                   !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.union(.newlines).contains),
                   let data = item["points"] as? [JSON], (1...32).contains(data.count) else { throw Invalid.mark }
             let points = try data.map { json -> CGPoint in
                 guard json.count == 2 else { throw Invalid.mark }
-                return try CGPoint(x: integer(json["x"]), y: integer(json["y"]))
+                let x = try integer(json["x"]), y = try integer(json["y"])
+                guard id != 0 || (x < 1000 && y < 1000) else { throw Invalid.mark }
+                return CGPoint(x: x, y: y)
             }
             switch kind {
+            case .flash:
+                guard points.count == 1 else { throw Invalid.mark }
             case .label:
                 guard points.count == 1, !label.isEmpty else { throw Invalid.mark }
             case .ring:
@@ -718,7 +763,7 @@ private struct CanvasPage: View {
                 guard (kind == .arrow ? points.count == 2 : points.count >= 2),
                       !zip(points, points.dropFirst()).contains(where: { $0.0 == $0.1 }) else { throw Invalid.mark }
             }
-            return Mark(kind: kind, points: points, label: label)
+            return Mark(kind: kind, points: points, label: label, paint: paint)
         }
         return LiveAnnotation(frameID: id, marks: marks)
     }
@@ -733,7 +778,7 @@ private struct CanvasPage: View {
                 guard p.x < w, p.y < h else { throw Invalid.mark }
                 return CGPoint(x: p.x * size.width / w, y: p.y * size.height / h)
             }
-            return Mark(kind: mark.kind, points: points, label: mark.label)
+            return Mark(kind: mark.kind, points: points, label: mark.label, paint: mark.paint)
         }
     }
 
@@ -765,19 +810,14 @@ private struct CanvasPage: View {
         panel.animationBehavior = .none
         let ink = InkView(frame: CGRect(origin: .zero, size: rect.size))
         ink.marks = geometry
+        ink.wantsLayer = true
         panel.contentView = ink
         panel.setFrame(rect, display: false)
         Self.overlay = panel
         panel.observeChanges()
         let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if animate { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
-        if animate {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                panel.animator().alphaValue = 1
-            }
-        }
+        if animate { ink.pulse() }
         Self.timer = Task {
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
             if !Task.isCancelled { Self.clear() }
@@ -803,7 +843,31 @@ private struct CanvasPage: View {
     private final class InkView: NSView {
         var marks: [Mark] = []
         override var isFlipped: Bool { true }
-        private let mint = NSColor(srgbRed: 0.24, green: 0.99, blue: 0.84, alpha: 1)
+
+        func pulse() {
+            for mark in marks where mark.kind == .flash {
+                let halo = CAShapeLayer()
+                halo.bounds = CGRect(x: 0, y: 0, width: 80, height: 80)
+                halo.position = mark.points[0]
+                halo.path = CGPath(ellipseIn: halo.bounds, transform: nil)
+                halo.strokeColor = NSColor(mark.paint.color).cgColor
+                halo.fillColor = nil
+                halo.lineWidth = 3
+                halo.opacity = 0
+                layer?.addSublayer(halo)
+                let scale = CABasicAnimation(keyPath: "transform.scale")
+                scale.fromValue = 0.35
+                scale.toValue = 1
+                let fade = CABasicAnimation(keyPath: "opacity")
+                fade.fromValue = 1
+                fade.toValue = 0
+                let pulse = CAAnimationGroup()
+                pulse.animations = [scale, fade]
+                pulse.duration = 0.8
+                pulse.repeatCount = 2
+                halo.add(pulse, forKey: "pulse")
+            }
+        }
         private let navy = NSColor(srgbRed: 0.01, green: 0.12, blue: 0.17, alpha: 0.92)
 
         override func draw(_ dirtyRect: NSRect) {
@@ -815,6 +879,8 @@ private struct CanvasPage: View {
                     let q = mark.points[1]
                     let box = CGRect(x: p.x, y: p.y, width: q.x - p.x, height: q.y - p.y)
                     path = NSBezierPath(ovalIn: box.insetBy(dx: -4, dy: -4))
+                case .flash:
+                    path = NSBezierPath(ovalIn: CGRect(x: p.x - 13, y: p.y - 13, width: 26, height: 26))
                 case .label:
                     path = NSBezierPath(ovalIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
                 case .arrow, .path:
@@ -836,7 +902,7 @@ private struct CanvasPage: View {
                 navy.setStroke()
                 path.lineWidth = 6.5
                 path.stroke()
-                mint.setStroke()
+                NSColor(mark.paint.color).setStroke()
                 path.lineWidth = 3.5
                 path.stroke()
                 if !mark.label.isEmpty { caption(mark.label, near: path.bounds) }
@@ -875,11 +941,17 @@ private struct CanvasPage: View {
         let note = try parse(input(marks))
         let size = CGSize(width: 1600, height: 900)
         let scaled = try note.mapped(width: 800, height: 600, size: size)
-        guard JSONSerialization.isValidJSONObject(tool), note.frameID == 1, scaled.count == 4,
+        guard JSONSerialization.isValidJSONObject(tool(video: true)), note.frameID == 1, scaled.count == 4,
               scaled[0].points == [CGPoint(x: 80, y: 45), CGPoint(x: 800, y: 450)],
               (try? note.mapped(width: 400, height: 600, size: size)) == nil,
               (try? note.mapped(width: 800, height: 300, size: size)) == nil,
               try parse(input([])).isEmpty else { throw Invalid.mark }
+        let pulse: JSON = ["kind":"flash", "points":[["x":999, "y":1]], "label":"", "color":"yellow"]
+        let live = try parse(input([pulse], id: 0), video: true)
+        guard try live.mapped(width: 1000, height: 1000, size: size).first?.paint.svg == "#FFFF00",
+              (try? parse(input([pulse], id: 0))) == nil,
+              (try? parse(input([pulse.merging(["points":[["x":1000,"y":0]]]) { _, v in v }], id: 0), video: true)) == nil
+        else { throw Invalid.mark }
         for id: Any in [true, 0, LiveProtocol.maxFrameID + 1, 1.1] {
             if (try? parse(input(marks, id: id))) != nil { throw Invalid.mark }
         }

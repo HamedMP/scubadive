@@ -3,8 +3,8 @@ import SwiftUI
 struct LiveReview: View {
     let request: LiveSession.Review
 
-    private static let mint = Color(red: 0.39, green: 0.94, blue: 0.85)
-    private static let ink = Color(red: 0.03, green: 0.12, blue: 0.17)
+    private static let mint = Color.diveSun
+    private static let ink = Color.diveInk
 
     // Measure the actual wrapped content once per request. A long draft or a
     // short display scrolls inside the card while the decisions stay in reach.
@@ -30,7 +30,7 @@ struct LiveReview: View {
             }
             Text(verbatim: request.detail)
                 .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.84))
+                .foregroundStyle(Self.ink.opacity(0.84))
                 .lineSpacing(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -45,17 +45,17 @@ struct LiveReview: View {
             if let remaining {
                 Text(expired ? "Expired" : "\(remaining.components.seconds + 1)s left")
                     .font(.callout.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Self.ink.opacity(0.75))
             }
             Spacer(minLength: 0)
             Button { LiveSession.shared.decide(request.id, allow: false) } label: {
                 Text("Decline").padding(.horizontal, 16).frame(height: 32)
-                    .background(.white.opacity(0.12), in: Capsule())
+                    .background(Self.ink.opacity(0.12), in: Capsule())
             }
             Button { LiveSession.shared.decide(request.id, allow: true) } label: {
                 Text(verbatim: request.approve).padding(.horizontal, 16).frame(height: 32)
-                    .foregroundStyle(Self.ink)
-                    .background(Self.mint, in: Capsule())
+                    .foregroundStyle(Color.white)
+                    .background(Color.diveInk, in: Capsule())
             }
             .disabled(expired)
             .opacity(expired ? 0.5 : 1)
@@ -80,11 +80,11 @@ struct LiveReview: View {
             }
         }
         .padding(16)
-        .foregroundStyle(.white)
-        .background(Self.ink.opacity(0.84), in: shape)
+        .foregroundStyle(Self.ink)
+        .background(Color.white, in: shape)
         .background(.ultraThinMaterial, in: shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.24)))
-        .environment(\.colorScheme, .dark)
+        .overlay(shape.strokeBorder(Self.ink.opacity(0.24)))
+        .environment(\.colorScheme, .light)
     }
 }
 

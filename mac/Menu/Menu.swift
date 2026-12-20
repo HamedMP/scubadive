@@ -4,7 +4,7 @@ import Combine
 import ScubadiveAccount
 #endif
 
-// Use the same mask outline as the favicon, drawn at menu bar scale.
+// Monochrome version of the pearl and bubble, drawn at menu bar scale.
 // Template images follow macOS tint changes and selection highlighting.
 enum DiveMask {
     static let idle = make(paired: false)
@@ -14,42 +14,20 @@ enum DiveMask {
         // Keep the status item stationary while the menu is open.
         let size = NSSize(width: 24, height: 18)
         let image = NSImage(size: size, flipped: true) { _ in
-            func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
-                NSPoint(x: 11 + (x - 32) * 0.36, y: 9.5 + (y - 32) * 0.36)
-            }
-            let mask = NSBezierPath()
-            mask.move(to: point(7, 34))
-            mask.curve(to: point(28, 16), controlPoint1: point(7, 19), controlPoint2: point(14, 16))
-            mask.line(to: point(36, 16))
-            mask.curve(to: point(57, 34), controlPoint1: point(50, 16), controlPoint2: point(57, 19))
-            mask.curve(to: point(43, 48), controlPoint1: point(57, 42), controlPoint2: point(52, 48))
-            mask.curve(to: point(32, 40), controlPoint1: point(37, 48), controlPoint2: point(37, 40))
-            mask.curve(to: point(21, 48), controlPoint1: point(27, 40), controlPoint2: point(27, 48))
-            mask.curve(to: point(7, 34), controlPoint1: point(12, 48), controlPoint2: point(7, 42))
-            mask.close()
-            mask.lineWidth = 1.75
-            mask.lineJoinStyle = .round
             NSColor.black.set()
-            mask.stroke()
-            if paired {
-                mask.fill()
-                NSBezierPath(ovalIn: NSRect(x: 20.5, y: 4, width: 3, height: 3)).fill()
-                NSBezierPath(ovalIn: NSRect(x: 18, y: 0.5, width: 2, height: 2)).fill()
-            }
-
-            // Cut the reflection out of the solid silhouette so it remains
-            // visible under every menu bar tint, including selection.
-            let reflection = NSBezierPath()
-            reflection.move(to: point(17, 30))
-            reflection.curve(to: point(24, 24), controlPoint1: point(17, 26), controlPoint2: point(20, 24))
-            reflection.lineWidth = 1.75
-            reflection.lineCapStyle = .round
+            let ring = NSBezierPath(ovalIn: NSRect(x: 4, y: 2.5, width: 14.5, height: 14.5))
+            ring.lineWidth = 1.65
+            ring.stroke()
+            NSBezierPath(ovalIn: NSRect(x: 17, y: 0, width: 4.2, height: 4.2)).fill()
+            let mask = NSBezierPath(roundedRect: NSRect(x: 6.4, y: 6.2, width: 9.7, height: 6.1), xRadius: 2.8, yRadius: 2.8)
+            mask.fill()
             if let context = NSGraphicsContext.current?.cgContext {
                 context.saveGState()
-                if paired { context.setBlendMode(.clear) }
-                reflection.stroke()
+                context.setBlendMode(.clear)
+                NSBezierPath(ovalIn: NSRect(x: 9.7, y: 10.2, width: 3, height: 4)).fill()
                 context.restoreGState()
             }
+            if paired { NSBezierPath(ovalIn: NSRect(x: 21, y: 5, width: 2.5, height: 2.5)).fill() }
             return true
         }
         image.isTemplate = true
@@ -102,6 +80,7 @@ enum DiveMask {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        DiveStyle.register()
         // Launch with open -n -W --args --check-setup so permissions are
         // evaluated under the app identity, independently of a terminal.
         if CommandLine.arguments.contains("--check-live-access") {
@@ -228,7 +207,7 @@ struct MenuApp: App {
                 Button { ScubadiveHome.shared.show(.live) } label: {
                     HStack(spacing: 8) {
                         ScubadiveAvatar(size: 26)
-                        Text("Scubadive").font(.title3.bold())
+                        Text("scubadive").font(DiveStyle.title(20)).tracking(-0.7)
                     }.frame(minHeight: 40).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).disabled(session.dryRun)

@@ -6,7 +6,7 @@ framework=$(./mac/Menu/framework.sh)
 work=$(mktemp -d "$PWD/target/preview.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp mac/Menu/*.swift "$work/"
-cp mac/Menu/Ocean.jpg "$work/"
+cp brand/{Pearl.png,Bricolage.ttf,Caustics.png} mac/Menu/Ocean.jpg "$work/"
 cp web/shots/badge.png "$work/LiveMask.png"
 # Compile fixtures beside the file-private members they exercise.
 sed 's/^@main @MainActor$/@MainActor/' mac/Menu/Menu.swift >"$work/Menu.swift"
@@ -32,7 +32,7 @@ cat tests/PreviewRTC.swift >>"$work/LiveRTC.swift"
 cat tests/PreviewReply.swift >>"$work/LiveSession.swift"
 cat tests/PreviewPointer.swift >>"$work/LiveDesktop.swift"
 cat tests/MacPreviews.swift >>"$work/LiveHUD.swift"
-swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 \
+swiftc -j 5 -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 \
     -F "$framework" -Xlinker -rpath -Xlinker "$framework" \
     ios/Scubadive/CanvasVector.swift mac/AudioDevices.swift "$work"/*.swift -o "$work/preview"
 "$work/preview" -live.quietReplies YES

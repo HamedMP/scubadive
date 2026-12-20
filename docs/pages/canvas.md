@@ -4,6 +4,14 @@ Canvas floats over your desktop with a transparent background. Open it for a qui
 
 ![Mac Canvas showing a train time and four checkboxes for a weekend trip.](/shots/canvas.png "A sample checklist. The space between each line stays transparent so you can see your work.")
 
+## Draw across the display
+
+In Mac preview build 56, ask Live for a drawing without a note or checklist. The primary display becomes a transparent drawing surface. You can click and type through it. Marks appear as they arrive. A completed drawing stays until you hide it, replace it or end Live. Choose **Canvas** to open the editor for pen tools and SVG export.
+
+![Wednesday circled on a weekly chart.](/shots/meetings.png "A sample chart with preset marks rendered by the Mac drawing layer.")
+
+While sharing your screen, try “Circle the day with the most meetings” or “Pulse yellow over the export button.” Temporary pointers disappear after ten seconds. On a Mac call, try “Move captions to the bottom right and make them yellow.” Say “Reset captions” to go back.
+
 ## Make a note without a call
 
 1. Open the dive mask menu and choose **Canvas**. Drag the three-line handle to move it beside your work.

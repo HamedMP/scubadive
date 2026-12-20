@@ -636,11 +636,12 @@ async function boot() {
   if (explore) {
     return welcome(fragment || "explore", pair, null);
   }
+  const localSite = location.hostname === "127.0.0.1" && location.pathname === "/" && el("homepage");
   const saved = !localHost && await savedPair();
   if (saved && !saved.host) {
     showPhone();
     connected(saved, true, isDisconnected());
-  } else if (location.hostname === "scubadive.dev" || localHost) {
+  } else if (location.hostname === "scubadive.dev" || localHost || localSite) {
     welcome(fragment, pair, saved);
   } else {
     void pair(fragment);

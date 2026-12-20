@@ -36,10 +36,11 @@ import CryptoKit
 
     let title: String
     let detail: String
-    // Never auto-replace a selection or write in messaging or shared-note apps.
+    // A blank Notes editor is distinct from an existing (possibly shared) note.
     var isPlainInsertion: Bool { target.app == "TextEdit" && target.selection.length == 0 }
     var isHandsFreeInsertion: Bool {
-        target.selection.length == 0 && ["TextEdit", "Stickies", "Byword", "iA Writer"].contains(target.app)
+        target.selection.length == 0 && (["TextEdit", "Stickies", "Byword", "iA Writer"].contains(target.app)
+            || (target.app == "Notes" && target.before == SHA256.hash(data: Data())))
     }
     private let target: Target
     private let text: String
@@ -138,6 +139,20 @@ import CryptoKit
         return (value.replacingCharacters(in: range, with: text), value[range].count)
     }
 
+    // Notes returns kAXErrorNoValue for an empty document. A missing
+    // attribute or a failed AX read is never evidence of a blank editor.
+    private static func blankNotes(_ app: String, _ status: AXError, _ length: Int?, _ selection: NSRange) -> Bool {
+        app == "Notes" && status == .noValue && length == 0 && selection == NSRange(location: 0, length: 0)
+    }
+
+    private static func document(_ field: AXUIElement, _ app: String, _ range: NSRange) -> String? {
+        var raw: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &raw)
+        if status == .success { return raw as? String }
+        let length = attribute(field, kAXNumberOfCharactersAttribute) as? Int
+        return blankNotes(app, status, length, range) ? "" : nil
+    }
+
     private static func capture(_ text: String) throws -> Target {
         guard let app = foreground(), let id = app.bundleIdentifier, let name = editors[id] else {
             throw Failure("Focus a document in a supported writing app such as TextEdit or Notes.")
@@ -152,7 +167,7 @@ import CryptoKit
         AXUIElementSetMessagingTimeout(field, 0.4)
         guard editable(field), let owner = element(field, kAXWindowAttribute, pid), CFEqual(owner, window),
               let range = selection(field),
-              let value = attribute(field, kAXValueAttribute) as? String,
+              let value = document(field, name, range),
               let (updated, count) = replacement(value, range, text),
               foreground()?.processIdentifier == pid else {
             throw Failure("Choose a writable document with a visible text cursor or selection.")
@@ -190,7 +205,11 @@ import CryptoKit
         let selected = NSRange(location: 1, length: 2)
         let draft = "Café\n👩🏽‍💻"
         let replaced = replacement(original, selected, draft)
-        guard valid(draft), valid("مرحبا"), !valid(" \n"), !valid("\u{200D}"), !valid("\u{1B}"), !valid("a\rb"),
+        let start = NSRange(location: 0, length: 0)
+        guard blankNotes("Notes", .noValue, 0, start),
+              !blankNotes("Notes", .noValue, nil, start), !blankNotes("Notes", .cannotComplete, 0, start),
+              !blankNotes("Notes", .noValue, 1, start), !blankNotes("Notes", .noValue, 0, selected),
+              !blankNotes("Mail", .noValue, 0, start), valid(draft), valid("مرحبا"), !valid(" \n"), !valid("\u{200D}"), !valid("\u{1B}"), !valid("a\rb"),
               !valid("ok\u{202E}spoof"), !valid(String(repeating: "界", count: 2001)),
               replaced?.0 == "A" + draft + "B", replaced?.1 == 1,
               replacement(original, NSRange(location: 3, length: 0), "x")?.0 == "A🐋xB",

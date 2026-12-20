@@ -119,7 +119,7 @@ function ocean(canvas) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let frame, last = 0, clock = 0;
   function paint(now) {
-    if (document.hidden || gl.isContextLost() || document.body.classList.contains("above")) return;
+    if (document.body.classList.contains("site") || document.hidden || gl.isContextLost() || document.body.classList.contains("above")) return;
     if (!document.body.classList.contains("paused")) frame = requestAnimationFrame(paint);
     if (last && now - last < 1000 / 31) return;
     clock += last ? Math.min(.1, (now - last) / 1000) : 0;
@@ -155,4 +155,4 @@ function ocean(canvas) {
 }
 
 const canvas = document.getElementById("ocean");
-if (canvas) ocean(canvas);
+if (canvas && !document.body.classList.contains("site")) ocean(canvas);

@@ -20,12 +20,12 @@ function fish(x,y,s,a,f){
   c.fill();c.restore();
 }
 function render(now){
-  if(document.hidden || document.body.classList.contains("above"))return;
+  if(document.hidden || document.body.matches(".above,.away"))return;
   if(!document.body.classList.contains("paused"))raf=requestAnimationFrame(render);
-  if(last && now-last<40)return;
+  if(last && now-last<15)return;
   if(last)t+=Math.min(.1,(now-last)/1000);
   last=now;c.clearRect(0,0,w,h);
-  const u=Math.min(w/1350,h/900);
+  const u=document.body.classList.contains("site") ? Math.min(w/1050,h/440) : Math.min(w/1350,h/900);
   for(const p of shoal){
     const far=p.z===0;
     const x=(((p.x*.54 + t*(.015+.002*p.z) + (far?.59:-.07))%1.35)-.05)*w;
@@ -36,7 +36,7 @@ function render(now){
   }
 }
 function resize(){
-  w=innerWidth;h=innerHeight;
+  w=canvas.clientWidth;h=canvas.clientHeight;
   const scale=Math.min(1.6,devicePixelRatio,Math.sqrt(1500000/(w*h)));
   canvas.width=w*scale;canvas.height=h*scale;c.setTransform(scale,0,0,scale,0,0);
   cancelAnimationFrame(raf);last=0;render(performance.now());

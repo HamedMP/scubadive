@@ -416,3 +416,43 @@ body[data-state="disconnected"] footer { margin-block: 22px auto; }
   body:not(.landing) footer {gap: 6px; flex-wrap: wrap}
   body:not(.landing) footer :is(#connection, #skydive, #end) {padding-inline: 10px; font-size: 14px}
 }
+
+/* The browser companion keeps its underwater scene during a call. */
+body:not(.site) {
+  --ink: #0b2545;
+  --sun: #ffd43b;
+  font-family: Bricolage, system-ui, sans-serif;
+  #intro h2, header h1, #panel h2 { font-weight: 800; }
+  #panel {
+    color-scheme: light;
+    color: var(--ink);
+    background: #f5fbfffa;
+    border-color: white;
+    box-shadow: 0 16px 56px #06255233;
+  }
+  #modes { background: #daedfc; border-color: transparent; }
+  #modes button, #panel #manual { color: var(--ink); }
+  #modes [aria-pressed=true], #panel .primary {
+    background: var(--ink);
+    color: white;
+  }
+  #panel #scan, #panel #submitCode, #panel #confirm .primary,
+  #water[aria-pressed=true], &[data-state="live"] #toggle,
+  &[data-state="disconnected"] #connection {
+    --surface: var(--sun);
+    background-color: var(--sun);
+    color: var(--ink);
+  }
+  #panel p, #panel .rule, #resources a { color: #35516c; }
+  #panel #purpose { border-color: #cee3f5; }
+  #panel #purpose a { color: #07599c; }
+  #panel input { background: white; border: 1px solid #9db9d3; color: var(--ink); }
+  #panel input::placeholder { color: #566c81; }
+  #panel #error { color: #a42c22; }
+  #panel :focus-visible { outline: 3px solid #0865b0; outline-offset: 2px; }
+  #panel :is(#hostConnection, #share):not([hidden]) ~ #again {
+    background: transparent;
+    border: 1px solid #adc6dd;
+    color: var(--ink);
+  }
+}

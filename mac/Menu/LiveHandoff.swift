@@ -325,7 +325,7 @@ enum HandoffLayout {
 
 struct CaretMask: View {
     var body: some View {
-        DiveMark(width: 19, warm: true)
+        DiveMark(width: 19)
             .background {
                 Capsule().fill(Color(red: 0.19, green: 0.075, blue: 0.035))
                     .frame(width: 15, height: 9)

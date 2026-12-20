@@ -93,7 +93,7 @@ import SwiftUI
         LiveSession.shared.finish()
     }
 
-    func startLive(handoff: String? = nil) {
+    func startLive(handoff: String? = nil, iPhone: LiveIPhone? = nil) {
         let live = LiveSession.shared
         guard live.phase == .idle else {
             if live.phase != .closing { returnToBubble() }
@@ -102,7 +102,7 @@ import SwiftUI
         guard let token = access.takeKey() else { show(.settings); return }
         Session.shared.liveAuthorization?.cancel()
         returnToBubble()
-        live.start(key: token, handoff: handoff)
+        live.start(key: token, handoff: handoff, iPhone: iPhone)
     }
 
     func returnToBubble() {
@@ -120,6 +120,13 @@ import SwiftUI
     @ObservedObject var live: LiveSession
     @ObservedObject var access: LiveAccess
     @State private var hovered: Page?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var navigationHighlight
+
+    private var pageTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(
+            insertion: .opacity.combined(with: .offset(y: 7)), removal: .opacity)
+    }
     @AppStorage("home.oceanSound") private var oceanSound = false
 
     private var soundToggle: some View {
@@ -128,12 +135,14 @@ import SwiftUI
         return Button { oceanSound.toggle() } label: {
             Image(systemName: oceanSound && home.soundAvailable ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .oceanGlass(19)
+                .foregroundStyle(Color.diveInk)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 42, height: 42)
+                .oceanGlass(21)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(HomeStartStyle())
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: oceanSound)
         .disabled(!home.soundAvailable)
         .help(label).accessibilityLabel(label)
         .padding(18)
@@ -143,26 +152,32 @@ import SwiftUI
         HStack(spacing: 0) {
             sidebar
             ZStack {
-                switch home.page ?? .live {
-                case .live: welcome
-                case .phone: HomePhone(session: session).padding(.top, 16)
-                case .history: LiveHistoryView().padding(18)
-                case .settings: LiveSettings(live: live, access: access).padding(18)
-                case .guide:
-                    SetupGuide(session: session, live: live, visible: home.visible, onSettings: { home.page = .settings },
-                               onPhone: { home.page = .phone }, onDone: { home.page = .live })
+                Group {
+                    switch home.page ?? .live {
+                    case .live: ScrollView { welcome.frame(maxWidth: .infinity) }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center)
+                    case .phone: HomePhone(session: session, canControlDevice: access.ready && live.phase == .idle).padding(.top, 16)
+                    case .history: LiveHistoryView().padding(18)
+                    case .settings: LiveSettings(live: live, access: access).padding(18)
+                    case .guide:
+                        SetupGuide(session: session, live: live, visible: home.visible, onSettings: { home.page = .settings },
+                                   onPhone: { home.page = .phone }, onDone: { home.page = .live })
+                    }
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(pageTransition)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.easeOut(duration: reduceMotion ? 0.1 : 0.2), value: home.page)
         }
         .background {
-            OceanBackdrop(paused: !home.visible).overlay(Color(red: 0.01, green: 0.07, blue: 0.14)
-                .opacity(home.page == .phone || home.page == .history ? 0.52 : home.page == .settings ? 0.34 : home.page == .guide ? 0.25 : 0))
+            OceanBackdrop(paused: !home.visible)
+                .overlay(Color.white.opacity(home.page == .guide ? 0.32 : 0))
+                .animation(.easeOut(duration: 0.2), value: home.page == .guide)
         }
         .overlay(alignment: .bottomTrailing) {
             if (home.page ?? .live) == .live { soundToggle }
         }
         .onChange(of: oceanSound && home.canPlaySound, initial: true) { _, enabled in home.updateSound(enabled) }
-        .environment(\.colorScheme, .dark)
+        .foregroundStyle(Color.diveInk).tint(Color.diveLink).environment(\.colorScheme, .light)
         .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -171,7 +186,7 @@ import SwiftUI
             HStack(spacing: 8) {
                 ScubadiveAvatar(size: 38)
                     .accessibilityHidden(true)
-                Text("Scubadive").font(.system(size: 19, weight: .semibold, design: .rounded))
+                Text("scubadive").font(DiveStyle.title(23)).tracking(-0.65)
             }.padding(.horizontal, 13).padding(.top, 15).padding(.bottom, 10)
             navigation(.live, "Live", "waveform")
             navigation(.history, "History", "clock.arrow.circlepath")
@@ -192,11 +207,12 @@ import SwiftUI
             navigation(.settings, "Settings", "gearshape").padding(.bottom, 16)
         }
         .font(.system(size: 14, weight: .medium))
+        .animation(reduceMotion ? nil : .smooth(duration: 0.23), value: home.page)
         .frame(width: 196)
         .oceanGlass(26, sidebar: true)
         // Keep the curved glass edge entirely below the window controls.
         .padding(.leading, 10).padding(.top, 40).padding(.bottom, 10)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.diveInk)
     }
 
     private func navigation(_ page: Page, _ label: String, _ symbol: String) -> some View {
@@ -204,8 +220,15 @@ import SwiftUI
             Label(label, systemImage: symbol)
                 .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                 .padding(.horizontal, 10)
-                .background(Color.white.opacity(home.page == page ? 0.18 : hovered == page ? 0.09 : 0),
-                            in: RoundedRectangle(cornerRadius: 10))
+                .background {
+                    if home.page == page {
+                        RoundedRectangle(cornerRadius: 12).fill(Color.diveSea.opacity(0.22))
+                            .matchedGeometryEffect(id: "selection", in: navigationHighlight)
+                    } else {
+                        RoundedRectangle(cornerRadius: 12).fill(Color.diveSea.opacity(hovered == page ? 0.1 : 0))
+                            .animation(.easeOut(duration: 0.12), value: hovered == page)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -229,13 +252,13 @@ import SwiftUI
     }
 
     private var welcome: some View {
-        VStack(spacing: 22) {
-            FloatingAvatar(size: 120, visible: home.visible)
-                .frame(width: 200, height: 154)
+        VStack(spacing: 15) {
+            FloatingAvatar(size: 92, visible: home.visible)
+                .frame(width: 200, height: 104)
             Text(live.phase == .idle ? "What can I help with?" : "Scubadive Live")
-                .font(.system(size: 32, weight: .semibold, design: .rounded))
-                .tracking(-0.45).accessibilityAddTraits(.isHeader)
-                .shadow(color: .black.opacity(0.35), radius: 5, y: 1)
+                .font(DiveStyle.title(41)).minimumScaleFactor(0.75).lineLimit(1)
+                .tracking(-1.0).accessibilityAddTraits(.isHeader)
+
             if live.phase == .idle {
                 if !live.status.isEmpty && live.status != "Live ended." {
                     Label {
@@ -243,31 +266,32 @@ import SwiftUI
                     } icon: { Image(systemName: "exclamationmark.circle.fill") }
                     .font(.callout.weight(.medium)).multilineTextAlignment(.leading)
                     .padding(.horizontal, 15).padding(.vertical, 10)
-                    .background(.black.opacity(0.48), in: RoundedRectangle(cornerRadius: 13))
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
                 }
-                if access.ready {
-                    VStack(spacing: 8) {
-                        LiveModePicker(live: live).labelsHidden()
-                        Toggle("Share primary screen and allow actions", isOn: $live.sharePreference)
-                            .toggleStyle(.switch).controlSize(.small).fixedSize()
-                        LiveApprovalPicker(live: live)
-                            .controlSize(.small).fixedSize()
-                        Text(sharingNote)
-                            .font(.callout).foregroundStyle(.white.opacity(0.82))
-                            .frame(maxWidth: 350, minHeight: 34, alignment: .top)
+                VStack(spacing: 10) {
+                    LiveModePicker(live: live).labelsHidden()
+                    Toggle("Share primary screen and allow actions", isOn: $live.sharePreference)
+                        .toggleStyle(.switch).controlSize(.small).fixedSize()
+                    LiveApprovalPicker(live: live)
+                        .controlSize(.small).fixedSize()
+                    Text(sharingNote)
+                        .font(.callout).foregroundStyle(Color.diveInk.opacity(0.8))
+                        .frame(maxWidth: 350, minHeight: 34, alignment: .top)
+                    if !access.ready {
+                        Divider()
+                        Label("Add your OpenAI API key in Settings to start Live.", systemImage: "key")
+                            .font(.callout.weight(.medium))
                     }
-                } else {
-                    Text("Save your OpenAI API key in Settings to start a voice call.")
-                        .font(.body).foregroundStyle(.white.opacity(0.84)).frame(maxWidth: 310)
-                }
+                }.frame(maxWidth: 360).padding(18).oceanGlass(26)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: live.allowDesktop)
                 Button {
                     if access.ready { home.startLive() } else { home.page = .settings }
                 } label: {
                     Label(access.ready ? "Start Live" : "Set up Live", systemImage: live.textMode ? "keyboard" : "waveform")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.01, green: 0.10, blue: 0.15))
+                        .foregroundStyle(Color.white)
                         .padding(.horizontal, 30).padding(.vertical, 13)
-                        .background(Color(red: 0.36, green: 0.94, blue: 0.84), in: Capsule())
+                        .background(Color.diveInk, in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(HomeStartStyle())
@@ -282,8 +306,8 @@ import SwiftUI
                 }.controlSize(.large).disabled(live.phase == .closing)
             }
         }
-        .frame(maxWidth: 420).multilineTextAlignment(.center).padding(24)
-        .foregroundStyle(.white)
+        .frame(maxWidth: 480).multilineTextAlignment(.center).padding(24)
+        .foregroundStyle(Color.diveInk)
     }
 }
 
@@ -309,7 +333,7 @@ struct FloatingAvatar: View {
         let avatar = ScubadiveAvatar(size: size).allowsHitTesting(false)
         if visible && !reduceMotion {
             avatar.phaseAnimator([false, true]) { image, raised in
-                image.offset(y: raised ? -2 : 2)
+                image.offset(y: raised ? -3 : 3)
             } animation: { _ in .easeInOut(duration: 2.2) }
         } else {
             avatar

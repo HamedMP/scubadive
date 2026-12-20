@@ -1,4 +1,6 @@
 
+import SwiftUI
+
 extension LiveSession {
     // Exercise routing with the preview's in-memory History and no transport.
     func checkDelayedResponse() {
@@ -38,6 +40,31 @@ extension LiveSession {
         response("interrupted", "response.failed")
         precondition(session.working && session.phase == .talking)
         response("corrected", "response.completed")
+        let workspace = LiveWorkspace.shared
+        let previous = workspace.canvas
+        response("draw", "response.created")
+        response("draw", "response.output_item.added",
+                 item: ["type":"function_call","name":"update_canvas","id":"ink","call_id":"c"])
+        func delta(_ id: String, _ text: String) {
+            session.handle(["type":"response.event","delegation_id":"draw",
+                "event":["type":"response.function_call_arguments.delta","item_id":id,"delta":text]])
+        }
+        let first = #"{"append":false,"title":"Preview","text":"","style":"numbered","items":[],"drawing":[{"kind":"line","color":"red","x":1,"y":1,"x2":2,"y2":2,"label":""}"#
+        delta("wrong", first)
+        precondition(!workspace.canvasVisible)
+        delta("ink", String(first.dropLast()))
+        precondition(!workspace.canvasVisible)
+        delta("ink", "}")
+        precondition(workspace.canvasVisible && workspace.canvas == previous)
+        let panel = NSApp.windows.first { $0.isVisible && $0.contentView is NSHostingView<CanvasSketch> }!
+        precondition(panel.ignoresMouseEvents && !panel.canBecomeKey && !panel.isOpaque &&
+                     panel.frame == NSScreen.screens.first?.frame)
+        delta("ink", #",{"kind":"line","color":"blue","x":2,"y":2,"x2":3,"y2":1,"label":""}"#)
+        response("draw", "response.cancelled")
+        precondition(!workspace.canvasVisible && workspace.canvas == previous)
+        delta("ink", first)
+        precondition(!workspace.canvasVisible)
+        print("PASS partial drawing, transparent full-display geometry, click-through and cancellation")
         print("PASS cancelled shortcut, timeout recovery, stale tools and completion isolation")
     }
 
@@ -108,12 +135,24 @@ extension LiveSession {
         self.writing = writing
     }
 
+    func previewWork(_ value: Bool) { working = value }
+
+    static func previewPhone(_ phone: PhoneLive) -> LiveSession {
+        let session = LiveSession()
+        session.phase = .talking
+        session.status = "Listening"
+        session.allowDesktop = true
+        session.controllingPhone = phone
+        session.since = .now.advanced(by: .seconds(-43))
+        return session
+    }
+
     func previewReply() {
         phase = .talking
         textMode = false
         readMode = true
         status = "Listening"
-        spoken = "I circled the fish on your screen."
+        spoken = "Wednesday has 8 meetings."
     }
 }
 

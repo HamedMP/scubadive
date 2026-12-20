@@ -13,6 +13,7 @@ struct LivePolicyCheck {
             return
         }
         try configurations()
+        try mediaTargets()
         try shortcuts()
         try replay()
     }
@@ -23,12 +24,57 @@ struct LivePolicyCheck {
         return (try JSONSerialization.jsonObject(with: data) as! JSON)["session"] as! JSON
     }
 
+    static func mediaTargets() throws {
+        for phone in [false, true] {
+            for approval in LiveBehavior.Approvals.allCases {
+                let wire = LiveProtocol(desktop: true, memory: true, browsing: true,
+                                        behavior: LiveBehavior(approvals: approval), google: true,
+                                        streamInputs: true, controlsIPhone: phone)
+                let session = wire.start()["session"] as! JSON
+                let executor = (session["delegation"] as! JSON)["responses"] as! JSON
+                let tools = executor["tools"] as! [JSON]
+                let names = tools.map { $0["name"] as! String }
+                let video = !phone && approval == .handsFree
+                precondition(wire.videoInput == video)
+                precondition(phone ? names == ["iphone_control"] : !names.contains("iphone_control"))
+                func accepts(_ name: String, _ args: JSON) throws -> Bool {
+                    var parser = wire
+                    let data = try JSONSerialization.data(withJSONObject: args)
+                    let item: JSON = ["type": "function_call", "name": name, "call_id": "test",
+                                      "arguments": String(decoding: data, as: UTF8.self)]
+                    let event: JSON = ["type":"response.output_item.done", "item":item]
+                    do {
+                        return try parser.call(["type":"response.event", "delegation_id":"one", "event":event]) != nil
+                    } catch LiveProtocol.Failure.invalid { return false }
+                }
+                var observe: JSON = ["action":"observe", "frame_id":0, "x":0, "y":0, "end_x":0, "end_y":0, "text":""]
+                let canObserve = try accepts("iphone_control", observe)
+                observe["action"] = "tap"
+                let stale = try accepts("iphone_control", observe)
+                observe["frame_id"] = 1
+                let canTap = try accepts("iphone_control", observe)
+                precondition(canObserve == phone && !stale && canTap == phone)
+                let screenshot = try accepts("mac_desktop", ["frame_id":0, "actions":[["type":"screenshot"]]])
+                let key: JSON = ["type":"keypress", "keys":["command","n"]]
+                let newNote = try accepts("mac_desktop", ["frame_id":0, "actions":[key]])
+                let twice = try accepts("mac_desktop", ["frame_id":0, "actions":[key,key]])
+                precondition(screenshot == (!phone && !video) && newNote == video && !twice)
+                if video {
+                    let schema = tools.first { $0["name"] as? String == "mac_desktop" }!["parameters"]!
+                    let data = try JSONSerialization.data(withJSONObject: schema)
+                    precondition(!String(decoding: data, as: UTF8.self).contains("screenshot"))
+                }
+            }
+        }
+        print("PASS isolated iPhone and live video tool boundaries")
+    }
+
     static func configurations() throws {
         var count = 0, longestVoice = 0, longestPolicy = 0
         let base: Set<String> = ["open_browser", "update_canvas", "set_canvas_visibility"]
         let desktop: Set<String> = ["mac_desktop", "open_app", "mac_direct", "write_text"]
         let notes: Set<String> = ["find_memory", "remember_memory"]
-        let allTools = base.union(desktop).union(notes).union(["browse_workspace", "annotate_screen", "google_read"])
+        let allTools = base.union(desktop).union(notes).union(["browse_workspace", "annotate_screen", "google_read", "style_transcript"])
         for origin in Origin.allCases {
             let paired = origin != .mac
             for approval in LiveBehavior.Approvals.allCases {
@@ -50,6 +96,7 @@ struct LivePolicyCheck {
                     let names = Set(tools.map { $0["name"] as! String })
                     let label = "\(origin) \(approval) flags=\(flags)"
                     var expected = base
+                    if !paired { expected.insert("style_transcript") }
                     if google { expected.insert("google_read") }
                     if reader { expected.insert("browse_workspace") }
                     if screen { expected.formUnion(desktop) }

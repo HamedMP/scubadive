@@ -142,18 +142,19 @@ struct PhoneCanvas: Decodable {
 struct TranscriptCard: View {
     let transcript: LiveTranscript
     var repliesOnly = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Button {
-                expanded.toggle()
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.2)) { expanded.toggle() }
             } label: {
                 HStack {
                     Label(repliesOnly ? "Replies" : "Transcript", systemImage: "captions.bubble")
                     Spacer()
                     Text(expanded ? "Latest" : "Expand")
-                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    Image(systemName: "chevron.down").rotationEffect(.degrees(expanded ? 180 : 0))
                 }
                 .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -164,7 +165,7 @@ struct TranscriptCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if !repliesOnly {
                         Text(turn.user ? "You" : "Scubadive")
-                            .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.75))
+                            .font(.caption.weight(.medium)).foregroundStyle(deep.opacity(0.75))
                     }
                     Text(verbatim: turn.text)
                         .lineLimit(expanded ? nil : (repliesOnly ? 6 : 3)).truncationMode(.head)
@@ -175,7 +176,8 @@ struct TranscriptCard: View {
             }
         }
         .padding(.horizontal, 16).padding(.bottom, 16).padding(.top, 4)
-        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 19))
+        .foregroundStyle(deep)
+        .background(.white, in: RoundedRectangle(cornerRadius: 19))
         .privacySensitive()
     }
 }

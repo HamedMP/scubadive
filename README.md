@@ -16,10 +16,10 @@ Talk to your Mac, type a request or speak and get a quiet reply.</p>
 
 <p align="center">
   <a href="docs/images/mac-home.png"><img src="docs/images/mac-home.png" width="72%" alt="Mac Home with Voice, Talk &amp; read and Text modes, screen sharing and action controls"></a>
-  <a href="docs/images/iphone-live.png"><img src="docs/images/iphone-live.png" width="23%" alt="Scubadive Live on iPhone with Pair Mac and the optional Skydive microphone mode"></a>
+  <a href="docs/images/iphone-live.png"><img src="docs/images/iphone-live.png" width="23%" alt="Scubadive Live on iPhone with Pair Mac and Phone microphone"></a>
 </p>
 
-Say **“Open my browser”** and Scubadive brings your default browser forward. Ask **“Where’s the fish?”** and it can circle the answer on your screen. Start a packing list on Canvas, then ask it to add a towel. You can do all three from your Mac or a paired iPhone.
+Say **“Open my browser”** and Scubadive brings your default browser forward. With a weekly chart open on your Mac, ask **“Circle the day with the most meetings.”** Or start a packing list on Canvas from your paired iPhone and ask Scubadive to add a towel.
 
 Scubadive Live runs independently of Skydive. The app code is [Apache-2.0](LICENSE). Live uses a paid OpenAI API project. Pairing, local drawing and using your phone as a wireless microphone work without an OpenAI key.
 
@@ -34,18 +34,20 @@ Scubadive Live runs independently of Skydive. The app code is [Apache-2.0](LICEN
 | **Text** | Type below the notch and press Return. The mic stays off. | A silent exchange that stays visible while you work. |
 
 <p align="center">
-  <img src="docs/images/mac-bubble.png" width="48%" alt="Talk and read mode with a muted speaker and the response I circled the fish on your screen">
-  <img src="web/shots/annotated-fish.png" width="33%" alt="A mint ring and arrow identify a fish in the shared photo">
+  <img src="docs/images/mac-bubble.png" width="40%" alt="Talk and read mode with a muted speaker and the written answer Wednesday has 8 meetings">
+  <img src="web/shots/meetings.png" width="54%" alt="Scubadive draws an orange circle and arrow over Wednesday on a sample meeting chart">
 </p>
 
-Click the floating mask to switch between typing and speaking. Use the speaker button to silence replies independently of your microphone.
+Click the floating mask to switch between typing and speaking. Use the speaker button to silence replies independently of your microphone. On Mac preview build 56, try **“Move the captions to the bottom left and make them bigger.”** You can also change the text and background colors for the current Mac call.
+
+The chart uses sample data and preset marks rendered with the Mac drawing layer. You can keep working through the overlay. Open **Canvas** to edit or export the drawing.
 
 ## Start from the notch
 
 <table>
 <tr>
 <td width="50%" align="center"><img src="docs/images/mac-notch.png" alt="Expanded MacBook notch with Start Live, Settings and more controls"><br><sub><strong>Hover to start Live</strong></sub></td>
-<td width="50%" align="center"><img src="docs/images/mac-notch-phone.png" alt="Active iPhone call in the notch with microphone, speaker, stop, screen sharing and call timer"><br><sub><strong>Manage a paired iPhone call</strong></sub></td>
+<td width="50%" align="center"><img src="docs/images/mac-notch-phone.png" alt="Active iPhone call in the notch with microphone, speaker, more controls, stop and call timer"><br><sub><strong>Manage a paired iPhone call</strong></sub></td>
 </tr>
 </table>
 
@@ -70,7 +72,7 @@ Hover over the notch to check progress. **Bring it here** resumes sharing and Ma
 - **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A dark pointer with a violet edge labels each mouse action. Move your mouse to take over.
 - **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. For [iPhone control](docs/pages/phone-live.md), enable Hands-free separately on both devices.
 - **Draw over your work.** Ask for a diagram, a checklist or a mark on the screen. In Mac build 39, [Canvas](docs/pages/canvas.md) draws [layered illustrations](docs/images/green-tree.svg) with RGB colors, filled curves and labels. Sketch on top with the pen, then save an SVG. You can also write and draw without a call.
-- **Pick up where you left off.** Press **Control + S** to [hand a selection to Live](docs/live.md#hand-off-a-task-at-the-cursor). In Mac preview build 51, type a request or click the orange mask next to the caret. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.
+- **Pick up where you left off.** Press **Control + S** to [hand a selection to Live](docs/live.md#hand-off-a-task-at-the-cursor). In Mac preview build 51, type a request or click the small mask next to the caret. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.
 - **Use direct tools.** Check free space, search filenames, run an Apple Shortcut or [connect Gmail and Calendar](docs/google-tools.md) for read-only lookups.
 - **Speak and read the reply.** Choose **Talk & read** on Mac or iPhone preview build 21. Your mic stays on and Live answers in text.
 - **Read in the background.** Opt into a separate reader for approved public pages while your foreground app stays put.

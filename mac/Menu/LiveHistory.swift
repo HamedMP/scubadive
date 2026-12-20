@@ -162,16 +162,16 @@ import Security
         }
     }
 
-    func start(screen: Bool, phone: Bool = false) {
+    func start(screen: Bool, phone: Bool = false, iPhoneTarget: Bool = false) {
         guard enabled, active == nil else { return }
-        let new = Record(mode: phone ? "iPhone + Mac screen" : screen ? "Mac + screen" : "Mac microphone")
+        let new = Record(mode: iPhoneTarget ? "Mac → iPhone" : phone ? "iPhone + Mac screen" : screen ? "Mac + screen" : "Mac microphone")
         active = new.id
         origin = new.started
         sessions.insert(new, at: 0)
         add(.session, "Connecting · " + new.mode)
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "development"
         diagnostic("Mac build \(build) · \(ProcessInfo.processInfo.operatingSystemVersionString) · \(new.mode)")
-        diagnostic(phone ? "WebRTC via phone + sideband" : screen ? "WebRTC · primary screen" : "WebSocket · audio only")
+        diagnostic(iPhoneTarget ? "WebSocket · iPhone frames" : phone ? "WebRTC via phone + sideband" : screen ? "WebRTC · primary screen" : "WebSocket · audio only")
         flush()
     }
 

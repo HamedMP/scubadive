@@ -4,6 +4,8 @@
 
 ## Set up the Mac once
 
+Use **Phone** on your Mac to pair the companion app. **Developer tools → Control iPhone** is a separate preview for operating a developer-enabled iPhone from your Mac.
+
 1. On Mac, open **Getting started** and check Screen Recording and Accessibility. Grant both to Scubadive and restart the app if macOS asks. Hide sensitive windows and notifications.
 2. In **Settings → Live**, save your OpenAI API key in Keychain. Turn on **Allow Live from a trusted phone** only for devices you own. Anyone holding the remembered pairing credential can start paid calls and see this screen while the Mac is awake and unlocked.
 3. In **Phone**, use WebRTC pairing with remembering enabled. On iPhone, choose **Pair Mac**, scan the QR code and confirm the six digits on the Mac. Skip this step if the devices already remember each other.

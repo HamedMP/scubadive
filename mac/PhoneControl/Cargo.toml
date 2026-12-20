@@ -1,0 +1,17 @@
+[package]
+name = "scubadive-iphone"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]
+praefectus = { git = "https://github.com/softwarecorporation/praefectus", rev = "78ed1e9fed280b5a72d9667cf80091ebdd636838", features = ["iphone"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+ed25519-dalek = "3"
+hex = "0.4"
+getrandom = "0.4"
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }

@@ -4,9 +4,10 @@ import asyncio
 import sys
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -274,6 +275,29 @@ class Window(QWidget):
         self.forgetting = False
         self.key_removed.connect(self.removal_done)
         self.setWindowTitle("Scubadive Live")
+        root = Path(__file__).resolve().parent
+        badge = (
+            root / "badge.png"
+            if getattr(sys, "frozen", False)
+            else root.parent / "web/shots/badge.png"
+        )
+        self.setWindowIcon(QIcon(str(badge)))
+        self.setObjectName("scubadive")
+        self.setStyleSheet("""
+            QWidget#scubadive {
+                background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #73c5ff,stop:0.34 #e6f4fe,stop:1 #f5fbff);
+            }
+            QLabel, QCheckBox, QLineEdit, QPushButton { color: #0b2545; }
+            QLineEdit, QPushButton {
+                background: white; border: 1px solid #aacde6; border-radius: 12px; padding: 6px 12px;
+            }
+            QLineEdit { selection-background-color: #0b2545; selection-color: white; }
+            QPushButton:hover { background: #d3ecff; }
+            QPushButton#start { background: #0b2545; color: white; font-weight: bold; border-radius: 20px; }
+            QPushButton#start:hover { background: #174978; }
+            QPushButton:disabled { background: #e6eef7; color: #536781; }
+            QLineEdit:focus, QPushButton:focus, QCheckBox:focus { outline: 2px solid #075da4; }
+        """)
         self.setMinimumWidth(420)
         self.resize(480, 590)
         body = QVBoxLayout(self)
@@ -281,7 +305,12 @@ class Window(QWidget):
         body.setContentsMargins(26, 24, 26, 24)
         heading = label("Scubadive Live")
         heading.setStyleSheet("font-size: 26px; font-weight: 650")
-        body.addWidget(heading)
+        title = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(38, 38))
+        title.addWidget(logo)
+        title.addWidget(heading, 1)
+        body.addLayout(title)
         self.status = label("Talk to GPT-Live 1.2 • Headphones recommended")
         body.addWidget(self.status)
         self.setup = QWidget()
@@ -336,6 +365,7 @@ class Window(QWidget):
         buttons = QHBoxLayout()
         body.addLayout(buttons)
         self.start = QPushButton("Start Live")
+        self.start.setObjectName("start")
         self.start.clicked.connect(self.begin)
         self.mute = QPushButton("Mute")
         self.mute.clicked.connect(self.toggle)

@@ -7,7 +7,7 @@ struct LiveDirections {
     // Keep destinations fixed. No URL, path, or text supplied by the
     // transcript can reach LaunchServices through this shortcut.
     enum Shortcut: String {
-        case browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
+        case notes, newNote, browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
 
         var tab: Bool { [.nextTab, .previousTab, .optionDown, .optionUp].contains(self) }
 
@@ -15,11 +15,16 @@ struct LiveDirections {
             var phrase = text.lowercased().replacingOccurrences(of: "’", with: "'")
                 .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "?.!")))
                 .split(whereSeparator: { $0.isWhitespace || $0 == "," }).joined(separator: " ")
-            for options in [["okay ", "ok "], ["can you ", "could you ", "would you ", "let's "], ["please "]] {
+            phrase = phrase.replacingOccurrences(of: #"^okay cool\s*\.\s*like "#, with: "", options: .regularExpression)
+            for options in [["okay cool ", "okay ", "ok ", "hi "], ["can you ", "could you ", "would you ", "let's "], ["please "]] {
                 if let prefix = options.first(where: { phrase.hasPrefix($0) }) { phrase.removeFirst(prefix.count) }
             }
             if phrase.hasSuffix(" please") { phrase.removeLast(7) }
-            if phrase.wholeMatch(of: #/(?:(?:go to|switch to|show) (?:the )?)?(?:next|another) (?:browser )?tab/#) != nil {
+            if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the|apple) )?notes(?: app)?/#) != nil {
+                self = .notes
+            } else if phrase.wholeMatch(of: #/(?:(?:make|open|create|start) (?:a )?)?new note(?: in (?:apple )?notes)?/#) != nil {
+                self = .newNote
+            } else if phrase.wholeMatch(of: #/(?:(?:go to|switch to|show) (?:the )?)?(?:next|another) (?:browser )?tab/#) != nil {
                 self = .nextTab
             } else if phrase.wholeMatch(of: #/(?:(?:go (?:back )?to|switch to|show) (?:the )?)?previous (?:browser )?tab/#) != nil {
                 self = .previousTab

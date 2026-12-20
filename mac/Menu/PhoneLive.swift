@@ -380,7 +380,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let transport = object["transport"] as? [String: Any],
                   let answer = transport["sdp"] as? String, answer.hasPrefix("v=0"),
-                  answer.utf8.count < 24576 else {
+                  Self.fitsPhoneReply(answer) else {
                 self.status = "Couldn’t start a phone call. Check project access."
                 replyHandler("", nil)
                 return
@@ -399,5 +399,15 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
             self.status = "Authorization used. End the call on your phone."
             replyHandler(answer, nil)
         }
+    }
+
+    // Validate before attaching the Mac. WebLink re-encodes the answer
+    // without escaping slashes and limits the entire JSON body to 24 KiB.
+    static func fitsPhoneReply(_ sdp: String) -> Bool {
+        guard sdp.utf8.count < 24576 else { return false }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        guard let data = try? encoder.encode(["sdp": sdp]) else { return false }
+        return data.count <= 24 * 1024
     }
 }

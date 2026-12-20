@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 enum LivePlacement: String {
@@ -16,6 +17,9 @@ enum LivePlacement: String {
 
 /// AppKit supplies both usable menu bar rectangles in global screen coordinates.
 struct NotchLayout: Equatable {
+    static let wing: CGFloat = 40
+    static let controlsHeight: CGFloat = 68
+    static let expandedWidth: CGFloat = 368
     let center: CGFloat
     let top: CGFloat
     let gap: CGFloat
@@ -27,13 +31,14 @@ struct NotchLayout: Equatable {
         top = screen.maxY
         gap = right.minX - left.maxX
         height = inset
-        guard screen.minX + 207 <= center, screen.maxX - 207 >= center,
-              min(left.width, right.width) >= 48 else { return nil }
+        guard screen.minX + Self.expandedWidth / 2 <= center, screen.maxX - Self.expandedWidth / 2 >= center,
+              min(left.width, right.width) >= Self.wing else { return nil }
     }
 
     func frame(expanded: Bool) -> CGRect {
-        let w = expanded ? max(414, gap + 96) : gap + 96
-        let h = height + (expanded ? 85 : 0)
+        let closedWidth = gap + Self.wing * 2
+        let w = expanded ? max(Self.expandedWidth, closedWidth) : closedWidth
+        let h = height + (expanded ? Self.controlsHeight : 0)
         return CGRect(x: center - w / 2, y: top - h, width: w, height: h)
     }
 

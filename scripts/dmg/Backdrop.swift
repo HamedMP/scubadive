@@ -5,6 +5,7 @@ import AppKit
 let resources = URL(fileURLWithPath: CommandLine.arguments[1])
 let output = URL(fileURLWithPath: CommandLine.arguments[2])
 let ocean = NSImage(contentsOf: resources.appendingPathComponent("Ocean.jpg"))!
+let pearl = NSImage(contentsOf: resources.appendingPathComponent("Pearl.png"))
 let size = NSSize(width: 610, height: 344)
 let canvas = NSRect(origin: .zero, size: size)
 func tint(_ rgb: Int, _ alpha: CGFloat = 1) -> NSColor {
@@ -13,10 +14,10 @@ func tint(_ rgb: Int, _ alpha: CGFloat = 1) -> NSColor {
 }
 
 func drawBackdrop() {
-    tint(0xebfcfc).setFill()
+    tint(0xe6f4fe).setFill()
     canvas.fill()
     ocean.draw(in: CGRect(x: 0, y: -82, width: 610, height: 426), from: .zero, operation: .sourceOver, fraction: 0.62)
-    let water = NSGradient(colors: [tint(0xf7fbff), tint(0xe4f8fa, 0.98), tint(0xc9f9f9, 0.88), tint(0xb9ffff, 0.37)])!
+    let water = NSGradient(colors: [tint(0xf7fbff), tint(0xdff1ff, 0.98), tint(0x92d6ff, 0.88), tint(0x62bbff, 0.37)])!
     water.draw(in: canvas, angle: 90)
 
     // Specular highlights on a few small air bubbles.
@@ -33,10 +34,10 @@ func drawBackdrop() {
     }
 
     // One ascending wake, growing from small dots into a solid arrow.
-    let teal = 0x008a96
+    let ink = 0x0b2545
     for (index, point) in [NSPoint(x:196,y:140), NSPoint(x:211,y:141), NSPoint(x:226,y:143),
                            NSPoint(x:241,y:146), NSPoint(x:256,y:150), NSPoint(x:271,y:155), NSPoint(x:283,y:161)].enumerated() {
-        tint(teal, 0.24 + CGFloat(index)*0.13).setFill()
+        tint(ink, 0.24 + CGFloat(index)*0.13).setFill()
         NSBezierPath(ovalIn: CGRect(x:point.x-3.5, y:point.y-3.5, width:7, height:7)).fill()
     }
     let path = NSBezierPath()
@@ -47,7 +48,7 @@ func drawBackdrop() {
     path.move(to: NSPoint(x:291,y:261))
     path.curve(to: NSPoint(x:257,y:226), controlPoint1: NSPoint(x:270,y:259), controlPoint2: NSPoint(x:257,y:244))
     path.setLineDash([6,10], count: 2, phase: 0)
-    tint(teal).setStroke()
+    tint(ink).setStroke()
     path.stroke()
 
     let arrow = NSBezierPath()
@@ -67,25 +68,9 @@ func drawBackdrop() {
     turn.translateX(by: 319, yBy: 255)
     turn.rotate(byDegrees: -19)
     turn.concat()
-    let mask = NSBezierPath()
-    mask.move(to: NSPoint(x:0,y:11))
-    mask.curve(to:NSPoint(x:-17,y:-2), controlPoint1:NSPoint(x:-13,y:11), controlPoint2:NSPoint(x:-17,y:8))
-    mask.curve(to:NSPoint(x:-9,y:-11), controlPoint1:NSPoint(x:-17,y:-8), controlPoint2:NSPoint(x:-14,y:-11))
-    mask.curve(to:NSPoint(x:0,y:-5), controlPoint1:NSPoint(x:-3,y:-11), controlPoint2:NSPoint(x:-4,y:-5))
-    mask.curve(to:NSPoint(x:9,y:-11), controlPoint1:NSPoint(x:4,y:-5), controlPoint2:NSPoint(x:3,y:-11))
-    mask.curve(to:NSPoint(x:17,y:-2), controlPoint1:NSPoint(x:14,y:-11), controlPoint2:NSPoint(x:17,y:-8))
-    mask.curve(to:NSPoint(x:0,y:11), controlPoint1:NSPoint(x:17,y:8), controlPoint2:NSPoint(x:13,y:11))
-    mask.close()
-    NSGradient(starting: tint(0x003948), ending: tint(0x0097ad))!.draw(in: mask, angle: 90)
-    tint(0x98fff0).setStroke()
-    mask.lineWidth = 2.8
-    mask.stroke()
-    let shine = NSBezierPath()
-    shine.move(to:NSPoint(x:-11,y:1))
-    shine.curve(to:NSPoint(x:-6,y:6), controlPoint1:NSPoint(x:-11,y:4), controlPoint2:NSPoint(x:-10,y:6))
-    shine.lineWidth = 2.5
-    shine.lineCapStyle = .round
-    shine.stroke()
+    // Older signed builds may predate the separate transparent mark.
+    let mark = pearl ?? NSImage(contentsOf: resources.appendingPathComponent("LiveMask.png"))
+    mark?.draw(in: NSRect(x: -21, y: -21, width: 42, height: 42))
     NSGraphicsContext.restoreGraphicsState()
 }
 

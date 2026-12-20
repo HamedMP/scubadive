@@ -12,19 +12,21 @@ enum PreviewKeyStore: LiveKeyStore {
     nonisolated static var assistant: Bool { CommandLine.arguments.contains("--assistant") }
 
     static func main() async throws {
+        DiveStyle.register()
         _ = NSApplication.shared
         guard let url = Bundle.main.url(forResource: "LiveMask", withExtension: "png"),
               NSImage(contentsOf: url)?.isValid == true else { throw CocoaError(.fileReadCorruptFile) }
         let live = LiveSession.shared
         let home = ScubadiveHome.shared
         let pages: [(ScubadiveHome.Page, String)] = assistant ? [(.settings, "mac-settings")]
-            : [(.phone, "phone"), (.history, "history"), (.settings, "settings")]
+            : [(.live, "live"), (.guide, "guide"), (.phone, "phone"), (.history, "history"), (.settings, "settings")]
         for (page, name) in pages {
             home.page = page
             let root = HomeView(home: home, session: .shared, live: live, access: home.access)
             try await save(root, name: name, width: 920, height: 640)
         }
         guard !assistant else { return }
+        try NotchLayout.selfTest()
         try LiveDesktop.renderPointerSamples()
         try await checkDraft(live)
         for origin in [CGPoint.zero, CGPoint(x: -1440, y: -200)] {
@@ -71,8 +73,17 @@ enum PreviewKeyStore: LiveKeyStore {
         if let layout = NotchLayout(screen: CGRect(x: 0, y: 0, width: 1440, height: 900), inset: 36,
                                     left: CGRect(x: 0, y: 864, width: 630, height: 36),
                                     right: CGRect(x: 810, y: 864, width: 630, height: 36)) {
-            let notch = NotchView(layout: layout, state: NotchState(), live: live)
+            let state = NotchState()
+            let notch = NotchView(layout: layout, state: state, live: live)
             try await save(notch.background(OceanBackdrop()), name: "notch-idle", width: 420, height: 80)
+            state.expanded = true
+            try await save(notch.background(OceanBackdrop()), name: "notch-open", width: 420, height: 130)
+            let phone = PhoneLive(port: 0, readSavedKey: { fatalError("Unexpected key read") })
+            let call = LiveSession.previewPhone(phone)
+            try await save(NotchView(layout: layout, state: state, live: call).background(OceanBackdrop()),
+                           name: "notch-phone", width: 420, height: 130)
+            withExtendedLifetime(phone) {}
+            try await save(IPhoneSetup().environment(\.colorScheme, .dark), name: "phone-developer", width: 458, height: 420)
         }
         try await save(example(live, composing: true), name: "handoff-progress", width: 256, height: 80)
         try await save(CursorTourView(stage: .welcome, key: LiveShortcut.handoff.standard, enabled: false, available: false,
@@ -109,6 +120,7 @@ enum PreviewKeyStore: LiveKeyStore {
         precondition(LiveBindings(defaults: store) == original)
         print("PASS shortcut capture, defaults, conflicts, migration and preferences")
         try await save(Form { LiveShortcutSettings() }.formStyle(.grouped), name: "shortcuts", width: 650, height: 610)
+        try await save(MeetingsExample(), name: "meetings", width: 800, height: 500)
         live.checkDelayedResponse()
         try await live.checkPhoneClickReview()
         live.previewReply()
@@ -121,6 +133,12 @@ enum PreviewKeyStore: LiveKeyStore {
         .background(OceanBackdrop()).clipped().environment(\.colorScheme, .dark)
         try await save(bubble, name: "mac-bubble", width: 550, height: 262)
 
+        live.previewWork(true)
+        try await save(bubble, name: "mac-working", width: 550, height: 262)
+        if ProcessInfo.processInfo.environment["SCUBA_MOTION_PREVIEW"] == "1" {
+            try await recordBubble(bubble)
+        }
+        live.previewWork(false)
         let page = LiveCanvas(title: "Weekend by the sea", text: "Catch the 8:15 train to the coast.",
                               style: .checklist, items: ["Pack a mask and fins", "Download the tide chart",
                                                         "Bring a dry bag", "Charge the camera"], drawing: [])
@@ -190,6 +208,31 @@ enum PreviewKeyStore: LiveKeyStore {
         }.environment(\.colorScheme, .dark)
     }
 
+    // Record only the synthetic panel. Never read the desktop or microphone.
+    private static func recordBubble(_ view: some View) async throws {
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 262),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        let folder = URL(fileURLWithPath: "target/previews/motion")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await Task.sleep(for: .milliseconds(500))
+        let start = ContinuousClock.now
+        for frame in 0..<108 {
+            try await Task.sleep(until: start.advanced(by: .seconds(Double(frame) / 30)), clock: .continuous)
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            guard let bytes = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.97]) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            try bytes.write(to: folder.appendingPathComponent(String(format: "%03d.jpg", frame)))
+        }
+    }
+
     private static func save(_ view: some View, name: String, width: CGFloat, height: CGFloat) async throws {
         let host = NSHostingView(rootView: view.frame(width: width, height: height))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -208,5 +251,42 @@ enum PreviewKeyStore: LiveKeyStore {
             throw CocoaError(.fileReadCorruptFile)
         }
         try png.write(to: URL(fileURLWithPath: "target/previews/" + name + ".png"))
+    }
+}
+
+
+// Fictional data with preset targets. Render through the same transparent
+// drawing view used during Live, without capturing a personal calendar.
+private struct MeetingsExample: View {
+    private let days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+    private let counts = [3, 5, 8, 2, 4]
+    private let coral = CanvasPaint(rawValue: "#FF562F")!
+    private var marks: [LiveCanvas.Mark] {
+        [.init(kind: .path, color: coral, x: 0, y: 0, x2: 0, y2: 0, label: "", width: 0.8,
+               vector: CanvasPath("M53 14 C43 10 40 22 42 39 Q43 56 51 55 C61 54 60 16 53 14 Q50 13 48 14")),
+         .init(kind: .path, color: coral, x: 0, y: 0, x2: 0, y2: 0, label: "", width: 0.75,
+               vector: CanvasPath("M78 14 Q69 11 61 19 M61 16 L61 19 L65 19"))]
+    }
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.white
+            Text("Meetings this week").font(.system(size: 34, weight: .bold, design: .rounded))
+                .offset(x: 52, y: 38)
+            ForEach(0..<5, id: \.self) { i in
+                Rectangle().fill(Color.diveInk.opacity(0.10)).frame(width: 700, height: 1)
+                    .offset(x: 50, y: CGFloat(396 - i * 58))
+            }
+            HStack(alignment: .bottom, spacing: 0) {
+                ForEach(0..<5, id: \.self) { i in
+                    VStack(spacing: 10) {
+                        Text(String(counts[i])).font(.system(size: 27, weight: .bold, design: .rounded))
+                        RoundedRectangle(cornerRadius: 13).fill(i == 2 ? Color.blue : Color.cyan.opacity(0.48))
+                            .frame(width: 72, height: CGFloat(counts[i] * 29))
+                        Text(days[i]).font(.system(size: 23, weight: .medium, design: .rounded))
+                    }.frame(width: 140)
+                }
+            }.frame(height: 434, alignment: .bottom).offset(x: 50)
+            CanvasSketch(marks: marks, fullDisplay: true)
+        }.foregroundStyle(Color.diveInk).environment(\.colorScheme, .light)
     }
 }

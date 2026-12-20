@@ -365,7 +365,7 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         notch = island
     }
 
-    @objc private func position() {
+    @objc func position() {
         guard launcherEnabled else { return }
         let screens = NSScreen.screens
         guard let screen = callScreen(screens) else {
@@ -476,10 +476,15 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             captionTop -= 54
         }
         if let captions {
-            let height: CGFloat = textMode || reading ? 266 : 122
-            if captions.frame.height != height { captions.setContentSize(NSSize(width: 440, height: height)) }
-            if captionTop - captions.frame.height >= screen.visibleFrame.minY {
-                place(captions, captionTop)
+            let style = live.captionStyle
+            let area = screen.visibleFrame
+            let scale = max(1, CGFloat(style.size) / 17)
+            let width = min(area.width, 440 * scale)
+            let height = min(captionTop - area.minY, (textMode || reading ? 266 : 136) * scale)
+            if height >= 60 {
+                let x = area.minX + (area.width - width) * CGFloat(style.x) / 100
+                let y = captionTop - height - (captionTop - height - area.minY) * CGFloat(style.y) / 100
+                captions.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height), display: true)
                 if !captions.isVisible { captions.orderFrontRegardless() }
             } else {
                 captions.orderOut(nil)
@@ -526,11 +531,11 @@ private struct LiveBubble: View {
     @State private var lastSpeech = Date.distantPast
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || live.muted)) { time in
-            let still = reduceMotion || live.muted
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduceMotion || (live.muted && !live.working))) { time in
+            let still = reduceMotion || (live.muted && !live.working)
             let phase = still ? 0.35 : time.date.timeIntervalSinceReferenceDate / 3.2
             let pop = still ? 1 : min(1, max(0, time.date.timeIntervalSince(appeared) / 0.44))
-            let speaking = !still && time.date.timeIntervalSince(lastSpeech) < 0.7
+            let speaking = !still && (live.working || time.date.timeIntervalSince(lastSpeech) < 0.7)
             BadgeBubble(muted: live.muted, phase: phase, pop: pop, speaking: speaking,
                         onMute: { live.toggleMute() })
         }
@@ -561,7 +566,7 @@ private struct ModeBubble: View {
             LiveHUD.shared.releaseComposer()
             live.setTextMode(!live.textMode)
         } label: {
-            ScubadiveAvatar(size: 50)
+            FloatingDrop(active: live.working || live.phase == .connecting, muted: live.muted && !live.textMode)
                 .frame(width: 56, height: 56)
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .offset(y: -5)
@@ -582,7 +587,7 @@ private struct ModeBubble: View {
 private struct FloatingComposer: View {
     static let panelWidth: CGFloat = 282
     static let compactSize = NSSize(width: 178, height: 36)
-    // The mask ends 56 points below the top of its 72-point panel.
+    // Keep the control bar clear of the moving drop and its shadow.
     static let voiceOffset: CGFloat = 68
     @ObservedObject var live: LiveSession
     @State private var draft = ""
@@ -601,6 +606,7 @@ private struct FloatingComposer: View {
 
     private var status: String {
         if live.phase != .talking { return "Connecting…" }
+        if live.iPhone != nil { return live.working ? "iPhone · Working" : "iPhone" }
         if live.status == "Your turn" || live.status == "Playing 2048" { return live.status }
         if live.working { return "Working…" }
         return live.muted ? "Muted" : "Talk or type"
@@ -660,7 +666,7 @@ private struct FloatingComposer: View {
         }
         .font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.86)
         .padding(.horizontal, 15).frame(height: 32)
-        .background(Color(red: 0.05, green: 0.13, blue: 0.21).opacity(0.82), in: Capsule())
+        .background(Color.diveInk.opacity(0.82), in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.30)))
     }
 
@@ -671,6 +677,7 @@ private struct FloatingComposer: View {
     }
 
     private var sharingStatus: String {
+        if let device = live.iPhone { return device.handsFree ? "iPhone · Hands-free" : "iPhone · Review each action" }
         guard live.phase == .talking else { return "Starting video…" }
         if live.offscreen { return "Mac sharing paused" }
         return live.handsFree ? "Sharing primary screen · Hands-free" : "Sharing primary screen"
@@ -696,7 +703,7 @@ private struct FloatingComposer: View {
             HStack(spacing: 5) {
                 Button { live.expandHandoff() } label: {
                     HStack(spacing: 5) {
-                        DiveMark(width: 20, warm: true)
+                        DiveMark(width: 20)
                         Text(handoffStatus)
                             .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                     }.frame(minWidth: 84, minHeight: 32).contentShape(Rectangle())
@@ -711,8 +718,7 @@ private struct FloatingComposer: View {
             }
             .padding(.leading, 10).padding(.trailing, 3)
             .foregroundStyle(.white).buttonStyle(.plain)
-            .background(Color(white: 0.1).opacity(0.94), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.2)))
+            .background(TideCapsule(busy: live.working || live.writing))
         } else {
             regular(typing)
         }
@@ -732,14 +738,15 @@ private struct FloatingComposer: View {
             }
             .padding(.trailing, typing ? 4 : 0)
             .frame(width: typing ? 424 : Self.panelWidth - 16, height: typing ? 46 : 36)
-            .background(Color(red: 0.09, green: 0.14, blue: 0.18).opacity(0.80), in: Capsule())
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(RoundedRectangle(cornerRadius: typing ? 23 : 18, style: .circular)
-                .strokeBorder(.white.opacity(0.37)))
+            .background(TideCapsule(busy: live.working))
             .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
             .contextMenu {
                 Button("Home") { ScubadiveHome.shared.show() }
-                Button("Canvas") { LiveWorkspace.shared.show() }
+                Button("Edit Canvas…") { LiveWorkspace.shared.show() }
+                Button("Hide drawings") {
+                    LiveWorkspace.shared.hide()
+                    LiveAnnotation.clear()
+                }
                 Button("History") { ScubadiveHome.shared.show(.history) }
                 Button("Settings…") { ScubadiveHome.shared.show(.settings) }
             }
@@ -775,19 +782,23 @@ private struct LiveCaptions: View {
     @State private var lastOutput = Date.distantPast
 
     var body: some View {
-        VStack(spacing: 4) {
+        let style = live.captionStyle
+        let alignment: Alignment = style.x < 34 ? .leading : style.x > 66 ? .trailing : .center
+        VStack(alignment: alignment.horizontal, spacing: 4) {
             if live.textMode {
-                if !live.compactHandoff && !live.heard.isEmpty { BadgeCaption(text: live.heard, user: true) }
-                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
+                if !live.compactHandoff && !live.heard.isEmpty { BadgeCaption(text: live.heard, user: true, style: style) }
+                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true, style: style) }
             } else if live.writtenReplies {
-                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true) }
+                if !live.spoken.isEmpty { BadgeCaption(text: live.spoken, user: false, expanded: true, style: style) }
             } else if showCaptions {
-                if heard { BadgeCaption(text: live.heard, user: true) }
-                if reply { BadgeCaption(text: live.spoken, user: false) }
+                if heard { BadgeCaption(text: live.heard, user: true, style: style) }
+                if reply { BadgeCaption(text: live.spoken, user: false, style: style) }
             }
         }
-        .padding(.top, 6)
-        .frame(width: 440, height: live.textMode || live.writtenReplies ? 266 : 122, alignment: .top)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity,
+               alignment: Alignment(horizontal: alignment.horizontal,
+                                    vertical: style.y < 34 ? .top : style.y > 66 ? .bottom : .center))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: heard)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.19), value: reply)
         .onChange(of: showCaptions) { _, _ in
@@ -828,18 +839,31 @@ private struct BadgeCaption: View {
     let text: String
     let user: Bool
     var expanded = false
+    var style = CaptionStyle()
+
+    private func contrasting(_ paint: CanvasPaint) -> Color {
+        let rgb = UInt32(paint.svg.dropFirst(), radix: 16) ?? 0
+        func linear(_ component: UInt32) -> Double {
+            let c = Double(component & 255) / 255
+            return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(rgb >> 16) + 0.7152 * linear(rgb >> 8) + 0.0722 * linear(rgb)
+        return luminance > 0.179 ? .black : .white
+    }
 
     var body: some View {
         if !text.isEmpty {
+            let ink = style.ink?.color ?? style.background.map(contrasting) ?? (user ? Color.white : Color.diveInk)
+            let background = style.background?.color ?? style.ink.map(contrasting) ?? (user ? Color.diveInk : .white)
             HStack(spacing: 9) {
                 Text(verbatim: String(text.suffix(expanded ? 360 : 84)))
                     .accessibilityLabel((user ? "You, " : "Live, ") + text)
-                    .font(.system(size: expanded ? 16 : 18, weight: .medium))
-                    .foregroundStyle(user ? Color.white : Color(red: 0.05, green: 0.13, blue: 0.21)).lineLimit(expanded ? 9 : 2).truncationMode(.head)
+                    .font(.system(size: style.size > 0 ? CGFloat(style.size) : (expanded ? 16 : 18), weight: .medium))
+                    .foregroundStyle(ink).lineLimit(expanded ? 9 : 2).truncationMode(.head)
             }
             .accessibilityElement(children: .combine)
             .padding(.horizontal, 15).padding(.vertical, 7)
-            .background(user ? Color(white: 0.12).opacity(0.96) : .white,
+            .background(background,
                         in: RoundedRectangle(cornerRadius: 19, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
             .padding(.horizontal, 12)
@@ -857,10 +881,9 @@ private struct BadgeBubble: View {
 
     var body: some View {
         Button(action: onMute) {
-            WaterBadge(phase: phase, pop: pop, speaking: speaking)
+            WaterBadge(phase: phase, pop: pop, active: speaking)
                 .saturation(muted ? 0.12 : 1)
                 .scaleEffect(0.78)
-                .offset(y: muted ? 0 : CGFloat(sin(phase * 2 * .pi)) * 1.2)
                 .frame(width: 52, height: 52).contentShape(RoundedRectangle(cornerRadius: 11))
         }
         .buttonStyle(.plain)
@@ -937,9 +960,7 @@ private struct BadgeControls: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 2)
         .frame(width: controlWidth(sharing: allowDesktop), height: 40)
-        .background(Color(white: busy ? 0.12 : 0.33).opacity(busy ? 0.90 : 0.65), in: Capsule())
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(.white.opacity(0.30), lineWidth: 0.8))
+        .background(TideCapsule(busy: busy))
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: busy)
     }
 }
@@ -960,101 +981,9 @@ struct ScubadiveAvatar: View {
     }
 }
 
-// Analytic spring and ballistic drops share the timeline with the idle
-// bob. A settled value of 1 also makes reduced-motion previews deterministic.
-struct WaterBadge: View {
-    let phase: Double
-    let pop: Double
-    let speaking: Bool
-
-    private var scale: CGFloat {
-        guard pop < 1 else { return 1 }
-        return CGFloat(1 - 0.18 * exp(-5 * pop) * cos(8 * pop))
-    }
-
-    var body: some View {
-        ZStack {
-            ScubadiveAvatar(size: 60)
-                .scaleEffect(speaking ? 1.025 + 0.024 * sin(phase * 16 * .pi) : 1)
-                .scaleEffect(scale)
-                .offset(y: -8 * pow(1 - pop, 4))
-                .opacity(min(1, pop * 4))
-            if pop < 1 {
-                ForEach(0..<8, id: \.self) { i in splash(i) }
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    private func splash(_ i: Int) -> some View {
-        let t = min(1, max(0, (pop - 0.13 - Double(i % 3) * 0.035) / 0.78))
-        let side = i.isMultiple(of: 2) ? -1.0 : 1.0
-        let lift = [77.0, 63, 53, 78, 40, 32, 24, 49][i]
-        let travel = [34.0, 56, 58, 39, 45, 54, 60, 39][i]
-        return WaterDrop(size: i % 3 == 0 ? 8 : 5)
-            .scaleEffect(0.6 + 0.5 * sin(.pi * t))
-            .opacity(min(1, 3 * t, 3 * (1 - t)))
-            .offset(x: side * (21 + travel * t), y: -7 - lift * t + 79 * t * t)
-    }
-}
-
-private struct WaterDrop: View {
-    let size: CGFloat
-
-    var body: some View {
-        Circle()
-            .fill(RadialGradient(colors: [.white.opacity(0.13), .cyan.opacity(0.27),
-                                          Color(red: 0, green: 0.65, blue: 0.85).opacity(0.63),
-                                          .white.opacity(0.9)],
-                                 center: .center, startRadius: size * 0.09, endRadius: size * 0.50))
-            .overlay {
-                Circle().trim(from: 0.57, to: 0.76)
-                    .stroke(.white.opacity(0.95), style: StrokeStyle(lineWidth: size * 0.043, lineCap: .round))
-                    .padding(size * 0.068)
-                Circle().trim(from: 0.08, to: 0.29)
-                    .stroke(.white.opacity(0.72), style: StrokeStyle(lineWidth: size * 0.032, lineCap: .round))
-                    .padding(size * 0.042)
-                Circle().fill(.white).frame(width: size * 0.074)
-                    .offset(x: size * 0.16, y: -size * 0.39)
-            }
-            .frame(width: size, height: size)
-            .shadow(color: .cyan.opacity(0.35), radius: size * 0.08)
-    }
-}
-
 @MainActor private final class NotchState: ObservableObject {
     @Published var expanded = false
     @Published var menuOpen = false
-}
-
-/// The mask from our app icon, drawn directly on the glass at menu bar scale.
-struct DiveMark: View {
-    var width: CGFloat = 23
-    var warm = false
-    private var colors: [Color] {
-        warm ? [Color(red: 1, green: 0.79, blue: 0.27), Color(red: 1, green: 0.29, blue: 0.02)] :
-            [Color(red: 0.64, green: 1, blue: 0.91), .cyan]
-    }
-    var body: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 7, y: 34))
-            path.addCurve(to: CGPoint(x: 28, y: 16), control1: CGPoint(x: 7, y: 19), control2: CGPoint(x: 14, y: 16))
-            path.addLine(to: CGPoint(x: 36, y: 16))
-            path.addCurve(to: CGPoint(x: 57, y: 34), control1: CGPoint(x: 50, y: 16), control2: CGPoint(x: 57, y: 19))
-            path.addCurve(to: CGPoint(x: 43, y: 48), control1: CGPoint(x: 57, y: 42), control2: CGPoint(x: 52, y: 48))
-            path.addCurve(to: CGPoint(x: 32, y: 40), control1: CGPoint(x: 37, y: 48), control2: CGPoint(x: 37, y: 40))
-            path.addCurve(to: CGPoint(x: 21, y: 48), control1: CGPoint(x: 27, y: 40), control2: CGPoint(x: 27, y: 48))
-            path.addCurve(to: CGPoint(x: 7, y: 34), control1: CGPoint(x: 12, y: 48), control2: CGPoint(x: 7, y: 42))
-            path.move(to: CGPoint(x: 17, y: 30))
-            path.addQuadCurve(to: CGPoint(x: 24, y: 24), control: CGPoint(x: 17, y: 24))
-        }
-        .applying(CGAffineTransform(scaleX: width / 64, y: width / 64))
-        .stroke(style: StrokeStyle(lineWidth: width * (warm ? 0.12 : 0.09), lineCap: .round, lineJoin: .round))
-        .foregroundStyle(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
-        .frame(width: width, height: width)
-        .shadow(color: (warm ? Color.orange : .cyan).opacity(0.5), radius: warm ? 2 : 5)
-        .accessibilityHidden(true)
-    }
 }
 
 private struct NotchView: View {
@@ -1066,20 +995,20 @@ private struct NotchView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                DiveMark(width: min(27, layout.height - 2))
+                DiveMark(width: min(24, layout.height - 4))
                     .scaleEffect(state.expanded && !reduceMotion ? 1.08 : 1)
-                    .frame(width: 48, height: layout.height)
+                    .frame(width: NotchLayout.wing, height: layout.height)
                     .accessibilityHidden(true).allowsHitTesting(false)
                 Color.clear.frame(width: layout.gap, height: layout.height)
                 HStack(spacing: 3) {
                     if live.phase == .idle {
-                        Circle().fill(Color(red: 0.4, green: 0.97, blue: 0.86))
+                        Circle().fill(Color.diveSun)
                             .frame(width: 6, height: 6)
-                            .shadow(color: .mint.opacity(0.8), radius: 5)
+                            .shadow(color: .diveSun.opacity(0.8), radius: 5)
                             .accessibilityLabel("Scubadive ready")
                     } else if live.offscreen {
                         Image(systemName: "rectangle.on.rectangle").font(.caption)
-                        Circle().fill(live.needsDesktop ? .orange : .mint).frame(width: 6, height: 6)
+                        Circle().fill(live.needsDesktop ? Color.orange : Color.diveSun).frame(width: 6, height: 6)
                             .accessibilityLabel("Separate workspace")
                     } else if live.phase == .closing {
                         ProgressView().controlSize(.small).accessibilityLabel("Ending Live")
@@ -1090,13 +1019,13 @@ private struct NotchView: View {
                         }
                         Image(systemName: live.phase == .connecting ? "ellipsis" : live.muted ? "mic.slash.fill" : "waveform")
                             .symbolEffect(.variableColor.iterative, isActive: !reduceMotion && !live.muted)
-                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .mint)
+                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .diveSun)
                             .accessibilityLabel(live.phase == .connecting ? "Connecting" : live.muted ? "Muted" : "Live")
                     }
-                }.frame(width: 48)
+                }.font(.system(size: 12, weight: .semibold)).frame(width: NotchLayout.wing)
             }.frame(height: layout.height)
             controlArea
-                .frame(width: layout.frame(expanded: true).width - 32, height: 85)
+                .frame(width: layout.frame(expanded: true).width - 24, height: NotchLayout.controlsHeight)
                 .offset(y: state.expanded || reduceMotion ? 0 : -8)
                 .opacity(state.expanded ? 1 : 0)
                 .allowsHitTesting(state.expanded)
@@ -1106,15 +1035,22 @@ private struct NotchView: View {
         .foregroundStyle(.white).environment(\.colorScheme, .dark)
         .frame(width: layout.frame(expanded: state.expanded).width,
                height: layout.frame(expanded: state.expanded).height, alignment: .top)
-        .background(.black)
-        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 24 : 12,
-                                          bottomTrailingRadius: state.expanded ? 24 : 12))
+        .background {
+            // Black at the physical camera. Only tint the surface below the cutout.
+            LinearGradient(colors: [.black, .black, Color(red: 0.02, green: 0.09, blue: 0.21)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: layout.height + NotchLayout.controlsHeight)
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: state.expanded ? 20 : 10,
+                                          bottomTrailingRadius: state.expanded ? 20 : 10))
         .animation(reduceMotion ? nil : .spring(duration: state.expanded ? 0.27 : 0.20, bounce: 0),
                    value: state.expanded)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var sharingStatus: String {
+        if let device = live.iPhone { return device.handsFree ? "iPhone · Hands-free" : "iPhone · Review each action" }
         if live.allowDesktop {
             guard live.phase == .talking else { return "Starting video…" }
             return live.fromPhone ? "Sharing primary screen · iPhone" : "Sharing primary screen"
@@ -1130,7 +1066,7 @@ private struct NotchView: View {
                 HStack(spacing: 3) {
                     Button { live.toggleMute() } label: {
                         Image(systemName: live.muted ? "mic.slash.fill" : "mic.fill")
-                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .mint)
+                            .foregroundStyle(live.muted ? Color.white.opacity(0.7) : .diveSun)
                             .frame(width: 40, height: 40).contentShape(Rectangle())
                     }
                     .accessibilityLabel(live.muted ? "Unmute microphone" : "Mute microphone")
@@ -1141,10 +1077,9 @@ private struct NotchView: View {
                     NotchMenuButton(state: state).disabled(live.review != nil)
                     StopDisc { live.stop() }
                 }
-                .font(.system(size: 16, weight: .medium)).buttonStyle(.plain)
-                .padding(.horizontal, 9).frame(height: 44)
-                .background(Color(white: 0.14), in: Capsule())
-                .padding(.top, 4)
+                .font(.system(size: 15, weight: .semibold)).buttonStyle(.plain)
+                .padding(.horizontal, 4).frame(height: 40)
+                .background(TideCapsule(busy: live.working))
                 HStack {
                     Text(sharingStatus).foregroundStyle(.white.opacity(0.88))
                     Spacer()
@@ -1153,7 +1088,7 @@ private struct NotchView: View {
                             .foregroundStyle(live.endingSoon ? Color.orange : .white)
                     }
                 }
-                .padding(.horizontal, 9).font(.system(size: 13)).frame(height: 37)
+                .padding(.horizontal, 9).font(.system(size: 12)).frame(height: 28)
             }
         }
     }
@@ -1164,7 +1099,7 @@ private struct IdleBubble: View {
 
     var body: some View {
         Button { state.menuOpen.toggle() } label: {
-            ScubadiveAvatar(size: 44)
+            FloatingDrop().scaleEffect(0.82)
                 .frame(width: 56, height: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1203,37 +1138,42 @@ private struct NotchLauncher: View {
         let closing = live.phase == .closing
         HStack(spacing: 8) {
             Button { LiveHUD.shared.startFromNotch() } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform").foregroundStyle(.mint)
+                HStack(spacing: 9) {
+                    HStack(spacing: 2) {
+                        ForEach([6, 12, 17, 10, 5], id: \.self) { height in
+                            Capsule().fill(Color.diveInk).frame(width: 2, height: CGFloat(height))
+                        }
+                    }.accessibilityHidden(true)
                     Text(closing ? "Ending Live…" : access.ready ? "Start Live" : "Set up Live")
                     Spacer()
                     if !closing {
                         Image(systemName: access.ready ? "play.circle.fill" : "arrow.right.circle.fill")
-                            .font(.system(size: 23)).foregroundStyle(.mint)
+                            .font(.system(size: 21))
                     }
                 }
-                .font(.system(size: 16, weight: .medium))
-                .padding(.leading, 14).padding(.trailing, 10).frame(height: 44)
-                .background(Color(white: 0.14), in: Capsule())
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.diveInk)
+                .padding(.leading, 14).padding(.trailing, 9).frame(height: 38)
+                .background(LinearGradient(colors: [Color(red: 1, green: 0.91, blue: 0.44), .diveSun], startPoint: .topLeading, endPoint: .bottomTrailing), in: Capsule())
                 .contentShape(Capsule())
             }
             .disabled(closing)
             Button { ScubadiveHome.shared.show(.settings) } label: {
                 Image(systemName: "gearshape").font(.system(size: 17))
-                    .frame(width: 44, height: 44).background(Color(white: 0.14), in: Circle())
+                    .frame(width: 40, height: 40).background(Color.diveInk, in: Circle())
             }.accessibilityLabel("Live settings")
             NotchMenuButton(state: state)
-        }.buttonStyle(.plain).padding(.top, 4)
+        }.buttonStyle(.plain)
         HStack {
             if closing { Text("Microphone off") }
             else if !access.ready { Text("Save an OpenAI API key in Settings") }
             else {
-                Text(live.handsFree ? "Primary screen · Hands-free" : live.allowDesktop ? "Sharing primary screen" : "Screen sharing off")
+                Text(live.iPhone != nil ? "Sharing iPhone" : live.handsFree ? "Primary screen · Hands-free" : live.allowDesktop ? "Sharing primary screen" : "Screen sharing off")
                     .foregroundStyle(Color.white.opacity(0.85))
             }
         }
-        .font(.system(size: 13)).foregroundStyle(.white.opacity(0.85))
-        .frame(maxWidth: .infinity, minHeight: 37, alignment: .leading).padding(.horizontal, 9)
+        .font(.system(size: 12)).foregroundStyle(.white.opacity(0.88))
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading).padding(.horizontal, 9)
     }
 }
 
@@ -1253,7 +1193,7 @@ private struct TaskScreenView: View {
                 else { preview }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(white: 0.08).opacity(0.69), in: surface)
+            .background(Color.diveInk.opacity(0.97), in: surface)
             .background(.ultraThinMaterial, in: surface)
             .overlay(surface.strokeBorder(.white.opacity(0.22)))
             .scaleEffect(entered || reduceMotion ? 1 : 0.97, anchor: .top)
@@ -1289,7 +1229,7 @@ private struct TaskScreenView: View {
         HStack {
             Button { LiveHUD.shared.previewTask(true) } label: {
                 Label(state, systemImage: "rectangle.on.rectangle")
-                    .foregroundStyle(live.needsDesktop ? Color.orange : .mint)
+                    .foregroundStyle(live.needsDesktop ? Color.orange : .diveSun)
                     .frame(maxWidth: .infinity, minHeight: 34).contentShape(Rectangle())
             }.help("Show separate workspace")
             stop
@@ -1310,7 +1250,7 @@ private struct TaskScreenView: View {
                 Button { LiveHUD.shared.previewTask(false) } label: {
                     Image(systemName: "chevron.up").frame(width: 26, height: 30).contentShape(Rectangle())
                 }.help("Collapse workspace")
-                Circle().fill(live.needsDesktop ? .orange : .mint).frame(width: 7, height: 7)
+                Circle().fill(live.needsDesktop ? Color.orange : Color.diveSun).frame(width: 7, height: 7)
                 Text(state).fontWeight(.semibold)
                 Spacer(minLength: 0)
                 if !live.textMode && !live.fromPhone {
@@ -1367,7 +1307,7 @@ private struct TaskScreenView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(OceanBackdrop(paused: true))
+            .background(OceanBackdrop(paused: true).overlay(Color.diveInk.opacity(0.65)))
             .clipShape(RoundedRectangle(cornerRadius: 14))
             if !live.taskReply.isEmpty || !live.spoken.isEmpty {
                 ScrollView {

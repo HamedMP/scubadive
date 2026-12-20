@@ -108,8 +108,8 @@ private final class CursorTourPanel: NSPanel {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entered = false
 
-    private let ink = Color(red: 0.02, green: 0.12, blue: 0.17)
-    private let mint = Color(red: 0.44, green: 0.97, blue: 0.88)
+    private let ink = Color.diveInk
+    private let mint = Color.diveSun
     private var conflict: Bool { enabled && !available }
 
     var body: some View {
@@ -229,8 +229,8 @@ private final class CursorTourPanel: NSPanel {
     }
 
     private let ocean = Color(red: 0.015, green: 0.065, blue: 0.12)
-    private let aqua = Color(red: 0.41, green: 0.96, blue: 0.88)
-    private let detail = Color(red: 0.76, green: 0.85, blue: 0.91)
+    private let aqua = Color.diveLink
+    private let detail = Color.diveInk.opacity(0.85)
 
     private var welcome: some View {
         VStack(spacing: 7) {
@@ -284,9 +284,9 @@ private final class CursorTourPanel: NSPanel {
             .frame(maxWidth: 620)
             .padding(.horizontal, 24).padding(.vertical, 8)
         }
-        .font(.system(size: 14)).foregroundStyle(.white).tint(aqua)
+        .font(.system(size: 14)).foregroundStyle(Color.diveInk).tint(aqua)
         .padding(.vertical, 14)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
         .onAppear { refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in refresh() }
     }
@@ -359,7 +359,7 @@ private final class CursorTourPanel: NSPanel {
             Label(title, systemImage: symbol)
                 .font(.system(size: 14, weight: .semibold)).foregroundStyle(ocean)
                 .frame(maxWidth: .infinity).padding(.vertical, 10)
-                .background(aqua, in: Capsule())
+                .background(Color.diveSun, in: Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -408,7 +408,7 @@ private final class CursorTourPanel: NSPanel {
             Text(allowed ? "Ready" : pending).font(.callout).foregroundStyle(allowed ? aqua : detail)
         }
         .padding(.vertical, 9).padding(.horizontal, 11)
-        .background(ocean.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+        .background(ocean.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private func settings(_ title: String, pane: String) -> some View {

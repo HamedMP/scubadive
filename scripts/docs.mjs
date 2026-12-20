@@ -130,5 +130,5 @@ export async function buildDocs(root) {
   await writeFile(root+"/llms.txt","# Scubadive\n\n"+all.map(p=>`- [${p.title}](${origin}${p.path}.md)`).join("\n")+"\n");
   await writeFile(root+"/sitemap.xml",`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${["",...all.map(p=>p.path)].map(path=>"<url><loc>"+origin+path+"</loc></url>").join("")}</urlset>`);
   for (const asset of ["instrument-sans.woff2","instrument-sans-OFL.txt"]) await copyFile("docs/"+asset,dir+"/"+asset);
-  await build({entryPoints:["web/docs/guide.ts","web/docs/guide.css"],outdir:dir,bundle:true,minify:true,format:"esm",external:["/docs/*","/scubadive-live.jpg"]});
+  await build({entryPoints:["web/docs/guide.ts","web/docs/guide.css"],outdir:dir,bundle:true,minify:true,format:"esm",external:["/docs/*","/caustics.svg","/Bricolage.woff2"]});
 }

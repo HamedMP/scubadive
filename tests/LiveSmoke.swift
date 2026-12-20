@@ -231,7 +231,9 @@ import CryptoKit
         let notch = NotchLayout(screen: screen, inset: 38,
             left: CGRect(x: 0, y: 1131, width: 790, height: 38),
             right: CGRect(x: 1010, y: 1131, width: 790, height: 38))
-        try check(notch?.frame(expanded: false) == CGRect(x: 742, y: 1131, width: 316, height: 38), "Notch fit")
+        try check(notch?.frame(expanded: false) == CGRect(x: 750, y: 1131, width: 300, height: 38), "Notch fit")
+        try check(notch?.frame(expanded: true) == CGRect(x: 716, y: 1063, width: 368, height: 106), "Expanded notch")
+        try check(notch?.contains(CGPoint(x: 744, y: 1152), expanded: false) == false, "Free menu space")
         try check(notch?.contains(CGPoint(x: 1040, y: 1152), expanded: false) == true, "Launcher wing")
         try check(notch?.contains(CGPoint(x: 1040, y: 1169.5), expanded: true) == false, "Adjacent display")
         try check(notch?.contains(CGPoint(x: 900, y: 1169), expanded: false) == true, "Camera hover")
@@ -476,7 +478,7 @@ import CryptoKit
                               "Voice-only audio format")
                 }
                 let tools = backend["tools"] as? [JSON] ?? []
-                var expected = ["open_browser", "update_canvas", "set_canvas_visibility"]
+                var expected = ["open_browser", "update_canvas", "set_canvas_visibility", "style_transcript"]
                 if memory { expected += ["find_memory", "remember_memory"] }
                 let phone = wire.start(fromPhone: true)
                 let phoneData = try JSONSerialization.data(withJSONObject: phone)
@@ -563,6 +565,16 @@ import CryptoKit
         guard case .annotate("fish", let ring)? = try wire.call(envelope(mark)), ring.frameID == 1,
               case nil = try wire.call(envelope(mark)) else { throw Failure("Screen marks") }
         try reject(mark, desktop: false)
+        let style: JSON = ["type":"function_call", "name":"style_transcript", "call_id":"caption",
+                           "arguments":#"{"x":0,"y":100,"size":30,"text":"red","background":"yellow"}"#]
+        var appearance = CaptionStyle()
+        guard case .captions(_, let change)? = try wire.call(envelope(style)) else { throw Failure("Caption style") }
+        appearance.apply(change)
+        try check(appearance.x == 0 && appearance.y == 100 && appearance.size == 30 &&
+                  appearance.ink?.svg == "#FF0000" && appearance.background?.svg == "#FFFF00", "Caption update")
+        for value: Any in [true, 3.5, 65, 1, -2] {
+            try check(CaptionStyle.Change(["x":0,"y":0,"size":value,"text":"","background":""]) == nil, "Invalid size")
+        }
         let shot = desktop("shot")
         let click = #"[{"type":"click","button":"left","x":14,"y":28}]"#
         let wait = #"[{"type":"wait"}]"#

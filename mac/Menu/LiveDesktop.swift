@@ -93,11 +93,11 @@ import QuartzCore
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             defer { CATransaction.commit() }
-            let violet = NSColor(srgbRed: 0.53, green: 0.43, blue: 1, alpha: 1).cgColor
+            let coral = NSColor(srgbRed: 1, green: 0.44, blue: 0.36, alpha: 1).cgColor
             for shape in [halo, arrow] {
                 shape.bounds = CGRect(x: -32, y: -32, width: 64, height: 64)
                 shape.position = hotspot
-                shape.shadowColor = violet
+                shape.shadowColor = coral
                 shape.shadowOpacity = 0.8
                 shape.shadowOffset = .zero
                 shape.shadowRadius = 3
@@ -106,7 +106,7 @@ import QuartzCore
             }
             halo.path = CGPath(ellipseIn: CGRect(x: -7, y: -7, width: 14, height: 14), transform: nil)
             halo.fillColor = nil
-            halo.strokeColor = violet
+            halo.strokeColor = coral
             halo.lineWidth = 1.6
             halo.opacity = 0
 
@@ -121,8 +121,8 @@ import QuartzCore
             path.addQuadCurve(to: CGPoint(x: 4.5, y: -17.5), control: CGPoint(x: 5.2, y: -20))
             path.closeSubpath()
             arrow.path = path
-            arrow.fillColor = NSColor(srgbRed: 0.065, green: 0.045, blue: 0.14, alpha: 1).cgColor
-            arrow.strokeColor = NSColor(srgbRed: 0.72, green: 0.66, blue: 1, alpha: 0.95).cgColor
+            arrow.fillColor = coral
+            arrow.strokeColor = NSColor(srgbRed: 0.043, green: 0.145, blue: 0.27, alpha: 1).cgColor
             arrow.lineWidth = 1
             arrow.shadowPath = path
 
@@ -1147,6 +1147,30 @@ import QuartzCore
         return try await Self.captureDisplay(focus.display, forVideo: true)
     }
 
+    // Bind the sampled video view to this foreground app, display and
+    // input revision. A switch, takeover or unrecognized control needs a
+    // fresh view before dispatch. No capture or JPEG on this path.
+    private var videoView: Frame?
+    func beginVideoTurn() {
+        videoView = nil
+        guard !busy, !userBusy, let current = try? Self.desktop() else { return }
+        videoView = Frame(desktop: current, width: 1000, height: 1000, taken: .now, revision: activity.revision)
+    }
+
+    static let newNote: [String: Any] = ["type": "keypress", "keys": ["command", "n"]]
+
+    func prepareVideoInput(_ action: [String: Any], notesOnly: Bool = false) -> String? {
+        guard !busy, !userBusy, !interrupted, let view = videoView,
+              let command = try? Self.parse([action], frame: view).first,
+              (try? check(view)) != nil, let target = Self.resolve(command, frame: view),
+              !notesOnly || target.info.app == "com.apple.Notes" else { return nil }
+        videoView = nil
+        discard()
+        frame = view
+        handsFreeTargets = [target]
+        return command.label
+    }
+
     func prepareTab(_ action: [String: Any], in pid: pid_t) -> String? {
         guard !busy, !userBusy, !interrupted, Self.tabKey(action),
               let current = try? Self.desktop(), current.front == pid else { return nil }
@@ -1323,6 +1347,7 @@ import QuartzCore
         if case .key(let key) = command.input {
             if sessionShortcut(key, command.flags) { return true }
             if browserTab(key, command.flags) { return control.browser }
+            if control.app == "com.apple.Notes", command.flags == .maskCommand, key == codes["n"] { return true }
         }
         if control.app == "com.apple.dock" {
             guard case .click(.left, 1) = command.input, command.flags.isEmpty else { return false }

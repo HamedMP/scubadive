@@ -38,9 +38,10 @@ private enum LiveHint {
     }
 }
 
-private let liveAqua = Color(red: 0.34, green: 1, blue: 0.86)
+private let liveAqua = deep
 
 struct LiveView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var call = LiveCall()
     @ObservedObject var session: Session
     @AppStorage("live.requestHandsFree") private var handsFree = false
@@ -72,6 +73,8 @@ struct LiveView: View {
                                 if !call.notice.isEmpty { notice }
                             }
                         }
+                        .animation(reduceMotion || phase != .active ? nil : .easeOut(duration: 0.18), value: call.phase)
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: source)
                         .padding(.horizontal, 22).padding(.vertical, 16)
                         .frame(maxWidth: 540)
                         .frame(maxWidth: .infinity, minHeight: proxy.size.height)
@@ -92,13 +95,8 @@ struct LiveView: View {
                         .background(.ultraThinMaterial)
                 }
             }
-            .background {
-                RadialGradient(colors: [Color(red: 0.02, green: 0.35, blue: 0.41),
-                                        Color(red: 0, green: 0.18, blue: 0.25),
-                                        Color(red: 0, green: 0.09, blue: 0.16)],
-                               center: .init(x: 0.5, y: 0.17), startRadius: 0, endRadius: 540)
-                    .ignoresSafeArea()
-            }
+            .background { DiveSea() }
+            .foregroundStyle(deep)
             .navigationTitle("Scubadive Live")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -124,7 +122,7 @@ struct LiveView: View {
             .sheet(isPresented: $details) { options }
         }
         .fontDesign(.rounded)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
         .tint(liveAqua)
         .onChange(of: talkAndRead, initial: true) { _, value in call.setTalkAndRead(value) }
         .onChange(of: phase) { _, value in
@@ -149,7 +147,7 @@ struct LiveView: View {
     private var notice: some View {
         Label(call.notice, systemImage: "info.circle.fill")
             .font(.callout).multilineTextAlignment(.leading)
-            .padding(12).background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 14))
+            .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 14))
             .accessibilityElement(children: .combine)
     }
 
@@ -158,13 +156,13 @@ struct LiveView: View {
             Spacer(minLength: 4)
             LiveAvatar(size: compact ? 76 : 108)
             Text("What can I help with?")
-                .font(.largeTitle.bold()).tracking(-0.7)
+                .font(.custom("BricolageGrotesque-96ptExtraBold", size: 35, relativeTo: .largeTitle)).tracking(-1.3)
                 .accessibilityAddTraits(.isHeader)
             if hosted {
                 SecureField("One-use Scubadive invite", text: $invite)
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.asciiCapable).privacySensitive()
-                    .padding(14).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 14))
+                    .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14))
                 Text("Use a short-lived 64-character invite. Scubadive receives setup details and your optional hint. The host pays for this call.")
                     .font(.callout)
             } else if session.hasMacPairing {
@@ -172,7 +170,10 @@ struct LiveView: View {
                       systemImage: session.canRequestLive ? "checkmark.circle.fill" : "arrow.clockwise")
                     .font(.subheadline.weight(.medium)).foregroundStyle(liveAqua)
             } else if session.phase == .idle {
-                Text("Pair with Scubadive on your Mac to start a voice conversation.")
+                Text("Pair your Mac to talk with Scubadive or read its replies.")
+                    .font(.body.weight(.medium)).padding(20)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24))
+                    .shadow(color: deep.opacity(0.12), radius: 12, y: 7)
             } else {
                 Text("Live needs WebRTC pairing. Open Skydive to manage your private HTTPS connection.")
             }
@@ -215,19 +216,20 @@ struct LiveView: View {
                         .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-                .foregroundStyle(.black)
+                .foregroundStyle(Color.white)
                 .disabled(!session.canOpenLive || !(hosted ? LiveCall.validInvite(invite) : session.canStartMacLive))
                 Text(source == .mac
                      ? "OpenAI receives your voice, Mac screen and snapshots. Muting keeps video and billing active."
                      : hosted ? "Your voice and optional camera video go directly to OpenAI."
                      : "Your Mac’s project pays for voice and optional video sent to OpenAI.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.86))
+                    .font(.footnote).foregroundStyle(deep.opacity(0.9))
             } else if session.phase == .idle {
                 Button { session.openPhone(pairForLive: true) } label: {
                     Label("Pair Mac", systemImage: "qrcode.viewfinder")
-                        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
+                        .foregroundStyle(.white).background(deep, in: Capsule())
                 }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).foregroundStyle(.black)
+                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).foregroundStyle(Color.white)
             }
 
             Menu {
@@ -241,10 +243,10 @@ struct LiveView: View {
             }
             Spacer(minLength: 4)
             Button { session.openPhone() } label: {
-                Label("Skydive", systemImage: "macbook.and.iphone")
+                Label("Phone microphone", systemImage: "macbook.and.iphone")
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 40)
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(deep).buttonBorderShape(.capsule)
             .accessibilityHint("Use your iPhone as a laptop microphone and manage pairing.")
         }
         .multilineTextAlignment(.center)
@@ -274,7 +276,7 @@ struct LiveView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             TextField("Reports in Numbers → Recents. Keys on the counter.", text: $hint, axis: .vertical)
                                 .lineLimit(1...4).privacySensitive()
-                                .padding(12).background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 12))
                                 .onChange(of: hint) { _, value in
                                     if value.utf8.count > 300 { hint = LiveHint.clipped(value) }
                                 }
@@ -309,7 +311,7 @@ struct LiveView: View {
             if call.phase == .talking {
                 Button { call.toggleMute() } label: {
                     controlLabel(call.muted ? "Unmute" : "Mute", icon: call.muted ? "mic.slash.fill" : "mic.fill")
-                        .foregroundStyle(.black)
+                        .foregroundStyle(call.muted ? deep : Color.white)
                         .background(call.muted ? Color.white : liveAqua, in: Capsule())
                 }
                 .accessibilityLabel(call.muted ? "Unmute microphone" : "Mute microphone")
@@ -318,8 +320,8 @@ struct LiveView: View {
                     Image(systemName: talkAndRead ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         .font(.headline)
                         .frame(width: 52, height: 52)
-                        .foregroundStyle(talkAndRead ? liveAqua : .white)
-                        .background(.white.opacity(0.14), in: Circle())
+                        .foregroundStyle(talkAndRead ? .white : deep)
+                        .background(talkAndRead ? deep : .white, in: Circle())
                         .contentShape(Circle())
                 }
                 .accessibilityLabel(talkAndRead ? "Unmute spoken replies" : "Mute spoken replies")
@@ -417,7 +419,7 @@ struct LiveView: View {
         }
         .padding(16)
         .foregroundStyle(.white)
-        .background(Color(red: 0.03, green: 0.12, blue: 0.17).opacity(0.84), in: shape)
+        .background(deep, in: shape)
         .background(.ultraThinMaterial, in: shape)
         .overlay(shape.strokeBorder(.white.opacity(0.24)))
         .privacySensitive().id(request.nonce)
@@ -436,7 +438,7 @@ struct LiveView: View {
             Text(verbatim: request.actionLabel).font(.subheadline.weight(.semibold))
                 .padding(.horizontal, 16).frame(minHeight: 44)
                 .foregroundStyle(Color(red: 0.03, green: 0.12, blue: 0.17))
-                .background(Color(red: 0.39, green: 0.94, blue: 0.85), in: Capsule())
+                .background(Color(red: 1, green: 0.83, blue: 0.23), in: Capsule())
         }
         .buttonStyle(DivePressStyle())
         .disabled(!ready)
@@ -497,7 +499,7 @@ struct LiveView: View {
             }
         } else {
             LiveAvatar(size: 116).padding(.top, 42)
-            ProgressView().tint(.white).controlSize(.large)
+            ProgressView().tint(deep).controlSize(.large)
             Text(call.phase == .closing ? "Finishing call…" : call.phase == .reconnecting ? "Connecting to your Mac…" : "Connecting…")
         }
     }
@@ -512,7 +514,7 @@ private struct LiveAvatar: View {
             avatar
         } else {
             avatar.phaseAnimator([false, true]) { image, raised in
-                image.offset(y: raised ? -2 : 2)
+                image.offset(y: raised ? -3 : 3)
             } animation: { _ in .easeInOut(duration: 2.2) }
         }
     }

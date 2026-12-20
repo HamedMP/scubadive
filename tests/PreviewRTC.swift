@@ -2,7 +2,36 @@
 // Appended only to the native preview build. No SDP, microphone, capture
 // stream or remote peer. Use the actual sender to check video detachment.
 extension LiveRTC {
+    static func checkStartupFailure() {
+        let session = LiveRTC()
+        let failure = Data(#"{"type":"error","error":{"code":"internal_error"}}"#.utf8)
+        let denied = Data(#"{"type":"error","error":{"code":"invalid_request_error"}}"#.utf8)
+        var retries = 0
+        var forwarded = 0
+        session.onEvent = { _ in forwarded += 1 }
+        session.receive(failure)
+        precondition(retries == 0 && forwarded == 1) // Standard WebRTC.
+        session.rejectedTicket = {
+            precondition(session.peer == nil && session.events == nil && session.rejectedTicket == nil)
+            retries += 1
+        }
+        session.receive(denied)
+        precondition(forwarded == 2 && retries == 0)
+        session.started = true
+        session.receive(failure)
+        precondition(forwarded == 3 && retries == 0)
+        session.started = false
+        session.receive(failure)
+        session.receive(failure)
+        precondition(retries == 1 && forwarded == 3)
+        session.rejectedTicket = { fatalError("Retry after Stop") }
+        session.close()
+        session.receive(failure)
+        print("PASS one retry for rejected Instant Connect, none on standard calls, invalid requests, media start or Stop")
+    }
+
     static func checkWorkspacePause() {
+        checkStartupFailure()
         let session = LiveRTC()
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan

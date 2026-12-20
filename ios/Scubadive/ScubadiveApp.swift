@@ -23,13 +23,36 @@ struct ScubadiveApp: App {
         WindowGroup {
             DiveView()
                 .environment(Self.account)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }
 
-private let mint = Color(red: 0.34, green: 1, blue: 0.86)
-private let deep = Color(red: 0, green: 0.18, blue: 0.25)
+private let mint = Color(red: 1, green: 0.83, blue: 0.23)
+let deep = Color(red: 0.043, green: 0.145, blue: 0.27)
+
+struct DiveSea: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        GeometryReader { area in
+            ZStack(alignment: .bottom) {
+                LinearGradient(colors: [Color(red: 0.275, green: 0.678, blue: 0.969),
+                                        Color(red: 0.58, green: 0.83, blue: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                Image("Caustics").resizable().scaledToFill().opacity(0.65)
+                    .frame(width: area.size.width + 22, height: area.size.height)
+                    .phaseAnimator(reduceMotion || phase != .active ? [false] : [false, true]) { image, raised in
+                        image.offset(x: raised ? 10 : -10)
+                    } animation: { _ in .easeInOut(duration: 6) }
+                Image("Ocean").resizable().scaledToFill()
+                    .frame(width: area.size.width, height: area.size.height * 0.4, alignment: .top)
+                    .clipped().opacity(0.48)
+                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
+            }.frame(width: area.size.width, height: area.size.height).clipped()
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
 
 struct DivePressStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -74,11 +97,12 @@ struct DiveView: View {
     var body: some View {
         ZStack {
             if session.mode == .live {
-                LiveView(session: session)
+                LiveView(session: session).transition(.opacity)
             } else {
-                phone
+                phone.transition(.opacity)
             }
         }
+        .animation(reduceMotion || scenePhase != .active ? nil : .easeOut(duration: 0.18), value: session.mode)
         #if DEBUG && targetEnvironment(simulator)
         .task { await simulatorSmoke(session) }
         #endif
@@ -99,7 +123,7 @@ struct DiveView: View {
                         HStack(spacing: 7) {
                             ScubadiveAvatar(size: 32)
                             ViewThatFits(in: .horizontal) {
-                                Text("Scubadive").font(.title2.bold()).tracking(-0.7).fixedSize()
+                                Text("scubadive").font(.custom("BricolageGrotesque-96ptExtraBold", size: 26)).tracking(-0.7).fixedSize()
                                 Text("Scubadive").font(.headline).fixedSize()
                                 Color.clear.frame(width: 0, height: 0).accessibilityHidden(true)
                             }
@@ -109,7 +133,7 @@ struct DiveView: View {
                             Button { session.openLive() } label: {
                                 Label("Live", systemImage: "waveform")
                                     .font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44)
-                                    .background(.black.opacity(0.24), in: Capsule())
+                                    .background(.white, in: Capsule())
                             }
                             .layoutPriority(1)
                             .disabled(!session.canOpenLive)
@@ -133,7 +157,7 @@ struct DiveView: View {
                     default: controls(width: min(proxy.size.width, 650), height: proxy.size.height)
                     }
                     if !session.message.isEmpty {
-                        Text(session.message).font(.callout).foregroundStyle(.white.opacity(0.9))
+                        Text(session.message).font(.callout).foregroundStyle(deep.opacity(0.9))
                     }
                     if session.phase != .idle {
                         Spacer(minLength: 0)
@@ -149,21 +173,7 @@ struct DiveView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background {
-            GeometryReader { proxy in
-                Image("Ocean").resizable().scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height)
-                    .clipped()
-                    .overlay(LinearGradient(stops: [
-                        .init(color: deep.opacity(0.88), location: 0),
-                        .init(color: deep.opacity(0.65), location: 0.11),
-                        .init(color: .clear, location: 0.27),
-                        .init(color: .black.opacity(0.55), location: 1)
-                    ], startPoint: .top, endPoint: .bottom))
-            }
-            .background(deep)
-            .ignoresSafeArea()
-        }
+        .background { DiveSea() }
         .allowsHitTesting(!fullscreen)
         .accessibilityHidden(fullscreen)
         .overlay {
@@ -179,7 +189,7 @@ struct DiveView: View {
                 position = ScreenPosition()
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(deep)
         .buttonStyle(.plain)
         .sheet(isPresented: $scanning) {
             NavigationStack {
@@ -285,7 +295,7 @@ struct DiveView: View {
                     Image(systemName: "chevron.down").font(.caption.weight(.bold))
                 }
                 .padding(.horizontal, 18).frame(minHeight: 48)
-                .background(deep.opacity(0.85), in: Capsule())
+                .foregroundStyle(.white).background(deep, in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(0.35)))
             }
             .accessibilityHint("Includes background microphone settings and Unpair.")
@@ -304,7 +314,7 @@ struct DiveView: View {
             Label(disconnect ? "Disconnect" : session.phase == .pairing ? "Cancel" : "Unpair",
                   systemImage: disconnect ? "power" : "xmark.circle")
                 .padding(.horizontal, 18).frame(minHeight: 48)
-                .background(.black.opacity(0.18), in: Capsule())
+                .background(.white, in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(0.4)))
         }
         .accessibilityHint(disconnect ? "Stay paired without automatically reconnecting." : "")
@@ -315,7 +325,7 @@ struct DiveView: View {
             Label("Scubadive Live", systemImage: "waveform")
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(deep.opacity(0.85), in: Capsule())
+                .foregroundStyle(.white).background(deep, in: Capsule())
                 .overlay(Capsule().stroke(.white.opacity(0.35)))
         }
     }
@@ -325,7 +335,7 @@ struct DiveView: View {
             Image(systemName: "mic.slash.fill").font(.largeTitle).accessibilityHidden(true)
             Text("Disconnected").font(.title.bold())
             Text("Still paired. Your microphone stays off until you turn it on.")
-                .foregroundStyle(.white.opacity(0.88))
+                .foregroundStyle(deep.opacity(0.88))
             Button { session.reconnect() } label: {
                 Label("Reconnect", systemImage: "arrow.clockwise")
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
@@ -338,12 +348,12 @@ struct DiveView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(session.mode == .pairForLive ? "Pair your Mac" : "Your voice,\non your laptop.")
-                .font(.system(size: 46, weight: .semibold)).tracking(-2)
+                .font(.custom("BricolageGrotesque-96ptExtraBold", size: 46)).tracking(-2)
                 .minimumScaleFactor(0.7)
             Text(session.mode == .pairForLive
                  ? "On your Mac, open Scubadive → Phone. Choose WebRTC and Show pairing QR. Pairing won’t turn on your iPhone microphone."
                  : "Open Scubadive on your laptop. Scan its QR code to use your iPhone as a microphone.")
-                .font(.body).foregroundStyle(.white.opacity(0.88))
+                .font(.body).foregroundStyle(deep.opacity(0.88))
             Button {
                 Task {
                     guard DataScannerViewController.isSupported,
@@ -388,7 +398,7 @@ struct DiveView: View {
                 .privacySensitive()
                 .accessibilityLabel(session.code.map(String.init).joined(separator: " "))
             Text("Pair your iPhone").font(.title.bold())
-            Text("Enter these six digits on your laptop within one minute.").foregroundStyle(.white.opacity(0.85))
+            Text("Enter these six digits on your laptop within one minute.").foregroundStyle(deep.opacity(0.85))
             Text(session.partner).font(.footnote).lineLimit(2)
         }
     }
@@ -487,12 +497,12 @@ struct DiveView: View {
         HStack(spacing: 25) {
             Button { session.toggle() } label: {
                 ZStack {
-                    Circle().fill(live ? mint : .white)
+                    Circle().fill(live ? mint : deep)
                     if pending || !session.connected {
                         ProgressView().tint(deep).controlSize(.large)
                     } else {
                         Image(systemName: live ? "mic.fill" : "mic.slash.fill")
-                            .font(.system(size: size * 0.43)).foregroundStyle(deep)
+                            .font(.system(size: size * 0.43)).foregroundStyle(live ? deep : .white)
                     }
                 }
                 .frame(width: size, height: size)

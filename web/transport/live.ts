@@ -12,7 +12,7 @@ export function liveRelay(
   control?: NativeControl,
 ) {
   let closed = false, opening = false, ending = false;
-  let call: {workspaceID?:string; review?: LiveReview; seen?: string; reviewing: boolean; streaming: boolean} | undefined;
+  let call: {workspaceID?:string; frameEpoch:number; switching:boolean; away:boolean; review?: LiveReview; seen?: string; reviewing: boolean; streaming: boolean} | undefined;
 
   async function handle(request: RequestMessage & ({path:"/live"} | LiveControl)) {
     const {id,key:_,...command} = request;
@@ -29,7 +29,9 @@ export function liveRelay(
         const sdp = await authorize(command.live);
         if (!connected() || closed) return;
         if (typeof sdp !== "string" || !sdp.startsWith("v=0") || sdp.length >= 24576) return status(403);
-        if (mac) call = {reviewing:false,streaming:false};
+        // The phone measures the JSON body after escaping, including CRLFs.
+        if (new TextEncoder().encode(JSON.stringify({sdp})).length > 24 * 1024) return status(503);
+        if (mac) call = {reviewing:false,streaming:false,frameEpoch:0,switching:false,away:false};
         reply({id,status:200,live:{sdp}});
       } finally { opening = false; }
       return;
@@ -37,12 +39,14 @@ export function liveRelay(
     const active = call;
     if (!active || !control) return status(403);
     const frame = command.path === "/live/frame";
+    const epoch = active.frameEpoch;
     const end = command.path === "/live/end";
     if (end) {
       // Revoke first, before an outstanding image or review can come back.
       call = undefined;
       ending = true;
     } else if (frame) {
+      if (active.switching || active.away) return status(204);
       if (active.streaming) return status(409);
       active.streaming = true;
     } else {
@@ -50,6 +54,9 @@ export function liveRelay(
       if (command.path === "/live/workspace") {
         if (active.review || active.workspaceID !== command.workspaceID) return status(409);
         active.workspaceID = undefined;
+        // Fence captures and queued sends, even if the user moves back quickly.
+        active.frameEpoch++;
+        active.switching = true;
       }
       if ("nonce" in command && command.nonce !== active.review?.nonce) return status(409);
       if (command.path === "/live/preview" && !active.review?.preview) return status(409);
@@ -64,12 +71,14 @@ export function liveRelay(
       // Only the validated command crosses into Swift, never the bearer or ID.
       const result = await control(command);
       if (!connected() || closed || (!end && call !== active)) return;
+      if (frame && epoch !== active.frameEpoch) return status(204);
       if (!result || typeof result !== "object") return status(503);
       const {status:code,review,jpeg,canvas,canvasID,canvasCleared,workspaceID,away,canSwitch} = result as Record<string,unknown>;
       if (code === 410) call = undefined;
       if (typeof code !== "number" || !Number.isInteger(code)) return status(503);
       if (code >= 400 && code <= 599) return status(code);
       if (frame && code === 204) return status(204);
+      if (command.path === "/live/workspace" && code === 204) active.away = command.away;
       if (end || command.path === "/live/workspace" || command.path === "/live/decision") return status(code === 204 ? 204 : 503);
       if (code !== 200) return status(503);
       if (command.path === "/live/review") {
@@ -78,6 +87,9 @@ export function liveRelay(
         active.review = next;
         const message = {id,status:200,...(next && {review:next})};
         active.workspaceID = undefined;
+        // A move can also originate on the Mac.
+        if (active.away !== (away === true)) active.frameEpoch++;
+        active.away = away === true;
         if (validCanvasID(workspaceID) && typeof away === "boolean" && typeof canSwitch === "boolean") {
           if (canSwitch && !next) active.workspaceID = workspaceID;
           Object.assign(message,{workspaceID,away,canSwitch:!!active.workspaceID});
@@ -107,13 +119,17 @@ export function liveRelay(
       while (!picture(id,bytes)) {
         await new Promise(resolve=>setTimeout(resolve,25));
         if (closed || !connected() || call !== active) return;
+        if (frame && epoch !== active.frameEpoch) return status(204);
         if (performance.now() >= deadline) return status(503);
       }
       if (command.path === "/live/preview") active.seen = command.nonce;
     } finally {
       if (end) ending = false;
       else if (frame) active.streaming = false;
-      else active.reviewing = false;
+      else {
+        if (command.path === "/live/workspace") active.switching = false;
+        active.reviewing = false;
+      }
     }
   }
   return {handle, close() { closed = true; call = undefined; }};

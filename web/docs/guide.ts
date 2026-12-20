@@ -5,6 +5,7 @@ const results = document.querySelector<HTMLElement>("#results")!;
 const menu = document.querySelector<HTMLButtonElement>("#menu")!;
 const copy = document.querySelector<HTMLButtonElement>("#copy")!;
 let pages: Page[] | undefined;
+let loading = false;
 
 function toggleNav(show:boolean) {
   document.body.classList.toggle("open", show);
@@ -42,13 +43,16 @@ async function search() {
   toggleNav(false);
   if (!dialog.open) dialog.showModal();
   input.select();
+  if (loading) return;
   if (!pages) {
+    loading = true;
     results.textContent="Loading guides…";
     try {
       const response=await fetch("/docs/search.json");
       if (!response.ok) throw Error();
       pages=await response.json();
     } catch { results.textContent="Search unavailable. Browse the guides from the menu."; return; }
+    finally { loading = false; }
   }
   render();
 }
@@ -71,18 +75,26 @@ document.addEventListener("keydown",event=>{
   }
 });
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelector("kbd")!.textContent="Ctrl K";
+let copyAttempt = 0;
+let resetCopy: number | undefined;
 copy.onclick=async()=>{
+  const attempt = ++copyAttempt;
+  window.clearTimeout(resetCopy);
   try {
     const res=await fetch(document.querySelector<HTMLLinkElement>('link[type="text/markdown"]')!.href);
     if (!res.ok) throw Error();
-    await navigator.clipboard.writeText(await res.text());
+    const text = await res.text();
+    if (attempt !== copyAttempt) return;
+    await navigator.clipboard.writeText(text);
+    if (attempt !== copyAttempt) return;
     copy.textContent="Copied";
   } catch {
+    if (attempt !== copyAttempt) return;
     const selection=window.getSelection();
     selection?.selectAllChildren(document.querySelector("article")!);
     copy.textContent="Select Copy";
   }
-  window.setTimeout(()=>copy.textContent="Copy page",2000);
+  resetCopy = window.setTimeout(()=>copy.textContent="Copy page",2000);
 };
 const headings=Array.from(document.querySelectorAll("article h2"));
 const toc=Array.from(document.querySelectorAll("aside a"));

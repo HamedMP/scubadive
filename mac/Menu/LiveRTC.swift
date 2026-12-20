@@ -212,6 +212,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     private var onEvent: (@MainActor ([String: Any]) -> Void)?
     private var onFailure: (@MainActor (String) -> Void)?
 
+    private var rejectedTicket: (@MainActor () -> Void)?
     private var prepared: Task<RTCSessionDescription, Error>?
     private var configuration: Data?
     private var project: SHA256.Digest?
@@ -286,6 +287,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func connect(key: String, session: [String: Any],
+                 onTicketRejected: @escaping @MainActor () -> Void,
                  onEvent: @escaping @MainActor ([String: Any]) -> Void,
                  onFailure: @escaping @MainActor (String) -> Void) async throws {
         guard CGPreflightScreenCaptureAccess(), muted || AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
@@ -309,12 +311,13 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             configuration = nil
         }
         try Task.checkCancellation()
-        // Fallback is safe only before applying an answer. Never create a
-        // second session after the first connection might have activated.
+        // A missing ticket can use a standard offer. After applying one,
+        // never retry an ambiguous timeout or loss of connectivity.
         let answer: RTCSessionDescription
         if let ticket {
             diagnostic?("Instant Connect · prepared answer · channel 4")
             answer = ticket
+            rejectedTicket = onTicketRejected
         } else {
             guard peer == nil else { throw Failure("A Live connection is already open.") }
             diagnostic?("WebRTC · standard connection")
@@ -409,6 +412,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func startMedia(_ event: [String: Any]) {
         guard let pc = peer, !started, !ending else { return }
+        rejectedTicket = nil
         started = true
         diagnostic?("Video negotiated. Waiting for the first primary display frame.")
         startVideo(pc, initial: event)
@@ -557,6 +561,16 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return }
         if type == "session.started" { startMedia(event); return }
+        // An explicit server rejection can arrive on the negotiated channel
+        // after successful SDP exchange. Do not retry once media startup has
+        // begun, even while the first video frame is still in flight.
+        if type == "error", !started, !ending, let retry = rejectedTicket,
+           let error = event["error"] as? [String: Any], error["code"] as? String == "internal_error" {
+            diagnostic?("Instant Connect · internal_error before session.started · closing ticket")
+            close()
+            retry()
+            return
+        }
         if type == "session.closed" { stopMedia() }
         onEvent?(event)
     }
@@ -646,6 +660,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func close() {
+        rejectedTicket = nil
         prepared?.cancel()
         prepared = nil
         configuration = nil

@@ -17,6 +17,10 @@ import CoreImage
     }
 
     static func run() async {
+        // The serialized answer counts both the wrapper and escaped newlines.
+        let limit = "v=0\r\n" + String(repeating: "/", count: 24559)
+        precondition(PhoneLive.fitsPhoneReply(limit))
+        precondition(!PhoneLive.fitsPhoneReply(limit + "x"))
         let session = Session.shared
         guard session.dryRun, CommandLine.arguments.count == 3 else { exit(2) }
         let folder = URL(fileURLWithPath:CommandLine.arguments[2])

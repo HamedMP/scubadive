@@ -4,6 +4,8 @@
 	classes = {};
 	objectVersion = 77;
 	objects = {
+        A20000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = file; name = Bricolage.ttf; path = ../brand/Bricolage.ttf; sourceTree = SOURCE_ROOT; };
+        A20000000000000000000002 = {isa = PBXBuildFile; fileRef = A20000000000000000000001; };
 		D10000000000000000000001 = {
 			isa = PBXProject;
 			attributes = { LastUpgradeCheck = 1600; };
@@ -28,7 +30,7 @@
 		};
 		D10000000000000000000003 = {
 			isa = PBXGroup;
-			children = (D10000000000000000000006, D10000000000000000000007, D10000000000000000000019, D10000000000000000000004,);
+			children = (D10000000000000000000006, D10000000000000000000007, D10000000000000000000019, A20000000000000000000001, D10000000000000000000004,);
 			sourceTree = "<group>";
 		};
 		D10000000000000000000004 = {
@@ -61,7 +63,7 @@
 		};
 		D1000000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		D1000000000000000000000D = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D10000000000000000000013, D10000000000000000000017, D10000000000000000000018,); runOnlyForDeploymentPostprocessing = 0; };
-		D1000000000000000000000E = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (D1000000000000000000001A,); runOnlyForDeploymentPostprocessing = 0; };
+		D1000000000000000000000E = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (D1000000000000000000001A, A20000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
 		D10000000000000000000019 = {isa = PBXFileReference; lastKnownFileType = image.png; name = badge.png; path = ../web/shots/badge.png; sourceTree = SOURCE_ROOT; };
 		D1000000000000000000001A = {isa = PBXBuildFile; fileRef = D10000000000000000000019; };
 		D1000000000000000000000B = {

@@ -29,7 +29,7 @@ export function welcome(fragment,pair,saved) {
   const status = el("status");
   const form=el("confirm");
   const mobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
-  if (!native && !saved && location.pathname === "/" && (!mobile || location.search === "?explore") && el("homepage")) {
+  if (!native && !saved && location.pathname === "/" && el("homepage")) {
     document.body.classList.add("site");
     document.body.append(el("homepage").content);
     document.querySelector("header").hidden = true;
@@ -37,7 +37,6 @@ export function welcome(fragment,pair,saved) {
     tools.append(el("water"), el("motion"));
     void import("./home.ts").then(({openSite}) => openSite(fragment)).catch(() => {
       // Keep reading, download and pairing available if a deploy replaced this chunk.
-      document.querySelector("#surface canvas").hidden = true;
       for (const img of document.querySelectorAll("#site img[data-src]")) {
         img.loading = "lazy";
         img.src = img.dataset.src;

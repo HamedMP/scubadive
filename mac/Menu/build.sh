@@ -10,9 +10,16 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 app="target/release/Scubadive.app"
 bin="$app/Contents/MacOS"
 mkdir -p "$bin" "$app/Contents/Resources"
+rm -f "$bin/ScubadivePhone"
+if [[ ${SCUBADIVE_IPHONE:-0} == 1 ]]; then
+    cargo build --manifest-path mac/PhoneControl/Cargo.toml --target-dir target/iphone-control --locked --release
+    cp target/iphone-control/release/scubadive-iphone "$bin/ScubadivePhone"
+    codesign --force --sign - "$bin/ScubadivePhone"
+fi
 icons="target/release/Scubadive.iconset"
 mkdir -p "$icons"
-source_icon="ios/Scubadive/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+source_icon="brand/Mac.png"
+cp brand/{Pearl.png,Bricolage.ttf,Caustics.png,OFL.txt} "$app/Contents/Resources/"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$source_icon" --out "$icons/icon_${size}x${size}.png" >/dev/null
     sips -z "$((size*2))" "$((size*2))" "$source_icon" --out "$icons/icon_${size}x${size}@2x.png" >/dev/null

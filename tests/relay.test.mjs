@@ -337,3 +337,64 @@ test("paired workspace switches require current permission and never send a paus
   assert.equal(replies.at(-1).status,204);
   assert.equal(away,false);
 });
+
+test("Live answer fits the phone's encoded body limit, including escaping and UTF-8", async t=>{
+  const {hostBridge}=await relay();
+  let sdp;
+  const host=hostBridge(key,undefined,undefined,true,async ()=>sdp,async ()=>({status:204}));
+  t.after(()=>host.onClose());
+  const {request,replies}=connect(host);
+  const exact="v=0\r\n"+"/".repeat(24559);
+  assert.equal(Buffer.byteLength(JSON.stringify({sdp:exact})),24576);
+  for (const over of [exact+"x", exact+"xx", "v=0"+"\r\n".repeat(40)+"x".repeat(24477),
+    "v=0"+"é".repeat(12300), "v=0"+'"'.repeat(12300)]) {
+    sdp=over;
+    await request(1,{live:mac});
+    assert.deepEqual(replies.at(-1),{id:1,status:503});
+  }
+  // An oversized answer must not leave the relay attached to a phantom call.
+  sdp=exact;
+  await request(2,{live:mac});
+  assert.equal(replies.at(-1).live.sdp,exact);
+});
+
+for (const stage of ["capture","send"]) {
+  test("workspace move invalidates a delayed frame during "+stage, async t=>{
+    const {hostBridge}=await relay();
+    const waiting=Promise.withResolvers(), resume=Promise.withResolvers();
+    const workspaceID=review.nonce;
+    let busy=true, away=false;
+    const host=hostBridge(key,undefined,undefined,true,async ()=>"v=0 answer", async command=>{
+      if(command.path==="/live/review")return {status:200,workspaceID,away,canSwitch:true};
+      if(command.path==="/live/workspace"){away=command.away;return {status:204};}
+      if(command.path==="/live/frame"){
+        if(stage==="capture" && busy){waiting.resolve(); await resume.promise;}
+        return {status:200,jpeg};
+      }
+      throw Error("Unexpected request");
+    });
+    t.after(()=>host.onClose());
+    const replies=[],images=[];
+    const channel={readyState:"open",send(data){replies.push(JSON.parse(data))}};
+    host.onOpen(channel,{
+      get bufferedAmount(){waiting.resolve();return busy?65000:0;},
+      send(bytes){images.push(bytes)}
+    });
+    const send=(id,path,extra={})=>channel.onmessage({data:JSON.stringify({id,key,path,...extra})});
+    await send(1,"/live",{live:mac});
+    await send(2,"/live/review");
+    const frame=send(3,"/live/frame");
+    await waiting.promise;
+    await send(4,"/live/workspace",{workspaceID,away:true});
+    assert.deepEqual(replies.at(-1),{id:4,status:204});
+    busy=false;
+    resume.resolve();
+    await frame;
+    assert.deepEqual(replies.at(-1),{id:3,status:204});
+    assert.equal(images.length,0);
+    await send(5,"/live/review");
+    await send(6,"/live/workspace",{workspaceID,away:false});
+    await send(7,"/live/frame");
+    assert.equal(images.length,1);
+  });
+}

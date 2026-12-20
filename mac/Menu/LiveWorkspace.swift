@@ -19,6 +19,78 @@ private final class CanvasPanel: NSPanel {
     }
 }
 
+/// Covers exactly the primary display used for Mac video, including its
+/// nonzero origin. The underlying application keeps keyboard and mouse input.
+@MainActor private final class DrawingOverlay: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    private let host = NSHostingView(rootView: CanvasSketch(marks: [], fullDisplay: true))
+    private var reveal: Task<Void, Never>?
+    private var target: [LiveCanvas.Mark] = []
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false
+        isReleasedWhenClosed = false
+        ignoresMouseEvents = true
+        hidesOnDeactivate = false
+        isExcludedFromWindowsMenu = true
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        animationBehavior = .none
+        level = .floating
+        host.sizingOptions = []
+        contentView = host
+        NotificationCenter.default.addObserver(self, selector: #selector(fitDisplay),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
+    @objc private func fitDisplay() {
+        guard let screen = NSScreen.screens.first(where: {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == CGMainDisplayID()
+        }) else { dismissInk(); return }
+        if frame != screen.frame { setFrame(screen.frame, display: true) }
+    }
+
+    func dismissInk() {
+        reveal?.cancel()
+        target = []
+        host.rootView = CanvasSketch(marks: [], fullDisplay: true)
+        orderOut(nil)
+    }
+
+    func paint(_ marks: [LiveCanvas.Mark]) {
+        guard !marks.isEmpty else { dismissInk(); return }
+        if isVisible && marks == target { return }
+        reveal?.cancel()
+        target = marks
+        fitDisplay()
+        guard !target.isEmpty else { return }
+        let previous = host.rootView.marks
+        let start = marks.starts(with: previous) ? previous.count : 0
+        // Some transports deliver a complete batch in one event. Reveal it
+        // in order, within half a second, without delaying the tool result.
+        let remaining = marks.count - start
+        let animate = remaining > 1 && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        host.rootView = CanvasSketch(marks: animate ? Array(marks.prefix(start + 1)) : marks, fullDisplay: true)
+        if !isVisible { orderFrontRegardless() }
+        guard animate else { return }
+        let stride = max(1, (remaining + 23) / 24)
+        reveal = Task { [weak self] in
+            var shown = start + 1
+            while shown < marks.count {
+                do { try await Task.sleep(for: .milliseconds(20)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                shown = min(shown + stride, marks.count)
+                self.host.rootView = CanvasSketch(marks: Array(marks.prefix(shown)), fullDisplay: true)
+            }
+        }
+    }
+}
+
 /// The note and the browser belong to Scubadive. Presenting either must not
 /// activate another application or send keyboard events to the foreground.
 @MainActor final class LiveWorkspace: NSObject, ObservableObject {
@@ -26,6 +98,34 @@ private final class CanvasPanel: NSPanel {
     @Published private(set) var canvas: LiveCanvas?
     @Published private(set) var restoreFrame: NSRect?
     private var note: NSPanel?
+    private var ink: DrawingOverlay?
+    private var onDisplay = false
+    private var previewing = false
+
+    private func paint(_ marks: [LiveCanvas.Mark]) {
+        if ink == nil { ink = DrawingOverlay() }
+        ink?.paint(marks)
+    }
+
+    func preview(_ page: LiveCanvas) {
+        guard page.drawingOnly, !backgrounded, !separate, note?.attachedSheet == nil else { return }
+        previewing = true
+        paint(page.drawing)
+    }
+
+    func cancelPreview() {
+        guard previewing else { return }
+        previewing = false
+        if onDisplay, !separate, !backgrounded, let canvas { paint(canvas.drawing) }
+        else { ink?.dismissInk() }
+    }
+
+    func resumeCanvas() {
+        guard onDisplay, let canvas else { show(); return }
+        if separate { restoreNote = true; return }
+        backgrounded = false
+        paint(canvas.drawing)
+    }
     private var page: NSPanel?
     private var browser: LiveBrowser?
     private var backgrounded = false
@@ -37,10 +137,11 @@ private final class CanvasPanel: NSPanel {
 
     func separateScreen() -> Bool {
         guard !separate, note?.attachedSheet == nil else { return false }
+        cancelPreview()
         separate = true
         restoreNote = canvasVisible
         restoreReader = page?.isVisible == true
-        if restoreNote { note?.orderOut(nil) }
+        if restoreNote { note?.orderOut(nil); ink?.dismissInk() }
         page?.orderOut(nil)
         refreshReader()
         return true
@@ -64,20 +165,32 @@ private final class CanvasPanel: NSPanel {
         snapshot?.cancel()
         readerImage = nil
         if restoreReader { page?.orderFrontRegardless() }
-        if restoreNote && canvas != nil { show() }
+        if restoreNote && canvas != nil { resumeCanvas() }
     }
 
     private(set) var pageID = UUID()
-    var canvasVisible: Bool { note?.isVisible == true }
+    var canvasVisible: Bool { note?.isVisible == true || ink?.isVisible == true }
 
     func present(_ value: LiveCanvas, appending: Bool = false) {
         if !appending { pageID = UUID() }
+        previewing = false
         canvas = value
+        onDisplay = value.drawingOnly && note?.attachedSheet == nil
+        if onDisplay { note?.orderOut(nil) } else { ink?.dismissInk() }
         if separate { restoreNote = true }
-        else if !backgrounded { show(fitContent: true) }
+        else if !backgrounded {
+            if onDisplay { paint(value.drawing) }
+            else { show(fitContent: true) }
+        }
     }
 
-    func show() { show(fitContent: false) }
+    // Opening Canvas manually switches to the editable copy for pen and SVG export.
+    func show() {
+        previewing = false
+        ink?.dismissInk()
+        onDisplay = false
+        show(fitContent: false)
+    }
 
     private func show(fitContent: Bool) {
         if separate { restoreNote = true; return }
@@ -147,6 +260,8 @@ private final class CanvasPanel: NSPanel {
     }
 
     func hide() {
+        previewing = false
+        ink?.dismissInk()
         restoreNote = false
         backgrounded = true
         note?.orderOut(nil)
@@ -188,6 +303,10 @@ private final class CanvasPanel: NSPanel {
     }
 
     func clear() {
+        previewing = false
+        onDisplay = false
+        ink?.dismissInk()
+        ink = nil
         canvas = nil
         restoreFrame = nil
         if let note, let sheet = note.attachedSheet { note.endSheet(sheet, returnCode: .cancel) }
@@ -223,6 +342,10 @@ private final class CanvasPanel: NSPanel {
     func showBrowser() { if !separate { browse().web.window?.orderFrontRegardless() } }
 
     func endCall() {
+        previewing = false
+        onDisplay = false
+        ink?.dismissInk()
+        ink = nil
         separate = false
         snapshot?.cancel()
         snapshot = nil
