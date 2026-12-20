@@ -23,6 +23,56 @@ private final class InputProbeView: NSView {
 }
 
 extension LiveDesktop {
+    fileprivate static func probeBoard() throws {
+        // AX identities only. All attributes and ancestry are synthetic.
+        let window = AXUIElementCreateApplication(101)
+        let page = AXUIElementCreateApplication(102)
+        let other = AXUIElementCreateApplication(103)
+        let piece = AXUIElementCreateApplication(104)
+        let square = AXUIElementCreateApplication(105)
+        func bind(_ url: String = "https://www.chess.com/play/computer", role: String = "AXGroup",
+                  dialog: Bool = false, differentPage: Bool = false) -> BoardTarget? {
+            BoardTarget.bind(piece, square, window: window, read: { item, key in
+                switch key {
+                case kAXRoleAttribute:
+                    if CFEqual(item, piece) { return "AXImage" as NSString }
+                    if CFEqual(item, square) { return role as NSString }
+                    return "AXWebArea" as NSString
+                case kAXSubroleAttribute where dialog: return "AXDialog" as NSString
+                case "AXURL": return url as NSString
+                default: return nil
+                }
+            }, child: { item, _ in
+                if CFEqual(item, piece) { return page }
+                if CFEqual(item, square) { return differentPage ? other : page }
+                return window
+            })
+        }
+        let target = bind()
+        precondition(target != nil && target == bind() && target != bind("https://www.chess.com/game"))
+        precondition(bind("https://lichess.org/analysis") != nil && bind(differentPage: true) == nil)
+        precondition(bind(dialog: true) == nil && bind(role: "AXTextField") == nil && bind(role: "AXLink") == nil)
+        precondition(bind("https://chess.com.example.org") == nil && bind("http://chess.com") == nil)
+
+        let rect = CGRect(x: 0, y: 0, width: 1500, height: 1000)
+        let display = Desktop(display: 1, bounds: rect, pixelsWide: 3000, pixelsHigh: 2000, front: getpid())
+        let view = Frame(desktop: display, width: 1000, height: 1000, taken: .now)
+        let path = [["x":660,"y":862], ["x":596,"y":667]]
+        func drag(_ kind: String = "drag", keys: [String] = [], via: [[String:Int]] = []) throws -> Command {
+            try parse([["type":kind, "keys":keys, "path":[path[0]] + via + [path[1]]]], frame: view)[0]
+        }
+        let move = try drag()
+        precondition(move.point == CGPoint(x: 990, y: 862))
+        precondition(BoardTarget.destination(move) == CGPoint(x: 894, y: 667))
+        let excluded = try [drag("middle_drag"), drag(keys: ["shift"]), drag(via: [["x":600,"y":800]])]
+        precondition(excluded.allSatisfy { BoardTarget.destination($0) == nil })
+        let speed = PointerSpeed.normal
+        precondition(speed.approachTime(distance: 900, board: true) <= 0.08)
+        precondition(speed.boardDuration(steps: 28) == .milliseconds(140))
+        precondition(PointerSpeed.fast.boardDuration(steps: 28) == .milliseconds(80))
+        print("PASS single video drag, same chess document, scaled endpoints and motion budget")
+    }
+
     fileprivate static func probeInput() throws {
         let rect = CGRect(x: 0, y: 0, width: 640, height: 480)
         let desktop = Desktop(display: 1, bounds: rect, pixelsWide: 1280, pixelsHigh: 960, front: getpid())
@@ -86,6 +136,7 @@ extension LiveDesktop {
         precondition(yields == 1)
         print("PASS mouse movement yields, ignores self and stops monitoring at session end")
         try LiveDesktop.probeInput()
+        try LiveDesktop.probeBoard()
         try await LiveDesktop.testPage()
     }
 }

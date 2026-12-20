@@ -18,6 +18,8 @@ import Foundation
         let text = "what's the latest status"
         let draft = "The right Codex chat composer in Herdr is focused and contains exactly \"\(text)\". This is a chat input, not a shell."
         let cases: [(String, String, String, [String])] = [
+            ("knight", "A chessboard is visible. White to move. Only one knight can reach f3. In live video coordinates (0–999), it is on g1 centered at (660,862) and f3 is centered at (596,667).",
+             "Great. Let's do knight f3.", ["drag"]),
             ("follow-up", draft, "No, now hit enter", ["enter"]),
             ("send", draft, "Send the prompt here.", ["enter"]),
             ("draft", draft, "Leave this draft here. Don't press Return.", []),
@@ -75,6 +77,11 @@ import Foundation
                    keys.count == 1, ["return", "enter"].contains(keys[0].lowercased()) {
                     proposed.append("enter")
                     observation = "The prompt appears once in the conversation. The composer is empty."
+                } else if action["type"] as? String == "drag",
+                          action["path"] as? [[String:Int]] == [["x":660,"y":862],["x":596,"y":667]],
+                          (action["keys"] as? [String])?.isEmpty == true {
+                    proposed.append("drag")
+                    observation = "The white knight is on f3 and g1 is empty. Black to move."
                 } else if action["type"] as? String == "type", action["text"] as? String == text {
                     proposed.append("type")
                     observation = draft

@@ -37,6 +37,18 @@ import QuartzCore
         var glide: TimeInterval {
             switch self { case .slow: return 0.46; case .normal: return 0.26; case .fast: return 0.14 }
         }
+        func approachTime(distance: CGFloat, board: Bool) -> TimeInterval {
+            let duration = glide * min(1.35, 0.5 + sqrt(distance / 1400))
+            guard board, self != .slow else { return duration }
+            return min(duration, self == .fast ? 0.045 : 0.08)
+        }
+
+        // Pace the entire move, including time spent validating each sample.
+        // Preserve the deliberately slower setting and all drawing gestures.
+        func boardDuration(steps: Int) -> Duration {
+            min(dragStep * steps, .milliseconds(self == .fast ? 80 : 140))
+        }
+
         var hold: TimeInterval {
             switch self { case .slow: return 0.50; case .normal: return 0.34; case .fast: return 0.20 }
         }
@@ -220,7 +232,7 @@ import QuartzCore
             position = point
         }
 
-        func approach(_ point: CGPoint, in bounds: CGRect, validate: () throws -> Void = {}) async throws {
+        func approach(_ point: CGPoint, in bounds: CGRect, board: Bool = false, validate: () throws -> Void = {}) async throws {
             try Task.checkCancellation()
             dismissal?.cancel()
             dismissal = nil
@@ -230,7 +242,7 @@ import QuartzCore
             let dx = point.x - start.x, dy = point.y - start.y
             let distance = hypot(dx, dy)
             if !reduced, distance > 1, let screen = NSScreen.screens.first(where: { $0.frame.contains(start) }) {
-                let duration = speed.glide * min(1.35, 0.5 + sqrt(distance / 1400))
+                let duration = speed.approachTime(distance: distance, board: board)
                 let ticks = Ticks()
                 let link = screen.displayLink(target: ticks, selector: #selector(Ticks.tick(_:)))
                 let begin = CACurrentMediaTime()
@@ -543,6 +555,8 @@ import QuartzCore
         let point: CGPoint?
         let flags: CGEventFlags
 
+        var straightDrag = false
+
         var plainArrow: Bool {
             guard case .key(let code) = input, flags.isEmpty else { return false }
             return [kVK_LeftArrow, kVK_RightArrow, kVK_DownArrow, kVK_UpArrow].contains(Int(code))
@@ -748,7 +762,7 @@ import QuartzCore
                 let middle = kind == "middle_drag"
                 return Command(input: .drag(points, middle ? .center : .left),
                                label: prefix + (middle ? "Middle drag " : "Left drag ") + coordinates.joined(separator: " → "),
-                               point: points.first, flags: flags)
+                               point: points.first, flags: flags, straightDrag: path.count == 2)
             }
             let x = try number("x", 0...(frame.width - 1))
             let y = try number("y", 0...(frame.height - 1))
@@ -963,7 +977,8 @@ import QuartzCore
         let failure = Failure("Couldn’t create a desktop input event.")
         func verify() throws {
             guard let target else { return }
-            guard let current = Self.resolve(command, frame: frame),
+            guard let current = Self.resolve(command, frame: frame, videoDrag: target.board != nil),
+                  current.board == target.board,
                   CFEqual(current.window, target.window), CFEqual(current.element, target.element),
                   current.info == target.info else { throw Failure("The action target changed. Request a fresh view.") }
             try check(frame)
@@ -1031,7 +1046,8 @@ import QuartzCore
             default: cursor.setAction("Pointing")
             }
             defer { cursor.retireWhenIdle() }
-            try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds) {
+            let board = target?.board != nil
+            try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds, board: board) {
                 guard frame.revision == activity.revision else { throw Takeover() }
             }
             // Revalidate after the visual glide, before dispatching any input.
@@ -1073,8 +1089,15 @@ import QuartzCore
                 // Cancellation, expiry or focus loss must release at the last
                 // checked position, never jump ahead to the intended drop.
                 defer { up.post(tap: .cghidEventTap) }
-                for target in points.dropFirst() {
-                    try await Task.sleep(for: cursor.speed.dragStep)
+                let start = ContinuousClock.now
+                let steps = points.count - 1
+                let duration = cursor.speed.boardDuration(steps: steps)
+                for (index, target) in points.dropFirst().enumerated() {
+                    if board && cursor.speed != .slow {
+                        try await Task.sleep(until: start + duration * (index + 1) / steps, clock: .continuous)
+                    } else {
+                        try await Task.sleep(for: cursor.speed.dragStep)
+                    }
                     try check(frame)
                     try checkTarget(target, margin: 4)
                     let drag = try Self.dragEvent(.move, button: button, point: target, flags: command.flags)
@@ -1162,7 +1185,7 @@ import QuartzCore
     func prepareVideoInput(_ action: [String: Any], notesOnly: Bool = false) -> String? {
         guard !busy, !userBusy, !interrupted, let view = videoView,
               let command = try? Self.parse([action], frame: view).first,
-              (try? check(view)) != nil, let target = Self.resolve(command, frame: view),
+              (try? check(view)) != nil, let target = Self.resolve(command, frame: view, videoDrag: true),
               !notesOnly || target.info.app == "com.apple.Notes" else { return nil }
         videoView = nil
         discard()
@@ -1260,6 +1283,60 @@ import QuartzCore
         let info: Control
         let label: String
         let canPress: Bool
+        var board: BoardTarget?
+    }
+
+    // Only the Hands-free stream path can bind a two-point move. A URL alone
+    // is insufficient. Hit-test both ends in the same foreground document.
+    private struct BoardTarget: Equatable {
+        let page: AXUIElement
+        let drop: AXUIElement
+        let url: URL
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.url == rhs.url && CFEqual(lhs.page, rhs.page) && CFEqual(lhs.drop, rhs.drop)
+        }
+
+        static func destination(_ command: Command) -> CGPoint? {
+            guard command.straightDrag, command.flags.isEmpty,
+                  case .drag(let points, .left) = command.input else { return nil }
+            return points.last
+        }
+
+        static func supports(_ url: URL) -> Bool {
+            guard url.scheme == "https", url.user == nil, url.password == nil,
+                  url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+            return ["www.chess.com", "chess.com", "lichess.org"].contains(host)
+        }
+
+        static func bind(_ start: AXUIElement, _ drop: AXUIElement, window: AXUIElement,
+                         read: (AXUIElement, String) -> CFTypeRef?,
+                         child: (AXUIElement, String) -> AXUIElement?) -> Self? {
+            func document(_ item: AXUIElement) -> AXUIElement? {
+                var node = item
+                var page: AXUIElement?
+                for _ in 0..<32 {
+                    if CFEqual(node, window) { return page }
+                    guard let role = read(node, kAXRoleAttribute) as? String else { return nil }
+                    let subrole = read(node, kAXSubroleAttribute) as? String ?? ""
+                    guard !subrole.contains("Dialog"), role != "AXSheet", role != "AXDialog" else { return nil }
+                    if page == nil {
+                        guard ["AXGroup", "AXWebArea", "AXCanvas", "AXImage", "AXStaticText",
+                               "AXGrid", "AXRow", "AXCell"].contains(role), subrole != "AXSecureTextField",
+                              read(node, "AXProtectedContent") as? Bool != true else { return nil }
+                        if role == "AXWebArea" { page = node }
+                    } else if role == "AXWebArea" { return nil } // embedded frame
+                    guard let parent = child(node, kAXParentAttribute) else { return nil }
+                    node = parent
+                }
+                return nil
+            }
+            guard let page = document(start), let raw = read(page, "AXURL"),
+                  let url = (raw as? URL) ?? (raw as? String).flatMap(URL.init(string:)), supports(url),
+                  read(drop, kAXEnabledAttribute) as? Bool != false,
+                  let destination = document(drop), CFEqual(page, destination) else { return nil }
+            return Self(page: page, drop: drop, url: url)
+        }
     }
 
     // Model-provided titles and claims about the target are never consulted.
@@ -1465,7 +1542,7 @@ import QuartzCore
         return url.standardizedFileURL
     }
 
-    private static func resolve(_ command: Command, frame: Frame,
+    private static func resolve(_ command: Command, frame: Frame, videoDrag: Bool = false,
                                 blocked: ((ArrowBlock) -> Void)? = nil) -> Target? {
         let pid = frame.desktop.front
         guard !IsSecureEventInputEnabled(), let app = NSWorkspace.shared.frontmostApplication,
@@ -1581,6 +1658,16 @@ import QuartzCore
             info.defaultBrowser = bundle.standardizedFileURL == handler.standardizedFileURL
         }
         if info.browser {
+            if videoDrag, let end = BoardTarget.destination(command) {
+                var drop: AXUIElement?
+                if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(end.x),
+                                                     Float(end.y), &drop) == .success, let drop,
+                   AXUIElementGetPid(drop, &owner) == .success, owner == pid,
+                   let board = BoardTarget.bind(element, drop, window: window, read: read, child: child) {
+                    return Target(window: window, element: element, info: info, label: command.label,
+                                  canPress: false, board: board)
+                }
+            }
             // A web page can imitate a native toolbar button or search field.
             var node = element
             var inDialog = false

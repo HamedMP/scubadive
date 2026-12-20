@@ -1466,6 +1466,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                       stop("Invalid tool event. Live stopped.")
                       return
                   }
+                  if wire.videoInput {
+                      recoverTool(id, reason: "No input dispatched. Correct the arguments. Use frame_id 0 on live video. For a shortcut use one keypress with all modifiers and one key.")
+                      return
+                  }
                   recoverTool(id, reason: wire.desktop
                       ? "No input dispatched. Correct the arguments. For shortcuts request screenshot alone with frame_id 0, then keypress with all modifiers and one key on the returned frame."
                       : "Unsupported tool or arguments. No action was taken. Do not repeat this call.")
@@ -1585,8 +1589,8 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             // A standalone wait requests a fresh view without desktop input.
             let wait = actions.count == 1 && actions[0].count == 1 && actions[0]["type"] as? String == "wait"
             if wait { try await Task.sleep(for: .milliseconds(500)) }
-            // Never execute coordinates guessed from the video or an old frame.
-            // Send a fresh image instead, and require a new, reviewed proposal.
+            // Stream coordinates need a current, independently verified target.
+            // Otherwise return a fresh image without dispatching the proposal.
             var takeover = desktop.interrupted || desktop.userBusy
             var applied = false
             let current = frameID > 0 && frameID == snapshotID && (desktop.expires ?? .now) > .now
@@ -1611,7 +1615,10 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             }
             if wire.videoInput, handsFree, rtc != nil, frameID == 0, direct == nil, !takeover,
                !arrows, !semanticTab, !wait, kind != "screenshot", actions.count == 1 {
+                let start = ContinuousClock.now
                 direct = desktop.prepareVideoInput(actions[0])
+                let route = direct == nil ? "refresh without input" : "direct"
+                history.diagnostic("Video target · " + route + " · " + String(milliseconds(since: start)) + " ms")
             }
             if (current || direct != nil) && !takeover {
                 do {
@@ -1627,7 +1634,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                             "reason": "Not approved. Stop this task. Do not retry or use a different tool."])
                     }
                     LiveAnnotation.clear()
+                    let dispatch = ContinuousClock.now
                     try await desktop.execute(actions)
+                    history.diagnostic("Desktop dispatch · " + String(milliseconds(since: dispatch)) + " ms")
                     applied = true
                     history.add(.result, "Desktop input dispatched")
                     if direct != nil, wire.videoInput, !desktop.userBusy, kind == "keypress",

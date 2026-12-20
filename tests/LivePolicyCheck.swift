@@ -59,12 +59,17 @@ struct LivePolicyCheck {
                 let newNote = try accepts("mac_desktop", ["frame_id":0, "actions":[key]])
                 let twice = try accepts("mac_desktop", ["frame_id":0, "actions":[key,key]])
                 precondition(screenshot == (!phone && !video) && newNote == video && !twice)
+                let drag: JSON = ["type":"drag", "keys":[String](), "path":[["x":660,"y":862],["x":596,"y":667]]]
+                let move = try accepts("mac_desktop", ["frame_id":0, "actions":[drag]])
+                let repeatMove = try accepts("mac_desktop", ["frame_id":0, "actions":[drag,drag]])
+                precondition(move == video && !repeatMove)
                 let enter: JSON = ["type":"keypress", "keys":["enter"]]
                 let immediate = try accepts("mac_desktop", ["frame_id":0, "actions":[enter]])
                 let afterDraft = try accepts("mac_desktop", ["frame_id":1, "actions":[enter]])
                 precondition(immediate == video && afterDraft == !phone)
                 if video {
                     let instructions = executor["instructions"] as! String
+                    precondition(instructions.contains("one drag with two points"))
                     precondition(instructions.contains("frame_id=N") && instructions.contains("even Enter"))
                     precondition(!instructions.contains("one action at a time with frame_id 0"))
                     precondition(instructions.utf8.count <= 4000)

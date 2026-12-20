@@ -507,7 +507,7 @@ struct LiveBehavior {
         if desktop {
             voice.append("""
             Target the active app’s active tab. Ignore Canvas unless requested. Use current video, never old video on a separate screen. Delegate keys in order with modifiers and repeats. Pass explicit send or Return instructions. “Type what’s new and hit Enter” means type the question and submit once, not answer it.
-            For games preserve stop conditions. On explicit restart delegate the full restart including game confirmation. If you asked about restarting, carry a clear yes forward.
+            Delegate the caller’s move immediately, even during commentary. Preserve game stop conditions. On explicit restart delegate the full restart including game confirmation. If you asked about restarting, carry a clear yes forward.
             """)
             backend.append("""
             Work in the active app’s active tab unless directed elsewhere. Respect the specified pane. Use visible labels, menus and search to find missing controls. After takeover inspect current focus and resume only unfinished steps.
@@ -518,7 +518,7 @@ struct LiveBehavior {
             Batch up to eight plain arrows. Never type moves as text. For autoplay inspect each result. A request to play or move alone never authorizes a restart. Only on explicit restart inspect the board, open New Game if needed, click Start New Game once if prompted and verify.
             """)
             if videoInput && !fromPhone {
-                backend.append("Start at frame_id 0 on live video. Use one action per call except arrow batches. When a result gives frame_id=N, use N and its pixels for the next action, even Enter. No input dispatched means the step is still pending.")
+                backend.append("Start at frame_id 0 on live video. On a visible chessboard make the requested move immediately in one drag with two points, piece center to target center. Skip wait. Verify the result. Use one action per call except arrow batches. When a result gives frame_id=N, use N and its pixels for the next action, even Enter. No input dispatched means the step is still pending.")
             } else {
                 if mode.approvals.usesTargetChecks {
                     backend.append("At frame_id 0 send plain web arrows, next_tab, previous_tab or one tab chord directly.")
