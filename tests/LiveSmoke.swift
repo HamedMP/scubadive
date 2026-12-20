@@ -225,6 +225,17 @@ import CryptoKit
 
     static func main() throws {
         try checkKeychain()
+        for line in ["Working…", "Checking.", "[done]", "On it.", "Playing e4.", "Opening Chess.com.",
+                     "Switching back to chess now.", "Showing the application switcher.", "Sending that prompt to the right pane."] {
+            try check(LiveProtocol.visibleReply(line).isEmpty && LiveProtocol.visibleReply(line, streaming: true).isEmpty,
+                      "Unexpected progress line: " + line)
+        }
+        for line in ["Go", "On", "Playing e4 controls d5.", "Opening Notes failed.", "Checking failed.", "Sending failed.", "Opening denied.",
+                     "I couldn’t send it.", "Which tab?", "Done. Should I close it?", "Your next move is c3."] {
+            try check(LiveProtocol.visibleReply(line) == line && LiveProtocol.visibleReply(line, streaming: true) == line,
+                      "Lost a reply: " + line)
+        }
+        print("PASS quiet captions preserve answers, errors and questions")
         try check(LiveProtocol.sideband("live_123")?.path == "/v1/live/sessions/live_123/attach", "Control connection")
         try check(LiveProtocol.sideband("../other") == nil && LiveProtocol.sideband("a?b") == nil, "Reject malformed session identifiers")
         let screen = CGRect(x: 0, y: 0, width: 1800, height: 1169)

@@ -1180,6 +1180,7 @@ import QuartzCore
         videoView = Frame(desktop: current, width: 1000, height: 1000, taken: .now, revision: activity.revision)
     }
 
+    static let switchApp: [String: Any] = ["type": "keypress", "keys": ["command", "tab"]]
     static let newNote: [String: Any] = ["type": "keypress", "keys": ["command", "n"]]
 
     func prepareVideoInput(_ action: [String: Any], notesOnly: Bool = false) -> String? {

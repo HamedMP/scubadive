@@ -7,7 +7,7 @@ struct LiveDirections {
     // Keep destinations fixed. No URL, path, or text supplied by the
     // transcript can reach LaunchServices through this shortcut.
     enum Shortcut: String {
-        case notes, newNote, browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
+        case notes, newNote, switchApp, browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
 
         var tab: Bool { [.nextTab, .previousTab, .optionDown, .optionUp].contains(self) }
 
@@ -28,6 +28,8 @@ struct LiveDirections {
                 self = .notes
             } else if phrase.wholeMatch(of: #/(?:(?:make|open|create|start) (?:a )?)?new note(?: in (?:apple )?notes)?/#) != nil {
                 self = .newNote
+            } else if phrase.wholeMatch(of: #/(?:press |use |show the application switcher with )?(?:command|cmd)[ +\-]+tab/#) != nil {
+                self = .switchApp
             } else if phrase.wholeMatch(of: #/(?:(?:go to|switch to|show) (?:the )?)?(?:next|another) (?:browser )?tab/#) != nil {
                 self = .nextTab
             } else if phrase.wholeMatch(of: #/(?:(?:go (?:back )?to|switch to|show) (?:the )?)?previous (?:browser )?tab/#) != nil {

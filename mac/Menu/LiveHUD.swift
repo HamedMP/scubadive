@@ -493,10 +493,6 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     }
 }
 
-private func working(_ status: String) -> Bool {
-    status == "Your turn" || status.hasPrefix("Working") || status.hasPrefix("Sharing")
-}
-
 private func controlWidth(sharing: Bool) -> CGFloat { sharing ? 436 : 278 }
 
 // Deterministic 440 × 186 pt composition for offline rendering. Runtime panels
@@ -549,7 +545,7 @@ private struct LiveControls: View {
 
     var body: some View {
         BadgeControls(muted: live.muted, status: live.status, allowDesktop: live.allowDesktop,
-                      connecting: live.phase != .talking,
+                      connecting: live.phase != .talking, busy: live.working || live.status == "Your turn",
                       quietReplies: live.quietReplies, onSpeaker: { live.quietReplies.toggle() },
                       onMute: { live.toggleMute() }, onStop: { live.stop() },
                       onType: {})
@@ -606,9 +602,8 @@ private struct FloatingComposer: View {
 
     private var status: String {
         if live.phase != .talking { return "Connecting…" }
-        if live.iPhone != nil { return live.working ? "iPhone · Working" : "iPhone" }
+        if live.iPhone != nil { return "iPhone" }
         if live.status == "Your turn" || live.status == "Playing 2048" { return live.status }
-        if live.working { return "Working…" }
         return live.muted ? "Muted" : "Talk or type"
     }
 
@@ -630,7 +625,7 @@ private struct FloatingComposer: View {
 
     private var textInput: some View {
         HStack(spacing: 6) {
-            TextField("Message", text: $draft, prompt: Text(live.canSubmitText ? "Type a message" : status)
+            TextField("Message", text: $draft, prompt: Text(live.phase == .talking ? "Type a message" : status)
                           .foregroundColor(.white.opacity(0.76)))
                 .textFieldStyle(.plain).focused($focused)
                 .font(.system(size: 17)).padding(.leading, 19)
@@ -673,7 +668,7 @@ private struct FloatingComposer: View {
     private var handoffStatus: String {
         if live.phase == .connecting { return "Starting…" }
         if live.writing { return "Writing…" }
-        return live.working ? "Working…" : "Ask…"
+        return "Ask…"
     }
 
     private var sharingStatus: String {
@@ -926,6 +921,7 @@ private struct BadgeControls: View {
     let status: String
     let allowDesktop: Bool
     var connecting = false
+    var busy = false
     var quietReplies = false
     var onSpeaker: () -> Void = {}
     let onMute: () -> Void
@@ -934,7 +930,6 @@ private struct BadgeControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let busy = working(status)
         HStack(spacing: 3) {
             Button(action: onMute) {
                 Image(systemName: muted ? "mic.slash.fill" : "mic.fill")
@@ -949,12 +944,12 @@ private struct BadgeControls: View {
                     .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).fixedSize()
             }
             Button(action: onType) {
-                Text(connecting ? "Connecting…" : status == "Your turn" ? status : busy ? "Working" : muted ? "Type a message" : "Talk or type")
+                Text(connecting ? "Connecting…" : status == "Your turn" ? status : muted ? "Type a message" : "Talk or type")
                     .font(.system(size: 15, weight: .medium)).lineLimit(1)
                     .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(busy || connecting).accessibilityLabel(connecting ? "Connecting" : busy ? "Working" : "Type a message")
+            .buttonStyle(.plain).disabled(busy || connecting).accessibilityLabel(connecting ? "Connecting" : "Type a message")
             StopDisc(action: onStop)
         }
         .foregroundStyle(.white)
@@ -1072,7 +1067,7 @@ private struct NotchView: View {
                     .accessibilityLabel(live.muted ? "Unmute microphone" : "Mute microphone")
                     .help(live.muted ? "Unmute microphone" : "Mute microphone")
                     SpeakerControl(quiet: live.quietReplies) { live.quietReplies.toggle() }
-                    Text(working(live.status) ? "Working…" : "Live on iPhone")
+                    Text("Live on iPhone")
                         .frame(maxWidth: .infinity, alignment: .leading)
                     NotchMenuButton(state: state).disabled(live.review != nil)
                     StopDisc { live.stop() }
@@ -1207,7 +1202,7 @@ private struct TaskScreenView: View {
 
     private var offer: some View {
         HStack(spacing: 12) {
-            Text("Still working. Free up your Mac?")
+            Text("Free up your Mac?")
                 .font(.system(size: 14, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Button { live.moveTask() } label: {
@@ -1222,7 +1217,7 @@ private struct TaskScreenView: View {
     }
 
     private var state: String {
-        live.needsDesktop ? "Needs your Mac" : live.working ? "Working" : "Workspace"
+        live.needsDesktop ? "Needs your Mac" : "Workspace"
     }
 
     private var minimized: some View {
@@ -1295,8 +1290,8 @@ private struct TaskScreenView: View {
                 if live.taskCanvas == nil && workspace.readerImage == nil {
                     VStack(spacing: 12) {
                         DiveMark(width: 42)
-                        if live.taskActivity.isEmpty && live.taskReply.isEmpty {
-                            Text(live.working ? "Working on your request…" : "Ready for your next request")
+                        if !live.working && live.taskActivity.isEmpty && live.taskReply.isEmpty {
+                            Text("Ready for your next request")
                         }
                         ForEach(live.taskActivity.indices, id: \.self) { i in
                             Text(verbatim: live.taskActivity[i])

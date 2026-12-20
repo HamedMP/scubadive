@@ -37,6 +37,12 @@ extension LiveSession {
         func speech(_ text: String) {
             session.handle(["type": "session.output_transcript.delta", "delta": text])
         }
+        session.handle(["type":"session.input_transcript.delta","delta":"Play e4","start_ms":1500])
+        for fragment in ["Playing", " e", "4", "."] {
+            speech(fragment)
+            precondition(session.spoken.isEmpty)
+        }
+        session.handle(["type":"session.input_transcript.delta","delta":"Open Notes","start_ms":2100])
         speech("Got it, ")
         speech("working on that.")
         reply("Checking the chat.", phase: "commentary")
@@ -58,7 +64,7 @@ extension LiveSession {
         session.textMode = false
         print("PASS silent action completion, no duplicate read reply, questions and blockers")
         response("old", "response.created")
-        precondition(session.working)
+        precondition(session.working && session.status != "Working")
         let old = session.responseStart!.time
         session.expireResponse(started: old)
         precondition(session.canSubmitText && session.phase == .talking)

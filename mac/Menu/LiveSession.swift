@@ -45,19 +45,6 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var delegatedReply = false
     private var voiceCaption = ""
 
-    // Keep the unmodified transcript in History. Do not flash acknowledgments
-    // on screen while the voice model streams them one fragment at a time.
-    private static func visibleReply(_ text: String, streaming: Bool = false) -> String {
-        let phrase = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if phrase == "[done]" || phrase.isEmpty { return "" }
-        guard streaming else { return text }
-        // Avoid hiding short answers like “Go” or “On” just because they
-        // share their first letters with an acknowledgment.
-        if ["on it", "on it.", "done", "done."].contains(phrase) { return "" }
-        if phrase.hasPrefix("got it"), "got it, working on that.".hasPrefix(phrase) { return "" }
-        if phrase.hasPrefix("okay,"), "okay, setting that up.".hasPrefix(phrase) { return "" }
-        return text
-    }
     @Published var quietReplies = UserDefaults.standard.bool(forKey: "live.quietReplies") {
         didSet {
             if !readMode { UserDefaults.standard.set(quietReplies, forKey: "live.quietReplies") }
@@ -122,11 +109,15 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private var elapsed: Int { Int(since.duration(to: .now).components.seconds) }
     var callTime: String { phase == .talking ? callTimer.readout(elapsed: elapsed) : phase == .closing ? "Ending Live" : "Starting Live" }
     var endingSoon: Bool { phase == .talking && (callTimer.seconds.map { $0 - elapsed <= 60 } ?? false) }
-    private var idleStatus: String { textMode ? "Type a message" : muted ? "Muted · Session still active" : "Listening" }
+    private var idleStatus: String {
+        if fromPhone { return "Listening on iPhone" }
+        if textMode { return working ? "Live" : "Type a message" }
+        return muted ? "Muted · Session still active" : "Listening"
+    }
     @Published private(set) var writing = false
     @Published private(set) var working = false {
         didSet {
-            if phase == .talking { status = working ? "Working" : idleStatus }
+            if phase == .talking { status = idleStatus }
             if working != oldValue { scheduleOffer() }
         }
     }
@@ -869,7 +860,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         audio.quietReplies = value || quietReplies
         rtc?.quietReplies = value || quietReplies
         audio.muted = muted
-        status = working ? "Working" : idleStatus
+        status = idleStatus
         history.add(.session, value ? "Text mode" : "Voice mode")
         if !value { rtc?.setMuted(muted) }
     }
@@ -898,7 +889,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         since = .now
         callTimer = LiveCallTimer(rawValue: UserDefaults.standard.integer(forKey: LiveCallTimer.key)) ?? .unlimited
         phase = .talking
-        status = fromPhone ? "Listening on iPhone" : idleStatus
+        status = idleStatus
         history.connected()
         if let message = pendingHandoff {
             pendingHandoff = nil
@@ -957,7 +948,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func scheduleShortcut(_ shortcut: LiveDirections.Shortcut, received: ContinuousClock.Instant) {
         let id = run
         let revision = desktop.activity.revision
-        if shortcut == .newNote { desktop.beginVideoTurn() }
+        if shortcut == .newNote || shortcut == .switchApp { desktop.beginVideoTurn() }
         shortcutTask = Task {
             do { try await Task.sleep(for: .milliseconds(480)) } catch { return }
             shortcutTask = nil
@@ -966,8 +957,9 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   desktop.activity.revision == revision, !desktop.userBusy, desktopReady,
                   directions.shortcut == shortcut else { return }
             var localTab: JSON?
-            if shortcut == .newNote {
-                guard let label = desktop.prepareVideoInput(LiveDesktop.newNote, notesOnly: true) else { return }
+            if shortcut == .newNote || shortcut == .switchApp {
+                let action = shortcut == .newNote ? LiveDesktop.newNote : LiveDesktop.switchApp
+                guard let label = desktop.prepareVideoInput(action, notesOnly: shortcut == .newNote) else { return }
                 history.add(.approval, "Hands-free · " + label)
             }
             if shortcut.tab {
@@ -1021,6 +1013,11 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                   !ScreenPrivacy.current.blocked("com.apple.Notes") else { return ("Notes unavailable.", false) }
             desktop.discard()
             return (try? await activate(url)) == true ? ("Notes opened.", true) : ("Couldn’t open Notes.", false)
+        case .switchApp:
+            do {
+                try await desktop.execute([LiveDesktop.switchApp])
+                return ("Command+Tab dispatched. Never repeat.", true)
+            } catch { return ("Couldn’t verify the app switch.", false) }
         case .newNote:
             do {
                 try await desktop.execute([LiveDesktop.newNote])
@@ -1105,7 +1102,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
         guard let autoplay else { return }
         autoplay.cancel()
         self.autoplay = nil
-        if phase == .talking { status = working ? "Working" : idleStatus }
+        if phase == .talking { status = idleStatus }
     }
 
     // One explicit caller instruction, one verified web surface. Never let a
@@ -1311,7 +1308,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             rtc?.setMuted(muted)
             audio.muted = muted
             changingMic = false
-            status = working ? "Working" : idleStatus
+            status = idleStatus
         case "session.output_audio.delta":
             if let value = event["delta"] as? String, let data = Data(base64Encoded: value) { audio.play(data) }
         case "decision.event":
@@ -1335,8 +1332,13 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             if let start = event["start_ms"] as? Int, start - lastSpoken > 1500 { voiceCaption = "" }
             lastSpoken = event["end_ms"] as? Int ?? lastSpoken
             voiceCaption = String((voiceCaption + (event["delta"] as? String ?? "")).suffix(360))
-            let caption = Self.visibleReply(voiceCaption, streaming: true)
-            guard !caption.isEmpty else { return }
+            let caption = LiveProtocol.visibleReply(voiceCaption, streaming: true)
+            guard !caption.isEmpty else {
+                // A later fragment can complete an acknowledgment. Remove its
+                // partial caption without clearing an unrelated written answer.
+                if !fallbackReply, !spoken.isEmpty, voiceCaption.hasPrefix(spoken) { spoken = "" }
+                return
+            }
             if offscreen { taskReply = "" }
             fallbackReply = false
             spoken = caption
@@ -1378,7 +1380,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
                 if nested == "response.output_item.done", let item = body["item"] as? JSON,
                    item["type"] as? String == "message", let parts = item["content"] as? [JSON] {
                     let raw = parts.compactMap { $0["text"] as? String }.joined()
-                    let text = item["phase"] as? String == "commentary" ? "" : Self.visibleReply(raw)
+                    let text = item["phase"] as? String == "commentary" ? "" : LiveProtocol.visibleReply(raw)
                     if offscreen && !text.isEmpty { taskReply = String(text.prefix(3000)) }
                     if textMode || writtenReplies, !text.isEmpty, spoken.isEmpty || fallbackReply {
                         spoken = text
@@ -1538,7 +1540,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
     private func waitForUser() async throws {
         if desktop.userBusy {
             status = "Your turn"
-            defer { if phase == .talking { status = working ? "Working" : idleStatus } }
+            defer { if phase == .talking { status = idleStatus } }
             while desktop.userBusy {
                 try await Task.sleep(for: .milliseconds(90))
             }
@@ -1678,7 +1680,7 @@ private final class LiveNetworkPolicy: NSObject, URLSessionTaskDelegate {
             history.diagnostic("Snapshot JPEG bytes " + String(data.count))
             history.add(.result, "Primary screen snapshot prepared")
             scheduleExpiry()
-            status = working ? "Working" : idleStatus
+            status = idleStatus
             guard let size = desktop.pixelSize else { throw LiveProtocol.Failure.invalid }
             snapshotID += 1
             return LiveProtocol.result(id, jpeg: data, frameID: snapshotID,
