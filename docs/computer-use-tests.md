@@ -1,6 +1,8 @@
 # Check Mac computer use
 
-Start with `./scripts/test-live-routing.sh` on macOS 14 or later. This checks installed app resolution, approval preferences, Canvas round trips, action parsing and synthetic keyboard and pointer events. It does not launch a target app or send input.
+Before installing a new build, run `./scripts/eval-live-mac.sh` in a logged-in Apple silicon Mac session. This runs the same Live checks as CI and stops on the first failure. It uses synthetic inputs and needs no OpenAI project. The real browser check below is a separate, opt-in test.
+
+For a quick routing check, run `./scripts/test-live-routing.sh` on macOS 14 or later. This checks installed app resolution, approval preferences, Canvas round trips, action parsing and synthetic keyboard and pointer events. It does not launch a target app or send input.
 
 Run `./scripts/test-live-input.sh` in a logged-in Mac session for native and WebKit input checks. It uses a hidden window and a local document. See the [library comparison](computer-use-research.md) for what these checks cover.
 

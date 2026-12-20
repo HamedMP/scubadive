@@ -507,7 +507,7 @@ struct LiveBehavior {
             """)
             backend.append("""
             First use mac_direct for free space, time, battery, macOS version or Wi-Fi name. If Wi-Fi is unavailable, inspect Settings.
-            Target the active app’s active tab. Ignore Canvas unless requested. Switch only as needed for the goal. After takeover recheck focus and resume unfinished steps. Plan silently and verify.
+            Target the active app’s active tab. Ignore Canvas unless requested. Plan silently and continue until verified. After takeover recheck focus on a fresh frame and resume only unfinished steps.
             Use open_app for named apps including System Settings. For Spotlight or a failed lookup, Cmd+Space, check focus, type the name, verify and use open_app. Never launch files or commands.
             Use mac_desktop on the primary display. \(videoInput && !fromPhone ? "Use the latest video immediately with frame_id 0. No observation first. In Notes use Cmd+N once for a new note, then write_text with title on line one. Never recreate the note for a follow-up title." : "Unless a direct action applies, request screenshot first and use its frame_id and pixels.") Check focus before typing.
             Cmd+Tab switches apps. Use next_tab or previous_tab alone. Explicit keys override these. Send one keypress with all modifiers, e.g. ["option","command","down"]. Verify tab changes. Cmd+T opens a tab. Public search via Cmd+L, verify focus, type, Return, check results. Never submit other forms.

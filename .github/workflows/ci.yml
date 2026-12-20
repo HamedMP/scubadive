@@ -92,23 +92,12 @@ jobs:
       - name: Check Scubadive Mic without installation
         if: runner.os == 'macOS'
         run: ./mac/Driver/build.sh
-      - name: Check Live tool calls, memory and synthetic audio
+      - name: Evaluate Live tools, audio, memory, browser goals and Canvas focus
         if: runner.os == 'macOS'
-        run: |
-          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/AudioDevices.swift ios/Scubadive/CanvasVector.swift mac/Menu/{LiveAudio,LiveDesktop,ScreenPrivacy,LiveWriting,LiveHistory,LiveContext,LiveProtocol,LiveDirect,LiveGoogle,PhoneLive,LiveAccess,LiveCanvas,LiveBrowser,NotchLayout}.swift tests/LiveSmoke.swift -o target/live-smoke && target/live-smoke
-          swiftc -parse-as-library -swift-version 5 mac/Menu/LiveDirect.swift tests/LiveDirectSmoke.swift -o target/direct && target/direct
-          swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/{LiveGoogle,GoogleSettings}.swift tests/LiveGoogleSmoke.swift -o target/google && target/google
-          xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/LiveContext.swift tests/LiveContextSmoke.swift -o target/LiveContextSmoke && target/LiveContextSmoke
-          xcrun swiftc -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 mac/Menu/LiveMemoryStore.swift tests/LiveMemoryStoreSmoke.swift -o target/LiveMemoryStoreSmoke && target/LiveMemoryStoreSmoke
-          ./scripts/test-live-routing.sh
-          ./scripts/check-live-policy.sh
-          ./scripts/test-live-input.sh
+        run: ./scripts/eval-live-mac.sh
       - name: Build, package and verify the Mac app
         if: runner.os == 'macOS'
         run: ./scripts/package-mac.sh
-      - name: Replay browser goals, check Canvas focus and render Mac controls offline
-        if: runner.os == 'macOS'
-        run: ./tests/mac-previews.sh
       - name: Save synthetic Mac previews
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
