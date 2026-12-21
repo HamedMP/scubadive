@@ -41,6 +41,12 @@ try {
         return type.startsWith("webgl") ? null : get.call(this, type, ...args);
       };
     });
+    // Step the real WebGL waves explicitly. Continuous software rendering
+    // can otherwise starve Chromium's input processing on CI runners.
+    if (!reduced) {
+      await page.clock.install();
+      await page.clock.pauseAt(Date.now() + 1000);
+    }
     await page.goto("https://scubadive.dev/", { waitUntil: "networkidle" });
     assert.equal((await page.locator("#top").boundingBox()).y, 0);
     assert.equal(await page.evaluate(() => document.body.scrollWidth), width);
@@ -64,19 +70,23 @@ try {
     const check = async (target, key, value) => assert.equal(await page.getAttribute(target, key), String(value));
     await check("#pause", "aria-pressed", reduced);
     await page.click("#water");
-    await check("#water", "aria-pressed", true);
+    // AudioContext.resume() can finish after the click returns.
+    await page.locator('#water[aria-pressed="true"]').waitFor();
     await page.click("#water");
     await check("#water", "aria-pressed", false);
     await page.click("#listen");
     await check("#listen", "aria-pressed", true);
     if (!reduced) {
       if (await page.locator(".surface canvas.ready").count()) {
+        await page.clock.fastForward(50);
         await page.evaluate(() => window.addEventListener("lagoonsplash", () => document.body.dataset.splashed = "true"));
         await page.mouse.click(width / 2, 675);
         await check("body", "data-splashed", true);
+        await page.clock.fastForward(50);
       }
       await page.click("#pause");
       await check("#pause", "aria-pressed", true);
+      await page.clock.resume();
     }
     if (width < 590) {
       await page.click(".menu");
