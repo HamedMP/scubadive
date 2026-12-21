@@ -20,9 +20,9 @@ For Apple changes see [Mac menu checks](mac/Menu/README.md) and [iPhone setup](i
 
 ## Icons and app previews
 
-The Mac and iPhone icons share [AppIcon.png](ios/Scubadive/Assets.xcassets/AppIcon.appiconset/AppIcon.png). After updating it, install Chromium as described below and run `node scripts/ios-art.mjs --avatar-only`. This refreshes the rounded avatar in `web/shots/badge.png`, the browser ICO and the iPhone Home Screen icon. Keep the SVG favicon in sync. The Mac menu bar uses a monochrome template to show pairing state.
+Edit [Dock.svg](brand/Dock.svg), then run `node scripts/ios-art.mjs --avatar-only` and `node scripts/social.mjs` with Chromium installed. The first command generates the Mac tile, iPhone icon, in-app badge, transparent mask, browser icons and Home Screen icon. The second rebuilds the README banner and link cards. Run `pnpm build && pnpm test:home` to check the artwork across platforms.
 
-On an Apple silicon Mac, run `./tests/mac-previews.sh` to render the bubble, Canvas, phone pairing, Settings and a sample History. For iOS, run `./tests/ios-live-preview.sh path/to/Scubadive.app` with a Debug simulator build. It creates a temporary simulator, runs the offline Live checks, checks for the mint mask on screen and removes that simulator. Both scripts write to `target/previews/`. CI makes these images available as artifacts for visual review. Use synthetic data for every published screenshot.
+On an Apple silicon Mac, run `./tests/mac-previews.sh` to render the bubble, Canvas, phone pairing, Settings and a sample History. For iOS, run `./tests/ios-live-preview.sh path/to/Scubadive.app` with a Debug simulator build. It creates a temporary simulator, runs the offline Live checks, checks for the gold sun on screen and removes that simulator. Both scripts write to `target/previews/`. CI makes these images available as artifacts for visual review. Use synthetic data for every published screenshot.
 
 ## End-to-end tests
 

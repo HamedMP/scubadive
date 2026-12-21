@@ -156,3 +156,5 @@ function ocean(canvas) {
 
 const canvas = document.getElementById("ocean");
 if (canvas && !document.body.classList.contains("site")) ocean(canvas);
+
+export {};

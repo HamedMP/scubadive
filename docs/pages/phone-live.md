@@ -12,6 +12,8 @@ Use **Phone** on your Mac to pair the companion app. **Developer tools → Contr
 
 The Mac host currently needs a [virtual microphone](/docs/audio) for phone pairing. Live uses the iPhone microphone directly. You can leave Skydive closed and your Mac speakers muted. Browser receivers and private HTTPS connections cannot start Live.
 
+![Scubadive Live on iPhone with the Pair Mac button and Phone microphone.](/shots/scan.png "In the iPhone preview, tap Pair Mac to scan the code on your Mac.")
+
 ## Control your Mac
 
 Leave Scubadive running on the awake, unlocked Mac. Open the iPhone app and tap **Start Live**. Allow microphone access the first time. Your Mac’s OpenAI project pays for video and delegated work. Setup attempts can also incur charges. The API key stays on your Mac.

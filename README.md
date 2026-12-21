@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://scubadive.dev"><img src="web/shots/badge.png" width="104" alt="Scubadive dive mask"></a>
+  <a href="https://scubadive.dev"><img src="web/shots/badge.png" width="104" alt="Scubadive mask above a blue wave"></a>
 </p>
 <h1 align="center">Scubadive</h1>
 <p align="center"><strong>An open-source alternative to OpenAI Skydive, with a native iPhone companion.</strong><br>
@@ -23,7 +23,7 @@ Say **“Open my browser”** and Scubadive brings your default browser forward.
 
 Scubadive Live runs independently of Skydive. The app code is [Apache-2.0](LICENSE). Live uses a paid OpenAI API project. Pairing, local drawing and using your phone as a wireless microphone work without an OpenAI key.
 
-> **Which build should I use?** The screenshots show preview builds from source. [Build the Mac app](#run-the-latest-mac-app) for the controls below. The [signed and notarized Mac alpha.6 download](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is build 16. It includes early Live, Canvas and phone microphone pairing. Mac control from iPhone and the model selector came later.
+> **Which build should I use?** The screenshots show the new wave design in preview. The current source build includes the updated app icon. [Build the Mac app](#run-the-latest-mac-app) for the controls below. The [signed and notarized Mac alpha.6 download](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is build 16. It includes early Live, Canvas and phone microphone pairing. Mac control from iPhone and the model selector came later.
 
 ## Talk, read or type
 
@@ -69,7 +69,7 @@ Hover over the notch to check progress. **Bring it here** resumes sharing and Ma
 
 ## What you can do
 
-- **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A dark pointer with a violet edge labels each mouse action. Move your mouse to take over.
+- **Work across apps.** Open an installed app by name, switch tabs, scroll, drag, right-click, use shortcuts or write into a focused document. A label next to the pointer shows each mouse action. Move your mouse to take over.
 - **Choose when to review.** Start with **Ask every time** and check numbered targets before approving. **Routine actions** and **Guided** handle common steps. **Hands-free** can click and type without review. Keep sensitive windows closed and stay nearby. For [iPhone control](docs/pages/phone-live.md), enable Hands-free separately on both devices.
 - **Draw over your work.** Ask for a diagram, a checklist or a mark on the screen. In Mac build 39, [Canvas](docs/pages/canvas.md) draws [layered illustrations](docs/images/green-tree.svg) with RGB colors, filled curves and labels. Sketch on top with the pen, then save an SVG. You can also write and draw without a call.
 - **Pick up where you left off.** Press **Control + S** to [hand a selection to Live](docs/live.md#hand-off-a-task-at-the-cursor). In Mac preview build 51, type a request or click the small mask next to the caret. [Task memory](docs/live.md#memory-and-context) can recall saved notes, recent requests and short excerpts from writing apps you choose.

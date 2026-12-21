@@ -9,6 +9,7 @@ const screenshots = {
   "/docs/permissions":"guide",
   "/docs/pairing":"phone",
   "/docs/live":"settings",
+  "/docs/phone-live":"scan",
   "/docs/canvas":"canvas",
   "/docs/screen":"annotated-fish",
 };

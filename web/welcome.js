@@ -29,26 +29,6 @@ export function welcome(fragment,pair,saved) {
   const status = el("status");
   const form=el("confirm");
   const mobile = matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1);
-  if (!native && !saved && location.pathname === "/" && el("homepage")) {
-    document.body.classList.add("site");
-    document.body.append(el("homepage").content);
-    document.querySelector("header").hidden = true;
-    const tools = document.querySelector("#site .sound");
-    tools.append(el("water"), el("motion"));
-    void import("./home.ts").then(({openSite}) => openSite(fragment)).catch(() => {
-      // Keep reading, download and pairing available if a deploy replaced this chunk.
-      for (const img of document.querySelectorAll("#site img[data-src]")) {
-        img.loading = "lazy";
-        img.src = img.dataset.src;
-      }
-      for (const info of document.querySelectorAll(".choices [hidden]")) info.hidden = false;
-      for (const button of document.querySelectorAll(".choices button")) {
-        button.setAttribute("aria-expanded", "true");
-        button.disabled = true;
-      }
-    });
-    return;
-  }
   el("welcome").hidden=false;
   el("resources").hidden=native || !!saved;
   el("modes").hidden=native;

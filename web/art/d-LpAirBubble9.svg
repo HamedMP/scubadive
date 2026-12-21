@@ -1,0 +1,23 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="26" height="26" viewBox="0 0 26 26" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="LP / Air bubble">
+<g id="Ellipse">
+<circle cx="13" cy="13" r="13" fill="url(#paint0_radial_0_576)"/>
+<circle cx="13" cy="13" r="12.5938" stroke-width="0.8125" stroke="white" stroke-opacity="0.75"/>
+</g>
+<g id="Ellipse_2" filter="url(#filter0_f_0_576)">
+<ellipse cx="9.9191" cy="5.0901" rx="3.79167" ry="2.4375" transform="rotate(-30 9.9191 5.0901)" fill="white" fill-opacity="0.85"/>
+</g>
+</g>
+<defs>
+<filter id="filter0_f_0_576" x="5.60309" y="1.44028" width="8.63202" height="7.29964" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="0.40625" result="effect1_foregroundBlur_0_576"/>
+</filter>
+<radialGradient id="paint0_radial_0_576" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(13 13) scale(13)">
+<stop stop-color="white" stop-opacity="0"/>
+<stop offset="0.72" stop-color="white" stop-opacity="0.06"/>
+<stop offset="1" stop-color="white" stop-opacity="0.42"/>
+</radialGradient>
+</defs>
+</svg>

@@ -1,11 +1,17 @@
+import {readFile} from "node:fs/promises";
 // Test the built site before deployment. WebRTC still uses real signaling.
 export async function preview(page) {
   if (!process.argv.includes("--preview")) return;
-  await page.route("https://scubadive.dev/**", route => {
+  await page.route("https://scubadive.dev/**", async route => {
     const path = new URL(route.request().url()).pathname;
     const file = path === "/" || path === "/pair" ? "/index.html" : path;
-    if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg|png|woff2)$/.test(file) && !/^\/shots\/[a-z-]+\.png$/.test(file)) return route.abort();
-    return route.fulfill({ path: "target/worker-assets" + file });
+    if (!/^\/[\w.-]+\.(js|css|html|svg|ico|jpg|png|woff2)$/.test(file) && !/^\/art\/[a-zA-Z0-9_.-]+\.(svg|png)$/.test(file) && !/^\/shots\/[a-z-]+\.png$/.test(file)) return route.abort();
+    const headers = {};
+    if (file === "/index.html") {
+      const policy = await readFile("target/worker-assets/_headers", "utf8");
+      headers["Content-Security-Policy"] = policy.match(/Content-Security-Policy: (.+)/)[1];
+    }
+    return route.fulfill({ path: "target/worker-assets" + file, headers });
   });
 }
 

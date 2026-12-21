@@ -78,3 +78,4 @@ main{padding:26px 4px 50px}
 article{font-size:16px}.lead{font-size:18px}.banner{height:138px}.banner img{width:86px}
 }
 article figure a[href="/shots/canvas.png"]{background:linear-gradient(145deg,#036580,#052038);padding:22px;max-width:400px}
+article figure a[href="/shots/scan.png"]{max-width:260px;margin:auto;border-radius:26px}

@@ -54,3 +54,5 @@ addEventListener("resize",resize);
 addEventListener("depthchange",resize);
 document.addEventListener("visibilitychange",resize);
 pause(reduced.matches);
+
+export {};

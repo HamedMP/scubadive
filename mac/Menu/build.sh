@@ -61,5 +61,8 @@ for tool in scubadive ScubadiveBridge ScubadiveScreen; do
     codesign --force --sign - "$bin/$tool"
 done
 codesign --force --sign - --entitlements mac/Menu/Live.entitlements "$app"
+# Refresh the bundle timestamp even when rebuilding an existing app in place.
+# Finder and the Dock can otherwise keep the previous icon across upgrades.
+touch "$app"
 codesign --verify --deep --strict "$app"
 echo "Local app ready at $app"

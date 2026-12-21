@@ -1,0 +1,6 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Lock">
+<path id="Vector" d="M11 7H5C3.89543 7 3 7.89543 3 9V12.5C3 13.6046 3.89543 14.5 5 14.5H11C12.1046 14.5 13 13.6046 13 12.5V9C13 7.89543 12.1046 7 11 7Z" fill="#0B2545"/>
+<path id="Vector_2" d="M5 7V5C5 4.20435 5.31607 3.44129 5.87868 2.87868C6.44129 2.31607 7.20435 2 8 2C8.79565 2 9.55871 2.31607 10.1213 2.87868C10.6839 3.44129 11 4.20435 11 5V7" stroke-width="1.8" stroke="#0B2545"/>
+</g>
+</svg>

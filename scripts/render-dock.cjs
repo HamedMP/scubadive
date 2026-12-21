@@ -13,12 +13,8 @@ const { readFileSync, writeFileSync } = require("node:fs");
     const icon = readFileSync("brand/Dock.svg", "utf8");
     for (const mac of [true, false]) {
       const size = mac ? 824 : 1024;
-      const svg = mac
-        ? icon
-        : icon.replace(
-            /<rect .*?\/>/,
-            '<rect width="1024" height="1024" fill="url(#depth)"/>',
-          );
+      // iOS supplies its own mask. Keep the artwork full bleed.
+      const svg = mac ? icon : icon.replace(' rx="230"', "").replace(/<rect x="4".*?\/>/, "");
       await page.setContent(
         "<style>body{display:grid;place-items:center;margin:0;height:100vh}svg{width:" +
           size +
@@ -33,10 +29,9 @@ const { readFileSync, writeFileSync } = require("node:fs");
       });
     }
     // The full tile in the app, the transparent mark on glass and in the notch.
-    const pearl = icon.replace(/^  <rect .*?\/>\n/m, "")
+    const pearl = icon.replace(/^  <g id="tile">[\s\S]*?^  <\/g>\n/m, "")
       .replace('viewBox="0 0 1024 1024"', 'viewBox="98 80 852 852"');
-    writeFileSync("web/favicon.svg", pearl
-      .replace('stroke="#d4f7ff" stroke-width="6"', 'stroke="#092249" stroke-width="32"'));
+    writeFileSync("web/favicon.svg", pearl);
     for (const [svg, path] of [[icon, "web/shots/badge.png"], [pearl, "brand/Pearl.png"]]) {
       await page.setContent("<style>body{margin:0}svg{width:512px;height:512px}</style>" + svg);
       await page.screenshot({path, omitBackground: true, clip: {x: 0, y: 0, width: 512, height: 512}});

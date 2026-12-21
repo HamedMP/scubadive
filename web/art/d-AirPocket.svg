@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="700" height="700" viewBox="0 0 700 700" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Air pocket">
+<circle cx="350" cy="350" r="350" fill="url(#paint0_radial_0_532)"/>
+<circle cx="350" cy="350" r="349" stroke-width="2" stroke="white" stroke-opacity="0.8"/>
+</g>
+<defs>
+<radialGradient id="paint0_radial_0_532" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(350 350) scale(350)">
+<stop stop-color="white" stop-opacity="0.1"/>
+<stop offset="0.78" stop-color="white" stop-opacity="0.16"/>
+<stop offset="0.97" stop-color="white" stop-opacity="0.55"/>
+<stop offset="1" stop-color="white" stop-opacity="0.2"/>
+</radialGradient>
+</defs>
+</svg>

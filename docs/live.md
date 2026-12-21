@@ -46,9 +46,9 @@ If the backend starts a response and then goes quiet, the Mac drops late actions
 
 In Mac preview build 32, **Guided** keeps the previous Hands-free behavior. It recognizes common navigation and draft fields and reviews unfamiliar targets. **Hands-free** is a separate choice. On screen-enabled Mac calls it runs clicks, typing, replacements, shortcuts, launches and workspace visits without action cards. Wrong input can change data or submit a form. Stay at the Mac. Move the mouse to pause, or press the enabled start shortcut again to end Live. Phone reviews, private handoffs and saved memory have separate controls. Run `./scripts/test-live-routing.sh` on macOS to check approval rules and synthetic events without starting a call.
 
-In Mac preview build 51 the dark pointer follows the display refresh rate. Its label shows the action, such as “Moving window” or “Right click”. It fades about a second after the last action. Pointing alone leaves your cursor in place. Some clicks and drags use the system pointer.
+The pointer follows the display refresh rate. Its label shows the action, such as “Moving window” or “Right click”. It fades about a second after the last action. Pointing alone leaves your cursor in place. Some clicks and drags use the system pointer.
 
-<img src="images/mac-action-pointer.png" alt="Dark pointer with a violet edge and Moving window label" width="300">
+<img src="images/mac-action-pointer.png" alt="Coral pointer and Moving window label" width="300">
 
 ### Try a Mac task
 
@@ -159,7 +159,7 @@ With no text selected, press **Control + S**. Type your request straight away or
 Press Return to send or Escape to cancel. Once you send, the mask at the caret disappears. The control at the top shows the current activity. Click **Ask…** to continue or the square stop button to end the paid call. The display icon means screen sharing is on.
 
 <img src="images/mac-handoff.png" alt="Scubadive composer with a selected sentence ready for editing" width="342">
-<img src="images/mac-handoff-writing.png" alt="Orange mask to the left of the caret in a sample message field" width="256">
+<img src="images/mac-handoff-writing.png" alt="Scubadive mask to the left of the caret in a sample message field" width="256">
 
 ### Direct tools
 

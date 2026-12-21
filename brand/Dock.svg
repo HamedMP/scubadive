@@ -1,8 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="depth" x2=".28" y2="1">
-      <stop stop-color="#214983"/><stop offset=".36" stop-color="#092249"/>
-      <stop offset=".82" stop-color="#041733"/><stop offset="1" stop-color="#0b2f62"/>
+    <linearGradient id="sky" x2=".28" y2="1">
+      <stop stop-color="#0872dd"/><stop offset=".38" stop-color="#54c5ff"/><stop offset=".63" stop-color="#d0ffff"/>
+    </linearGradient>
+    <linearGradient id="depth" x2=".13" y2="1">
+      <stop stop-color="#14e8de"/><stop offset=".48" stop-color="#009fcb"/><stop offset="1" stop-color="#043687"/>
+    </linearGradient>
+    <linearGradient id="swell" x2="0" y2="1">
+      <stop stop-color="#00caf6"/><stop offset=".52" stop-color="#0070cb"/><stop offset="1" stop-color="#062563"/>
     </linearGradient>
     <linearGradient id="pearl" x2=".3" y2="1">
       <stop offset=".4" stop-color="#fff"/><stop offset=".8" stop-color="#d8f6ff"/><stop offset="1" stop-color="#77cbff"/>
@@ -17,9 +22,19 @@
       <stop stop-color="#a7dbff" stop-opacity=".7"/><stop offset=".4" stop-color="#4086dd" stop-opacity=".18"/><stop offset="1" stop-color="#4195ef" stop-opacity=".48"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="1016" height="1016" rx="226" fill="url(#depth)" stroke="url(#rim)" stroke-width="8"/>
-  <circle cx="478" cy="556" r="362" fill="#287cbe"/>
-  <circle cx="478" cy="535" r="362" fill="url(#pearl)" stroke="#d4f7ff" stroke-width="6"/>
+  <g id="tile">
+    <clipPath id="bounds"><rect width="1024" height="1024" rx="230"/></clipPath>
+    <g clip-path="url(#bounds)">
+      <path fill="url(#sky)" d="M0 0H1024V1024H0Z"/>
+      <path fill="url(#depth)" stroke="#aeffff" stroke-width="12" d="M-20 394C277 362 501 662 1044 425V1040H-20Z"/>
+      <path fill="url(#swell)" d="M-20 652C301 390 729 860 1044 625V1040H-20Z"/>
+      <path fill="url(#depth)" d="M-20 763C368 1059 643 614 1044 791V1040H-20Z"/>
+      <path fill="#a0ffff" d="M691 791Q900 681 1024 780Q893 719 691 791"/>
+    </g>
+    <rect x="4" y="4" width="1016" height="1016" rx="226" fill="none" stroke="url(#rim)" stroke-width="8"/>
+  </g>
+  <circle cx="478" cy="556" r="366" fill="#063972"/>
+  <circle cx="478" cy="535" r="362" fill="url(#pearl)" stroke="#092249" stroke-width="26"/>
   <path d="M215 490Q215 357 380 357H576Q741 357 741 490C741 607 693 684 600 684C534 684 523 624 478 624C433 624 422 684 356 684C263 684 215 607 215 490Z" fill="url(#lens)"/>
   <path d="M270 475Q276 409 358 409" fill="none" stroke="#88e8ff" stroke-width="33" stroke-linecap="round"/>
   <circle cx="790" cy="223" r="128" fill="url(#sun)" stroke="#092249" stroke-width="40"/>
