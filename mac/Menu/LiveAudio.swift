@@ -174,7 +174,8 @@ private final class LiveInput {
             if pinned { try capture.start() }
         } catch { stop(); throw error }
         // End on a route change instead of silently capturing another mic.
-        observers = (pinned ? [engine, capture] : [engine]).map { engine in
+        let observedEngines: [AVAudioEngine] = pinned ? [engine, capture] : [engine]
+        observers = observedEngines.map { engine in
             NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                          object: engine, queue: nil) { [weak self, weak engine] _ in
                 Task { @MainActor in
