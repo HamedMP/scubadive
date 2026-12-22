@@ -93,7 +93,8 @@ struct LiveCanvas: Hashable, Sendable {
             color is the stroke or text, fill is the interior. Use none for no paint. width in grid units, 0.5 typical.
             For freeform shapes use path with SVG d commands M L H V C Q Z, e.g. M20 50 Q50 0 80 50 Z.
             For lines/arrows give endpoints and empty label. For box, oval or label provide bounding corners.
-            To add layers on the same page use append=true with the same title, only new marks, empty text and items.
+            After a board move or view change, inspect the new position. If guidance is still needed, redraw with append=false. Otherwise hide stale marks with set_canvas_visibility(false).
+            Only use append=true for additional layers on the same unchanged view with the same title, only new marks, empty text and items.
             Max 96 marks total. Keep each call under 1800 tokens. No XML, scripts or external resources.
             """,
             "parameters": ["type": "object", "properties": properties, "required": fields + ["append"],

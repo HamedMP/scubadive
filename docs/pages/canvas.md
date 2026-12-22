@@ -1,12 +1,12 @@
 # Write or draw on the Mac canvas
 
-Canvas floats over your desktop with a transparent background. Open it for a quick local note, or ask Live for a list or diagram. [Mac alpha.6](/docs/installation) includes the original Canvas. The drawing controls below require Mac preview build 39 or later.
+Canvas floats over your desktop with a transparent background. Open it for a quick local note, or ask Live for a list or diagram. [Mac alpha.7](/docs/installation) includes the drawing controls below.
 
 ![Mac Canvas showing a train time and four checkboxes for a weekend trip.](/shots/canvas.png "A sample checklist. The space between each line stays transparent so you can see your work.")
 
 ## Draw across the display
 
-In Mac preview build 56, ask Live for a drawing without a note or checklist. The primary display becomes a transparent drawing surface. You can click and type through it. Marks appear as they arrive. A completed drawing stays until you hide it, replace it or end Live. Choose **Canvas** to open the editor for pen tools and SVG export.
+In Mac preview build 56, ask Live for a drawing without a note or checklist. The primary display becomes a transparent drawing surface. You can click and type through it. Marks appear as they arrive. A full-screen drawing disappears after 30 seconds or when you or Live interact with the underlying app. Moving the pointer alone keeps the drawing visible. The editable copy stays in Canvas. Notes and checklists stay open. Choose **Canvas** to open the editor for pen tools and SVG export.
 
 ![Wednesday circled on a weekly chart.](/shots/meetings.png "A sample chart with preset marks rendered by the Mac drawing layer.")
 

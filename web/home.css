@@ -26,6 +26,9 @@ nav{height:7.18rem;justify-content:space-between;font-size:1.125rem;font-weight:
 #links{gap:2.375rem}
 .pill{display:inline-flex;justify-content:center;line-height:1.2;font-size:1.1875rem;padding:.94rem 1.625rem;background:white;border-radius:4rem;font-weight:700;letter-spacing:0;white-space:nowrap}
 .dark{color:white;background:var(--ink)}
+.mac-download{gap:.5em;padding-left:1em}
+.mac-download img{width:1.55em;height:1.55em;margin-block:-.175em}
+.hero .buttons{flex-wrap:wrap}
 .buttons{gap:.82rem}
 .hero{display:grid;grid-template-columns:56% 44%;padding-top:max(2rem,(var(--hero) - 53rem)*.32)}
 .hero>div:first-child p{width:32.5rem;font-size:1.4375rem;line-height:1.26;letter-spacing:-.017em;margin:1.32rem 0 1.73rem .25rem}

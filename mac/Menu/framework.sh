@@ -7,4 +7,7 @@ if [[ ! -d "$framework/WebRTC.framework" ]]; then
         -derivedDataPath "$PWD/target/DerivedData" >&2
 fi
 test -f "$framework/WebRTC.framework/WebRTC"
+# M159 ships its custom audio device API on Mac, but only publishes
+# the protocol declarations in the iOS slice of the same xcframework.
+test -f "$framework/../ios-arm64/WebRTC.framework/Headers/RTCAudioDevice.h"
 printf '%s\n' "$framework"

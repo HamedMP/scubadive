@@ -196,6 +196,9 @@ import SwiftUI
         .overlay(alignment: .bottomTrailing) {
             if (home.page ?? .live) == .live { soundToggle }
         }
+        .onChange(of: home.visible && (home.page ?? .live) == .live && access.ready, initial: true) { _, visible in
+            if visible && live.status.isEmpty { live.prepareScreenCall() }
+        }
         .onChange(of: oceanSound && home.canPlaySound, initial: true) { _, enabled in home.updateSound(enabled) }
         .foregroundStyle(Color.diveInk).tint(Color.diveLink).environment(\.colorScheme, .light)
         .ignoresSafeArea(.container, edges: .top)

@@ -71,7 +71,25 @@ private final class PublicPage: NSObject, URLSessionTaskDelegate, @unchecked Sen
                                "required": ["action", "url"], "additionalProperties": false] as [String: Any]]
     }
 
-    private static func checked(_ raw: String) throws -> URL {
+    // The system browser shortcut accepts only a bare HTTPS site. No
+    // account, path, search, fragment, custom scheme, port or local address.
+    nonisolated static func siteURL(_ host: String) -> URL? {
+        guard host.utf8.count <= 253,
+              let url = try? checked("https://" + host + "/"),
+              url.host?.lowercased() == host.lowercased(), url.path == "/",
+              url.port == nil, url.query == nil, url.fragment == nil else { return nil }
+        return url
+    }
+
+    static func requestedSite(_ request: String) -> URL? {
+        let phrase = request.lowercased().replacingOccurrences(of: "’", with: "'")
+            .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard let match = phrase.firstMatch(of: #/(?:^|[.!?] +)(?:(?:can you|could you|please|let's) )?(?:open|go to|visit) (?:in a new tab ([a-z0-9][a-z0-9.-]*[a-z0-9])|([a-z0-9][a-z0-9.-]*[a-z0-9]) in a new tab)[.!?]?$/#),
+              let name = match.1 ?? match.2 else { return nil }
+        return siteURL(String(name))
+    }
+
+    nonisolated private static func checked(_ raw: String) throws -> URL {
         guard raw.utf8.count <= 2048,
               raw.utf8.allSatisfy({ (33...126).contains($0) }), !raw.contains("\\"),
               raw.hasPrefix("https://"),

@@ -106,6 +106,7 @@ struct LiveSettings: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var previewing = false
 
+    @AppStorage(AudioDevices.liveBuiltInKey) private var builtInMic = false
     @AppStorage("live.showCaptions") private var showCaptions = true
     @State private var draft = ""
 
@@ -180,7 +181,7 @@ struct LiveSettings: View {
         Form {
             Section("Computer use") {
                 LiveApprovalPicker(live: live)
-                Text("Hands-free clicks and types without review. Move your mouse to pause. Set phone access separately in Live.")
+                Text("Hands-free uses its own pointer and types without review. Move your mouse to pause. Set phone access separately in Live.")
                     .font(.callout).foregroundStyle(.secondary)
                 HStack {
                     Text("Mouse speed")
@@ -217,7 +218,7 @@ struct LiveSettings: View {
                     Text("Balanced").tag(LiveBehavior.Eagerness.medium)
                     Text("Quick").tag(LiveBehavior.Eagerness.high)
                 }
-                Text("Patient gives you more time to pause or correct yourself. Applies to your next Mac call.")
+                Text("Quick responds sooner. Choose Patient if you often pause or correct yourself. Applies to your next Mac or paired phone call.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
@@ -232,10 +233,12 @@ struct LiveSettings: View {
                         .font(.callout).foregroundStyle(.secondary)
                     Picker("Model speed", selection: $speed) {
                         ForEach(LiveBehavior.Speed.allCases, id: \.self) { value in
-                            Text(value.rawValue).tag(value)
+                            Text(value == .priority ? "Priority (extra cost)" : value.rawValue).tag(value)
                         }
                     }
-                    Text(speed == .standard ? "Uses the model’s default reasoning effort."
+                    .onChange(of: speed) { _, _ in live.cancelStandby() }
+                    Text(speed == .priority ? "Low reasoning effort with paid priority processing. Costs extra on Mac and paired phone calls. Requires model and project access."
+                          : speed == .standard ? "Uses the model’s default reasoning effort."
                           : speed == .fast ? "Less reasoning for quicker responses. Complex tasks may need more guidance."
                           : "More reasoning for complex tasks. May take longer and cost more.")
                         .font(.callout).foregroundStyle(.secondary)
@@ -375,6 +378,18 @@ struct LiveSettings: View {
                 Text("Applies to calls on this Mac, including control from a paired iPhone. Muting keeps the call running and billable. Choose End Live to stop.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Mac microphone") {
+                Picker("Live input", selection: $builtInMic) {
+                    Text("System default").tag(false)
+                    Text("Built-in microphone").tag(true)
+                }
+                .disabled(live.phase != .idle)
+                .onChange(of: builtInMic) { _, _ in live.cancelStandby() }
+                Text(builtInMic && AudioDevices.builtInUID == nil
+                     ? "No built-in microphone is available. Choose System default to use voice."
+                     : "This only affects Mac calls. Other apps can use a separate microphone.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Replies and captions") {
                 LiveModePicker(live: live)
                 if live.mode == .voice {
@@ -394,7 +409,7 @@ struct LiveSettings: View {
                 }
                 if live.allowDesktop {
                     Toggle("Instant Connect", isOn: $live.instantConnect)
-                    Text("Hovering over the notch or Start Live sends your call settings to OpenAI to prepare a connection. Microphone and screen sharing wait for Start.")
+                    Text("Opening Live, hovering over the notch or Start Live, or ending a screen call sends settings to OpenAI to prepare your next call. Your screen and mic stay off until you start.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Toggle("Browse in a separate Scubadive window", isOn: $live.allowBrowsing)

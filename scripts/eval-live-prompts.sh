@@ -11,4 +11,4 @@ trap 'rm -rf "$work"' EXIT
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" \
     ios/Scubadive/CanvasVector.swift mac/Menu/{LiveProtocol,LiveDirect,LiveGoogle,LiveCanvas,LiveBrowser,LiveDesktop,ScreenPrivacy,LiveWriting}.swift \
     tests/LivePromptEval.swift -o "$work/check"
-"$work/check" --paid
+"$work/check" "$@"

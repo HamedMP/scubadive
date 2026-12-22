@@ -123,6 +123,13 @@ enum AudioDevices {
         }
     }
 
+    static let liveBuiltInKey = "live.useBuiltInMic"
+    static var useBuiltInMic: Bool { UserDefaults.standard.bool(forKey: liveBuiltInKey) }
+
+    static var builtInInputID: AudioDeviceID? {
+        devices(.input).first { $0.transport == kAudioDeviceTransportTypeBuiltIn && $0.physical }?.id
+    }
+
     static var builtInUID: String? {
         devices(.input).first { $0.transport == kAudioDeviceTransportTypeBuiltIn && $0.physical }?.uid
     }

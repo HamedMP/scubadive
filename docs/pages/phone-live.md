@@ -1,6 +1,6 @@
 # Start Live from your iPhone
 
-**Preview builds only.** Mac control is available starting with Mac build 17 and iPhone build 14. The [public Mac alpha.6 download](/docs/installation) supports the separate camera conversation described below. It cannot start a Mac control call.
+For Mac control, pair [Mac alpha.7](/docs/installation) with iPhone build 14 or later.
 
 ## Set up the Mac once
 
@@ -34,7 +34,7 @@ With Mac build 53 and iPhone build 22, tap **Give it a screen** during a paired 
 
 Muting keeps video and billing active. End the call from your phone or the Mac controls. Leaving the iPhone app ends Live. With Mac build 37 and iPhone build 17 or later, **Settings → Live → Call duration** on your Mac controls the timer. The default is **No timer**. Earlier versions stop after ten minutes. Standalone camera calls and preview invites keep the ten-minute limit. To withdraw future access, disable **Allow Live from a trusted phone** on the Mac or unpair. Disconnect keeps the pairing.
 
-**Mac preview build 19** saves these sessions in [History](/docs/privacy#local-history-in-mac-preview-build-19) by default. To skip saving, turn off **History → Save future sessions** on the Mac before starting. Camera-only calls stay out of History.
+**Mac alpha.7** saves these sessions in [History](/docs/privacy#local-history) by default. To skip saving, turn off **History → Save future sessions** on the Mac before starting. Camera-only calls stay out of History.
 
 If setup fails, check that the Mac is reachable and unlocked, no other call is running and the saved key is available. Keep both device clocks accurate. Wait at least 45 seconds between signed starts. The app does not automatically retry a paid call.
 
@@ -54,7 +54,7 @@ Ask “Make a packing checklist on Canvas.” The phone shows the latest list or
 
 Use **Skydive** for the [phone microphone](/docs/audio) and [screen viewer](/docs/screen). This mode is independent of Live. To show something using your rear camera instead, use the separate camera call. This requires a one-time Mac authorization and has no desktop controls.
 
-## Camera calls with alpha.6
+## Camera calls with alpha.7
 
 1. On Mac, open **Settings → Live** in Scubadive. The first time, enter the project API key and choose **Save in Keychain**. Scubadive reuses that key for future authorizations. Choose **Allow one phone call** and leave Scubadive running.
 2. On iPhone, review **Where things are (optional)**. Leave it empty or enter a short clue such as “Reports are in Numbers under Recents.” The current text goes to the Mac and OpenAI when you start, even if you skip **Remember**.

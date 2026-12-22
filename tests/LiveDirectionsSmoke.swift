@@ -4,6 +4,9 @@ import Foundation
     static func main() {
         let start = ContinuousClock.now
         let shortcuts: [(String, LiveDirections.Shortcut)] = [
+            ("Reveal my right Dock", .hoverRight), ("Hover over the left edge", .hoverLeft),
+            ("Show the bottom Dock", .hoverBottom), ("Hover at the top edge", .hoverTop),
+            ("Click here", .clickHere), ("Can you click where my mouse is?", .clickHere),
             ("Command+Tab", .switchApp), ("Press cmd tab", .switchApp),
             ("Show the application switcher with command tab", .switchApp),
             ("Create a new note", .newNote), ("Okay, cool .Like open my notes", .notes),
@@ -28,7 +31,7 @@ import Foundation
                 precondition(stream.shortcut == nil)
             }
         }
-        for phrase in ["don’t press command tab", "type command tab", "command tab twice", "Cool. Awesome. Uh, don't open 2048", "Cool. Say open my browser", "Uh, open 2048 and close it", "Open it",
+        for phrase in ["click here twice", "do not click here", "click here and buy", "don’t press command tab", "type command tab", "command tab twice", "Cool. Awesome. Uh, don't open 2048", "Cool. Say open my browser", "Uh, open 2048 and close it", "Open it",
                        "don't press command option down", "do not switch to the next tab", "command option up or down", "play 2048 for me", "open 2048 cheats", "don't open my browser", "open Google Docs", "open google.com.evil",
                        "don't create a new note", "open my notes about taxes", "create a new note titled abc", "say open my browser", "open my browser then quit", "what if I open my browser?"] {
             precondition(LiveDirections.Shortcut(phrase) == nil)
@@ -96,6 +99,19 @@ import Foundation
                 stream.receive(["type":"session.input_transcript.delta", "delta":$0])
             }
             precondition(actual == ["left","right","right","up","down"], "Split at \(split)")
+        }
+        precondition(LiveDirections.Shortcut("Don't reveal my right Dock") == nil)
+        precondition(LiveDirections.Shortcut("Check which apps are on the right Dock") == nil)
+        precondition(LiveDirections.Shortcut.hoverRight.hover?["x"] as? Int == 999)
+        for phrase in ["Now you play it for me as fast as you can", "Now you play it for me"] {
+            var stream = LiveDirections()
+            _ = stream.receive(["type":"session.input_transcript.delta", "delta":phrase])
+            precondition(stream.requestsAutoplay)
+        }
+        for (phrase, expected) in [("Now, let's play it as I'm saying it. So play right", ["right"]),
+                                   ("bottom", ["down"]), ("bottom left corner", [])] {
+            var stream = LiveDirections()
+            precondition(stream.receive(["type":"session.input_transcript.delta","delta":phrase]) == expected)
         }
         let intro = "Let’s play 2048. Go left, up, right, down."
         let auto = "Actually, play it for me as fast as you can."

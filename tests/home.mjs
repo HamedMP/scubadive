@@ -53,8 +53,14 @@ try {
     assert.equal(await page.locator("#qr").count(), 0);
     const links = await page.locator("footer a, nav a").evaluateAll(nodes => nodes.map(a => a.pathname));
     for (const { path } of guides) assert.ok(links.includes(path), path);
-    assert.match(await page.locator('#download a[href$=".zip"]').getAttribute("href"),
-      /^https:\/\/github.com\/HamedMP\/scubadive\/releases\/download\/.+\.zip$/);
+    const asset = "Scubadive-macOS-arm64.zip";
+    const url = "https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.7/" + asset;
+    for (const section of ["nav", ".hero", "#download"]) {
+      const button = page.locator(section + " a.mac-download");
+      assert.equal(await button.getAttribute("href"), url);
+      assert.equal(await button.getAttribute("download"), asset);
+      assert.equal(await button.locator('img[src="/shots/badge.png"]').count(), 1);
+    }
     assert.equal(await page.locator('.brand img[src="/shots/badge.png"]').count(), 2);
     // Offscreen screenshots load lazily in production. Check every asset here.
     await page.evaluate(() => Promise.all(Array.from(document.images, img => {

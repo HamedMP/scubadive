@@ -54,6 +54,21 @@ struct LivePolicyCheck {
                 observe["frame_id"] = 1
                 let canTap = try accepts("iphone_control", observe)
                 precondition(canObserve == phone && !stale && canTap == phone)
+                let click = try accepts("click_target", ["frame_id":0, "x":525, "y":410])
+                let injected = try accepts("click_target", ["frame_id":0, "x":525, "y":410, "button":"right"])
+                let outside = try accepts("click_target", ["frame_id":0, "x":1000, "y":410])
+                precondition(click == video && names.contains("click_target") == video && !injected && !outside)
+                let context: JSON = ["type":"click", "x":525, "y":410, "button":"right", "keys":[String]()]
+                let rightClick = try accepts("mac_desktop", ["frame_id":0, "actions":[context]])
+                precondition(rightClick == video)
+                var gesture: JSON = ["frame_id":0, "from_x":450, "from_y":700, "to_x":450, "to_y":500]
+                let canDrag = try accepts("drag_between", gesture)
+                precondition(canDrag == video && names.contains("drag_between") == video)
+                for bad in [true, -1, 1000, 0.5, 700] as [Any] {
+                    gesture["to_y"] = bad
+                    let accepted = try accepts("drag_between", gesture)
+                    precondition(!accepted)
+                }
                 let screenshot = try accepts("mac_desktop", ["frame_id":0, "actions":[["type":"screenshot"]]])
                 let key: JSON = ["type":"keypress", "keys":["command","n"]]
                 let newNote = try accepts("mac_desktop", ["frame_id":0, "actions":[key]])
@@ -63,12 +78,20 @@ struct LivePolicyCheck {
                 let move = try accepts("mac_desktop", ["frame_id":0, "actions":[drag]])
                 let repeatMove = try accepts("mac_desktop", ["frame_id":0, "actions":[drag,drag]])
                 precondition(move == video && !repeatMove)
+                let hover: JSON = ["type":"hover", "x":999, "y":500]
+                let liveHover = try accepts("mac_desktop", ["frame_id":0, "actions":[hover]])
+                let reviewedHover = try accepts("mac_desktop", ["frame_id":1, "actions":[hover]])
+                let batchHover = try accepts("mac_desktop", ["frame_id":1, "actions":[hover,hover]])
+                let badHover = try accepts("mac_desktop", ["frame_id":0, "actions":[["type":"hover","x":1000,"y":1]]])
+                precondition(liveHover == video && reviewedHover == !phone && !batchHover && !badHover)
                 let enter: JSON = ["type":"keypress", "keys":["enter"]]
                 let immediate = try accepts("mac_desktop", ["frame_id":0, "actions":[enter]])
                 let afterDraft = try accepts("mac_desktop", ["frame_id":1, "actions":[enter]])
                 precondition(immediate == video && afterDraft == !phone)
                 if video {
                     let instructions = executor["instructions"] as! String
+                    precondition(instructions.contains("type click and button right"))
+                    precondition(instructions.contains("type keypress and keys [enter]"))
                     precondition(instructions.contains("one drag with two points"))
                     precondition(instructions.contains("Batch independent navigation"))
                     precondition(instructions.contains("Never toggle the same control twice"))
@@ -77,7 +100,9 @@ struct LivePolicyCheck {
                     precondition(instructions.utf8.count <= 4000)
                     let schema = tools.first { $0["name"] as? String == "mac_desktop" }!["parameters"]!
                     let data = try JSONSerialization.data(withJSONObject: schema)
-                    precondition(!String(decoding: data, as: UTF8.self).contains("screenshot"))
+                    let schemaText = String(decoding: data, as: UTF8.self)
+                    precondition(!schemaText.contains("screenshot"))
+                    precondition(schemaText.contains("hover") && schemaText.contains("point_visual") && !schemaText.contains("\"move\""))
                 }
             }
         }
@@ -89,7 +114,7 @@ struct LivePolicyCheck {
         let base: Set<String> = ["open_browser", "update_canvas", "set_canvas_visibility"]
         let desktop: Set<String> = ["mac_desktop", "open_app", "mac_direct", "write_text"]
         let notes: Set<String> = ["find_memory", "remember_memory"]
-        let allTools = base.union(desktop).union(notes).union(["browse_workspace", "annotate_screen", "google_read", "style_transcript"])
+        let allTools = base.union(desktop).union(notes).union(["browse_workspace", "annotate_screen", "google_read", "style_transcript", "capture_call_controls"])
         for origin in Origin.allCases {
             let paired = origin != .mac
             for approval in LiveBehavior.Approvals.allCases {
@@ -111,7 +136,7 @@ struct LivePolicyCheck {
                     let names = Set(tools.map { $0["name"] as! String })
                     let label = "\(origin) \(approval) flags=\(flags)"
                     var expected = base
-                    if !paired { expected.insert("style_transcript") }
+                    if !paired { expected.formUnion(["style_transcript", "capture_call_controls"]) }
                     if google { expected.insert("google_read") }
                     if reader { expected.insert("browse_workspace") }
                     if screen { expected.formUnion(desktop) }

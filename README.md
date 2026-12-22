@@ -11,7 +11,7 @@ Talk to your Mac, type a request or speak and get a quiet reply.</p>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-127d79" alt="Apache 2.0"></a>
 </p>
 <p align="center">
-  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip">Download Mac alpha.6</a> · <a href="https://scubadive.dev/pair">Pair in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="https://scubadive.dev/docs">Docs</a> · <a href="ios/README.md">Build for iPhone</a></strong>
+  <strong><a href="https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.7/Scubadive-macOS-arm64.zip">Download Mac alpha.7</a> · <a href="https://scubadive.dev/pair">Pair in a browser</a> · <a href="docs/guide.md">Setup guide</a> · <a href="https://scubadive.dev/docs">Docs</a> · <a href="ios/README.md">Build for iPhone</a></strong>
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@ Say **“Open my browser”** and Scubadive brings your default browser forward.
 
 Scubadive Live runs independently of Skydive. The app code is [Apache-2.0](LICENSE). Live uses a paid OpenAI API project. Pairing, local drawing and using your phone as a wireless microphone work without an OpenAI key.
 
-> **Which build should I use?** The screenshots show the new wave design in preview. The current source build includes the updated app icon. [Build the Mac app](#run-the-latest-mac-app) for the controls below. The [signed and notarized Mac alpha.6 download](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is build 16. It includes early Live, Canvas and phone microphone pairing. Mac control from iPhone and the model selector came later.
+> [Mac alpha.7](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.7) includes the new app icon and Live controls. Check screen sharing and local History before your first call. Both are on by default.
 
 ## Talk, read or type
 

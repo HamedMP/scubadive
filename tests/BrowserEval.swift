@@ -56,6 +56,22 @@ extension LiveSession {
         say("Uh, don't open 2048", 4000)
         precondition(session.shortcutTask == nil && Self.launches.count == 1)
         precondition(!panel.isKeyWindow && NSApp.keyWindow === key)
+        say("Can you open in a new tab chess.com", 6000)
+        let site: JSON = ["type":"open_site","host":"chess.com"]
+        _ = try await session.process(.desktop("mismatch", 0, [["type":"open_site","host":"other.org"]]))
+        precondition(Self.launches.count == 1)
+        _ = try await session.process(.desktop("site", 0, [site]))
+        _ = try await session.process(.desktop("duplicate", 0, [site]))
+        precondition(Self.launches.count == 2 && Self.launches.last?.page?.absoluteString == "https://chess.com/")
+        say("Check the weather from my ", 8000)
+        say("terminal.", 8200)
+        let refusal = try await session.process(.openBrowser("wrong-method"))
+        let result = refusal["item"] as! JSON
+        precondition((result["output"] as? String)?.contains("Shell commands are unavailable") == true)
+        precondition(Self.launches.count == 2)
+        say("Actually, use a browser instead.", 10000)
+        precondition(!session.terminalRequired)
+        print("PASS required terminal method prevents alternate launch and clears on correction")
         print("PASS voice to default browser URL, Canvas focus, recovery, correction and no duplicate launch")
     }
 }

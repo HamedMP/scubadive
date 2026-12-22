@@ -14,7 +14,7 @@ Choose **Getting started → Try handoff at the cursor** to replay the tour. In 
 
 In build 51, start typing or click the orange mask to the left of the caret. If the editor can’t provide a precise caret position, the request box opens directly. After you send, the call stays open. Use **Ask…** at the top for a follow-up or click the square stop button to end Live.
 
-The desktop pointer shows a short label for clicks, scrolling and drags. Try **Settings → Assistant → Mouse speed** to preview its motion without sending input or starting a call.
+The Swift app draws its own pointer and sends clicks, hover, scroll and drag events directly to the active app window. It uses Accessibility actions for supported controls. Moving your mouse still pauses Hands-free. Some controls check the system pointer and may ignore these events. Try **Settings → Assistant → Mouse speed** to preview its motion without sending input or starting a call.
 
 In **Settings → Privacy**, choose which supported editors can contribute short text excerpts to local memory. Pause new excerpts for 15 minutes, an hour or until you resume. Existing excerpts remain available while paused. Screen sharing during a call has its own switch.
 
@@ -28,7 +28,7 @@ Multi-step tasks can continue past twelve screenshots. If a single delegated tas
 
 ## Mac preview build 35
 
-In **Settings → Assistant → Computer use**, choose **Backend model** and **Model speed** for the next call. GPT-6 Luna is the default. GPT-6.2 Sol and GPT-6.3 Astra require project access and may cost more. The selection applies to local calls and Mac control from a paired phone. GPT-Live 1.2 keeps listening while the selected model plans actions. [Compare timings in History](../../docs/live.md#troubleshoot-a-call).
+In **Settings → Assistant → Model and game options**, choose **Backend model** and **Model speed** for the next call. GPT-6 Luna is the default. GPT-6.2 Sol and GPT-6.3 Astra require project access and may cost more. The selection applies to local calls and Mac control from a paired phone. Fast uses low reasoning effort. Priority also requests higher-priced processing. GPT-Live 1.2 keeps listening while the selected model plans actions. [Compare timings in History](../../docs/live.md#troubleshoot-a-call).
 
 ## Mac preview build 34
 
@@ -53,6 +53,10 @@ To take over a task, click, scroll, drag or type in another app. Live pauses des
 **Mac actions** on Home and in **Settings → Assistant** persists between calls. **Ask every time** is the initial setting. **Routine actions** allows a limited set of tasks such as opening the default browser. **Guided** adds verified Finder folders and browser tabs. **Hands-free** skips desktop action reviews even for unfamiliar controls. Move the mouse to take over. End Live before leaving the Mac. In Mac build 38, enable **Settings → Live → Allow Hands-free from this phone** for the remembered phone. On iPhone build 18, choose **Hands-free** before starting Live. Choose **Ask every time** to restore reviews. See the [computer use checks](../../docs/computer-use-tests.md).
 
 ## Mac preview build 23
+
+In **Settings → Live → Mac microphone**, choose **Built-in microphone** to keep Live on the MacBook mic while another app records with a USB mic. Select the USB mic in the recording app. This choice applies to Mac voice calls with or without screen sharing. If the built-in mic is unavailable, Live won't switch to another mic. Choose **System default** to follow macOS again. Phone input is independent.
+
+Mac Live tries hardware H.264 first. If the encoder is unavailable, reports an error, or stops returning frames for 650 ms while work is pending, Live switches to software H.264 on the same connection. Software encoding can increase CPU use. The next call tries hardware again. Macs without a software encoder use the standard WebRTC encoder.
 
 Switch between Voice and Text with the floating mask or choose a mode before starting. Text keeps the mic and speaker silent. Screen sharing is independent. See [Assistant settings](../../docs/live.md#voice-and-text-on-mac-build-23-preview) for speed, review choices, instructions and local task memory.
 

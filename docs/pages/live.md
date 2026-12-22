@@ -1,8 +1,8 @@
 # Start a Live call on your computer
 
-Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.6](/docs/installation). Windows and Linux clients are available from source.
+Scubadive Live lets you talk directly to GPT-Live on Mac, Windows or Linux. This experimental feature ships with [Mac alpha.7](/docs/installation). Windows and Linux clients are available from source.
 
-**Mac preview build 19 and later** turn on primary-screen sharing and local call history by default. Check both settings before starting. The [public alpha.6 download](/docs/installation) is build 16 and does not include these changes.
+**Mac alpha.7** turns on primary-screen sharing and local call history by default. Check both settings before starting.
 
 ## Prepare for your first call
 
@@ -25,13 +25,17 @@ uv run --frozen python main.py
 ## Try voice first
 
 1. Plug in headphones to reduce echo. Choose your usual microphone and speakers in system settings.
-2. Turn off **Share primary screen and allow actions** on Mac, or **Share primary screen and review actions** on Windows and Linux. Leave browsing and remembered locations off. In Mac preview build 19, the app remembers your screen-sharing choice. To skip local transcripts too, open **History** and turn off **Save future sessions**.
+2. Turn off **Share primary screen and allow actions** on Mac, or **Share primary screen and review actions** on Windows and Linux. Leave browsing and remembered locations off. In Mac alpha.7, the app remembers your screen-sharing choice. To skip local transcripts too, open **History** and turn off **Save future sessions**.
 3. Choose **Start Live** and allow microphone access. On Mac, you can start directly from Home or Settings once configured. Try “Help me plan a 20-minute walk before lunch.”
 4. Choose **Mute** to pause your microphone. The call and any video continue. Choose **End Live** to finish. In Mac build 37, the clock counts up by default. Set **Settings → Live → Call duration** to 10, 30 or 60 minutes for an automatic stop. Earlier versions stop after ten minutes. OpenAI can still end a session.
 
-In Mac preview build 19, the mask stays beside the notch while Scubadive is running. Hover to reveal **Start Live** or **Set up Live**. Hovering alone never starts a call. On alpha.6, the notch controls appear during Live. On displays without a notch, use the floating controls below the menu bar. In older previews, **Talk or type** leaves your microphone setting unchanged.
+In Mac alpha.7, the mask stays beside the notch while Scubadive is running. Hover to reveal **Start Live** or **Set up Live**. Hovering alone never starts a call. On displays without a notch, use the floating controls below the menu bar. In older previews, **Talk or type** leaves your microphone setting unchanged.
 
 On a Mac with multiple displays, build 19 moves the controls to the display under your pointer. **The shared screen stays on the primary display**, even when the controls appear on an external monitor. OpenAI can receive video and snapshots of that screen during sharing. Desktop actions require approval by default.
+
+In Mac preview build 72, hover over the bubble’s edge during a call to reveal **Talk or type**. The bar stays visible while you hover over it or type. Captions look for open space on the display. You can ask Live to move them.
+
+Say “Copy a screenshot of the bubble and Talk or type.” Scubadive copies only those controls to your clipboard as a transparent image. The desktop and your draft stay out of the picture.
 
 ## Hide apps from sharing
 
@@ -57,13 +61,13 @@ In Mac preview build 27, open **Settings → Shortcuts → Placement**. **Automa
 
 Use the speaker button at the bottom right of Home for ocean sounds. They start off muted and pause during calls. This button is separate from spoken replies.
 
-Under **Settings → Assistant**, choose **Patient** to give yourself time to pause or correct a request. **Balanced** and **Quick** respond sooner. [Mac actions](/docs/screen#choose-when-live-asks-on-mac) controls when you see an approval.
+Under **Settings → Assistant**, choose **Patient** to give yourself time to pause or correct a request. **Quick** is the default for new setups. **Balanced** allows a longer pause. Existing speech settings are preserved. In **Model and game options**, Fast reduces reasoning effort. Priority also requests paid priority processing for your next Mac or paired phone call. This costs extra and requires model and project access. [Mac actions](/docs/screen#choose-when-live-asks-on-mac) controls when you see an approval.
 
 In Mac preview build 30, choose **Talk & read** on Home. Speak a request like “Open my browser.” Live shows only its written replies. Use the speaker in the floating controls to hear replies for this call. Your next call in this mode starts silent. Your mic, video and billing are independent of reply volume.
 
 In Voice mode, turn off **Show captions in voice mode** to hide both speakers’ words. This setting leaves **History** unchanged. Mac screenshots can include captions, Canvas and History, so check what’s visible before sharing a screenshot.
 
-## Review a call in Mac preview build 19 and later
+## Review a call in Mac alpha.7 and later
 
 Open **History** and select a session. Saving starts with new Mac Live calls, including [Mac control from iPhone](/docs/phone-live). Earlier calls and phone-only camera conversations do not appear.
 
@@ -71,7 +75,7 @@ Open **History** and select a session. Saving starts with new Mac Live calls, in
 - **Activity** shows tool requests, approvals, results and errors. When you share your screen, it also shows foreground apps with approximate timestamps.
 - **Diagnostics** shows technical events stored on this Mac. **Copy diagnostics** copies a report without transcripts or app names. Review it before sharing.
 
-After ending Live, turn off **Save future sessions** to stop adding entries. Existing entries stay on the Mac. Use the trash icon to delete one call or choose **Clear all history…** to remove all entries. Read [what History saves](/docs/privacy#local-history-in-mac-preview-build-19) before using a shared Mac.
+After ending Live, turn off **Save future sessions** to stop adding entries. Existing entries stay on the Mac. Use the trash icon to delete one call or choose **Clear all history…** to remove all entries. Read [what History saves](/docs/privacy#local-history) before using a shared Mac.
 
 ## Mac keyboard shortcuts
 

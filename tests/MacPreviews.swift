@@ -27,6 +27,8 @@ enum PreviewKeyStore: LiveKeyStore {
         }
         guard !assistant else { return }
         try NotchLayout.selfTest()
+        LiveHUD.checkCaptionPlacement()
+        try await LiveHUD.shared.checkCallControls()
         try LiveDesktop.renderPointerSamples()
         try await checkDraft(live)
         for origin in [CGPoint.zero, CGPoint(x: -1440, y: -200)] {
@@ -290,5 +292,82 @@ private struct MeetingsExample: View {
             }.frame(height: 434, alignment: .bottom).offset(x: 50)
             CanvasSketch(marks: marks, fullDisplay: true)
         }.foregroundStyle(Color.diveInk).environment(\.colorScheme, .light)
+    }
+}
+
+extension LiveHUD {
+    static func checkCaptionPlacement() {
+        let display = CGRect(x: -1280, y: -100, width: 1280, height: 800)
+        let area = CGRect(x: -1280, y: -100, width: 1280, height: 660)
+        let preferred = CGRect(x: -860, y: 424, width: 440, height: 136)
+        let left = CGRect(x: -1280, y: -100, width: 800, height: 800)
+        let cursor = CGPoint(x: -640, y: 500)
+        let byWindows = CaptionSpace.choose(preferred: preferred, area: area, screen: display,
+                                            pointer: cursor, grid: nil, windows: [left])
+        precondition(area.contains(byWindows) && !left.intersects(byWindows))
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(nil, 1280, 800, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &buffer)
+        guard status == kCVReturnSuccess, let buffer else { fatalError("Missing video fixture") }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!.assumingMemoryBound(to: UInt8.self)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        // Simulate dense text in the upper half of a full-screen window.
+        for y in 0..<800 {
+            for x in 0..<1280 { base[y * stride + x] = y < 400 && x % 4 < 2 ? 235 : 16 }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        let space = CaptionSpace(buffer)!
+        let byVideo = CaptionSpace.choose(preferred: preferred, area: area, screen: display,
+                                         pointer: cursor, grid: space, windows: [display])
+        precondition(area.contains(byVideo) && byVideo.maxY <= display.midY)
+        print("PASS caption placement avoids busy video, foreground windows and pointer on an offset display")
+    }
+
+    func checkCallControls() async throws {
+        let live = LiveSession.shared
+        live.previewReply()
+        launcherEnabled = true
+        placement = .bubble
+        show()
+        defer { suspend(); hide() }
+        guard let bubble, let controls else { fatalError("Missing HUD") }
+        let outside = CGPoint(x: bubble.frame.minX - 200, y: bubble.frame.minY - 180)
+        func hover(_ point: CGPoint, _ now: Double) {
+            updateControls(controls, bubble: bubble, at: point, now: now)
+        }
+        lastControlHover = nil
+        hover(outside, 1)
+        precondition(bubble.isVisible && !controls.isVisible)
+        hover(CGPoint(x: bubble.frame.midX + 28, y: bubble.frame.midY + 5), 2)
+        precondition(controls.isVisible)
+        hover(outside, 2.1)
+        precondition(controls.isVisible)
+        hover(CGPoint(x: controls.frame.midX, y: controls.frame.midY), 2.2)
+        hover(outside, 2.6)
+        precondition(!controls.isVisible)
+        controls.typing = true
+        controls.makeKeyAndOrderFront(nil)
+        hover(outside, 3)
+        precondition(controls.isVisible)
+        releaseComposer()
+        controls.typing = false
+        hover(outside, 4)
+        precondition(!controls.isVisible)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        guard let image = try await captureControls(), Self.copyControls(image, to: board),
+              let png = board.data(forType: .png), let bitmap = NSBitmapImageRep(data: png) else { fatalError("Missing clipboard PNG") }
+        try png.write(to: URL(fileURLWithPath: "target/previews/call-controls.png"))
+        var blue = 0, white = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let c = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), c.alphaComponent > 0.8 else { continue }
+                let px = x * 294 / bitmap.pixelsWide, py = y * 124 / bitmap.pixelsHigh
+                if py < 66 && c.blueComponent > 0.5 && c.blueComponent > c.redComponent + 0.1 { blue += 1 }
+                if py > 74 && px > 48 && px < 151 && c.redComponent > 0.85 { white += 1 }
+            }
+        }
+        precondition(blue > 250 && white > 50, "Missing drop or bar lettering")
+        print("PASS hidden call bar, border hover, crossing, focus, leave and clipboard bubble plus label")
     }
 }

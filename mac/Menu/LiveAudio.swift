@@ -87,10 +87,11 @@ private final class LiveInput {
 
 @MainActor final class LiveAudio {
     private var engine: AVAudioEngine?
+    private var captureEngine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var input: LiveInput?
     private var reader: Task<Void, Never>?
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
     private var onError: (@MainActor () -> Void)?
     private var queuedFrames = 0
     private var queuedBuffers = 0
@@ -111,19 +112,22 @@ private final class LiveInput {
     func start(onPacket: @escaping @MainActor (Data) -> Void,
                onError: @escaping @MainActor () -> Void) async throws {
         stop()
-        guard AudioDevices.canPlayRecording, let uid = AudioDevices.currentInput,
+        let pinned = AudioDevices.useBuiltInMic
+        guard AudioDevices.canPlayRecording, let uid = pinned ? AudioDevices.builtInUID : AudioDevices.currentInput,
               let speaker = AudioDevices.currentOutput else { throw LiveAudioError.unavailable }
-        let processing = uid == AudioDevices.builtInUID
+        // VoiceProcessingIO manages its own aggregate route and can silently
+        // follow the default input. Use a device-bound input for pinned calls.
+        let processing = !pinned && uid == AudioDevices.builtInUID
         usingFallback = false
         // A failed VoiceProcessingIO unit can leave its graph unusable. Retry
         // once on a fresh audio graph, without changing either device.
         for voice in processing ? [true, false] : [false] {
             try Task.checkCancellation()
-            guard AudioDevices.currentInput == uid, AudioDevices.currentOutput == speaker else {
+            guard (pinned ? AudioDevices.builtInUID : AudioDevices.currentInput) == uid, AudioDevices.currentOutput == speaker else {
                 throw LiveAudioError.unavailable
             }
             do {
-                try open(voice: voice, uid: uid, speaker: speaker, onPacket: onPacket, onError: onError)
+                try open(voice: voice, pinned: pinned, uid: uid, speaker: speaker, onPacket: onPacket, onError: onError)
                 usingFallback = processing && !voice
                 return
             } catch {
@@ -137,36 +141,56 @@ private final class LiveInput {
         throw LiveAudioError.unavailable
     }
 
-    private func open(voice: Bool, uid: String, speaker: String,
+    private func open(voice: Bool, pinned: Bool, uid: String, speaker: String,
                       onPacket: @escaping @MainActor (Data) -> Void,
                       onError: @escaping @MainActor () -> Void) throws {
         let engine = AVAudioEngine()
-        let node = engine.inputNode
+        // The built-in mic is input-only. Binding a duplex graph to it
+        // can leave the speaker node with zero channels.
+        let capture = pinned ? AVAudioEngine() : engine
+        let node = capture.inputNode
+        if pinned {
+            guard let id = AudioDevices.builtInInputID else { throw LiveAudioError.unavailable }
+            try node.auAudioUnit.setDeviceID(id)
+        }
         if voice { try node.setVoiceProcessingEnabled(true) }
         let output = engine.outputNode.outputFormat(forBus: 0)
         guard output.channelCount > 0, output.sampleRate > 0 else { throw LiveAudioError.unavailable }
-        let input = try LiveInput(node.outputFormat(forBus: 0))
+        let format = node.outputFormat(forBus: 0)
+        let input = try LiveInput(format)
         input.setMuted(muted)
         let player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: Self.speaker)
         self.engine = engine
+        self.captureEngine = capture
         self.player = player
         self.input = input
         self.onError = onError
         input.install(node)
         engine.prepare()
-        do { try engine.start() }
-        catch { stop(); throw error }
+        do {
+            try engine.start()
+            if pinned { try capture.start() }
+        } catch { stop(); throw error }
         // End on a route change instead of silently capturing another mic.
-        observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
+        observers = (pinned ? [engine, capture] : [engine]).map { engine in
+            NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                          object: engine, queue: nil) { [weak self, weak engine] _ in
-            Task { @MainActor in
-                guard let self, let engine, self.engine === engine else { return }
-                self.fail()
+                Task { @MainActor in
+                    guard let self, let engine, self.engine === engine || self.captureEngine === engine else { return }
+                    // Binding AUHAL can post a delayed configuration notification
+                    // for the very device we just opened. Check the actual route.
+                    if pinned, self.captureEngine === engine, engine.isRunning,
+                       engine.inputNode.auAudioUnit.deviceID == AudioDevices.builtInInputID,
+                       engine.inputNode.outputFormat(forBus: 0) == format,
+                       AudioDevices.currentOutput == speaker { return }
+                    self.fail()
+                }
             }
         }
-        guard AudioDevices.currentInput == uid, AudioDevices.currentOutput == speaker, engine.isRunning else {
+        let correctInput = pinned ? node.auAudioUnit.deviceID == AudioDevices.builtInInputID : AudioDevices.currentInput == uid
+        guard correctInput, AudioDevices.currentOutput == speaker, engine.isRunning, capture.isRunning else {
             stop()
             throw LiveAudioError.unavailable
         }
@@ -225,8 +249,8 @@ private final class LiveInput {
     }
 
     func stop() {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
         onError = nil
         reader?.cancel()
         reader = nil
@@ -234,7 +258,9 @@ private final class LiveInput {
         input = nil
         player?.stop()
         player = nil
-        engine?.inputNode.removeTap(onBus: 0)
+        captureEngine?.inputNode.removeTap(onBus: 0)
+        if captureEngine !== engine { captureEngine?.stop() }
+        captureEngine = nil
         engine?.stop()
         engine = nil
         queuedFrames = 0

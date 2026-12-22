@@ -21,8 +21,10 @@ sed 's/static let shared = LiveHistory()/static let shared = sample()/' mac/Menu
 grep -q 'static let shared = sample()' "$work/LiveHistory.swift"
 cat tests/PreviewHistory.swift >>"$work/LiveHistory.swift"
 cat tests/BrowserDeviceEval.swift >>"$work/LiveSession.swift"
+framework=$(./mac/Menu/framework.sh)
 xcrun swiftc -j 5 -parse-as-library -swift-version 5 -target arm64-apple-macosx14.0 \
-    -F "$(./mac/Menu/framework.sh)" -Xlinker -rpath -Xlinker "$installed/Contents/Frameworks" \
+    -F "$framework" -import-objc-header "$framework/../ios-arm64/WebRTC.framework/Headers/RTCAudioDevice.h" \
+    -Xlinker -rpath -Xlinker "$installed/Contents/Frameworks" \
     ios/Scubadive/CanvasVector.swift mac/AudioDevices.swift "$work"/*.swift -o "$app/Contents/MacOS/ScubadiveMenu"
 codesign --force --options runtime --sign "$2" --timestamp=none "$app"
 codesign --verify --deep --strict "$app"

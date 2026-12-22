@@ -103,6 +103,30 @@ private final class CanvasPanel: NSPanel {
     private var ink: DrawingOverlay?
     private var onDisplay = false
     private var previewing = false
+    private var drawingExpiry: Task<Void, Never>?
+    var displayingDrawing: Bool { onDisplay && !separate }
+
+    // Only retire the transparent overlay. The document remains available in
+    // Canvas, and the next drawing can appear without an explicit reopen.
+    func expireDrawing() {
+        guard displayingDrawing, drawingExpiry != nil else { return }
+        cancelExpiry()
+        if !previewing { ink?.dismissInk() }
+    }
+
+    private func cancelExpiry() {
+        drawingExpiry?.cancel()
+        drawingExpiry = nil
+    }
+
+    private func showDrawing(_ value: LiveCanvas) {
+        cancelExpiry()
+        paint(value.drawing)
+        drawingExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            self?.expireDrawing()
+        }
+    }
 
     private func paint(_ marks: [LiveCanvas.Mark]) {
         if ink == nil { ink = DrawingOverlay() }
@@ -118,7 +142,7 @@ private final class CanvasPanel: NSPanel {
     func cancelPreview() {
         guard previewing else { return }
         previewing = false
-        if onDisplay, !separate, !backgrounded, let canvas { paint(canvas.drawing) }
+        if drawingExpiry != nil, onDisplay, !separate, !backgrounded, let canvas { paint(canvas.drawing) }
         else { ink?.dismissInk() }
     }
 
@@ -126,7 +150,7 @@ private final class CanvasPanel: NSPanel {
         guard onDisplay, let canvas else { show(); return }
         if separate { restoreNote = true; return }
         backgrounded = false
-        paint(canvas.drawing)
+        showDrawing(canvas)
     }
     private var page: NSPanel?
     private var browser: LiveBrowser?
@@ -140,6 +164,7 @@ private final class CanvasPanel: NSPanel {
     func separateScreen() -> Bool {
         guard !separate, note?.attachedSheet == nil else { return false }
         cancelPreview()
+        cancelExpiry()
         separate = true
         restoreNote = canvasVisible
         restoreReader = page?.isVisible == true
@@ -174,6 +199,7 @@ private final class CanvasPanel: NSPanel {
     var canvasVisible: Bool { note?.isVisible == true || ink?.isVisible == true }
 
     func present(_ value: LiveCanvas, appending: Bool = false) {
+        cancelExpiry()
         if !appending {
             setEditingText(false)
             pageID = UUID()
@@ -184,13 +210,14 @@ private final class CanvasPanel: NSPanel {
         if onDisplay { note?.orderOut(nil) } else { ink?.dismissInk() }
         if separate { restoreNote = true }
         else if !backgrounded {
-            if onDisplay { paint(value.drawing) }
+            if onDisplay { showDrawing(value) }
             else { show(fitContent: true) }
         }
     }
 
     // Opening Canvas manually switches to the editable copy for pen and SVG export.
     func show() {
+        cancelExpiry()
         previewing = false
         ink?.dismissInk()
         onDisplay = false
@@ -278,6 +305,7 @@ private final class CanvasPanel: NSPanel {
     }
 
     func hide() {
+        cancelExpiry()
         previewing = false
         ink?.dismissInk()
         restoreNote = false
@@ -321,6 +349,7 @@ private final class CanvasPanel: NSPanel {
     }
 
     func clear() {
+        cancelExpiry()
         previewing = false
         onDisplay = false
         ink?.dismissInk()
@@ -360,6 +389,7 @@ private final class CanvasPanel: NSPanel {
     func showBrowser() { if !separate { browse().web.window?.orderFrontRegardless() } }
 
     func endCall() {
+        cancelExpiry()
         previewing = false
         onDisplay = false
         ink?.dismissInk()

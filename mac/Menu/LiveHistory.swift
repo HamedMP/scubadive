@@ -217,7 +217,7 @@ import Security
         let cutoff = now.addingTimeInterval(-30 * 86400)
         for record in sessions.prefix(21) where record.ended != nil && record.started >= cutoff {
             var count = 0
-            for event in record.events.suffix(600).reversed() where event.kind == .user {
+            for event in record.events.reversed().lazy.filter({ $0.kind != .diagnostic }).prefix(600) where event.kind == .user {
                 let text = event.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard LiveContext.safe(text), !result.contains(text) else { continue }
                 result.append(text)
@@ -272,7 +272,7 @@ import Security
     // results, window titles, or dictation into persistent preferences.
     static func lessons(_ record: Record) -> [String] {
         var app = "", tabs: Date?, notes = [String]()
-        for event in record.events.suffix(600) {
+        for event in record.events.reversed().lazy.filter({ $0.kind != .diagnostic }).prefix(600).reversed() {
             if event.kind == .app { app = event.text; tabs = nil }
             guard event.kind == .user else { continue }
             let text = event.text.trimmingCharacters(in: .whitespacesAndNewlines)

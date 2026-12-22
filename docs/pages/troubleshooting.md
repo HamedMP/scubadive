@@ -32,7 +32,7 @@ In Mac preview build 20 and later, open **History → Diagnostics** after the ca
 
 If voice works but the first action fails with `invalid_request_error`, check **History → Activity** for a message about multiple image inputs. Older builds can hit this error even when video is flowing. For a browser launch on Mac, turn off **Share primary screen and allow actions** before starting another call. Ask “Open my browser” and review the prompt. With sharing off, Live cannot see or click in the browser.
 
-Mac preview build 22 supports this request while sharing. The public alpha.6 download predates this fix. If a different error appears, copy the diagnostics after ending the call.
+Mac alpha.7 supports this request while sharing. If a different error appears, copy the diagnostics after ending the call.
 
 ## The screen is missing
 
@@ -40,15 +40,15 @@ Start sharing on the laptop. Check Screen Recording access on Mac or select a wi
 
 ## Live or Canvas is missing
 
-Quit older copies and [install Mac alpha.6](/docs/installation) for [Live](/docs/live) and [Canvas](/docs/canvas). For a [camera call](/docs/phone-live), use the iPhone app and authorize a single call from the Mac app over WebRTC. Controlling the Mac from iPhone requires preview builds. The hosted invite preview is disabled.
+Quit older copies and [install Mac alpha.7](/docs/installation) for [Live](/docs/live) and [Canvas](/docs/canvas). For a [camera call](/docs/phone-live), use the iPhone app and authorize a single call from the Mac app over WebRTC. Mac control requires iPhone build 14 or later. The hosted invite preview is disabled.
 
 ## The Live controls moved to a different display
 
-In Mac preview build 19, move your pointer onto the display where you want the controls. The Mac continues sharing the primary screen, even if you move the controls elsewhere. Mute leaves video running. End Live to stop sharing.
+In Mac alpha.7, move your pointer onto the display where you want the controls. The Mac continues sharing the primary screen, even if you move the controls elsewhere. Mute leaves video running. End Live to stop sharing.
 
 ## I can’t find a call in History
 
-The public alpha.6 download has no History feature. In Mac preview build 19, check **History → Save future sessions** before your next call. The Mac cannot recover earlier calls or phone-only camera conversations.
+Check **History → Save future sessions** before your next call. The Mac cannot recover earlier calls or phone-only camera conversations.
 
 To investigate a saved call, open **History**, select the call and choose **Diagnostics**. The events stay on your Mac. **Copy diagnostics** excludes transcripts and app names. Review the copied report before sharing.
 

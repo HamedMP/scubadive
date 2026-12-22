@@ -33,6 +33,11 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     private var lastFocusedDisplay: CGDirectDisplayID?
     private var bubble: BadgePanel?
     private var controls: BadgePanel?
+    private var lastControlHover: TimeInterval?
+    private var captureInProgress = false
+    private var captionObserver: AnyCancellable?
+    private var captionAnchor: (area: CGRect, size: CGSize, rect: CGRect)?
+    private var lastCaptionUpdate = Date.distantPast
     private var modeObserver: AnyCancellable?
     private var layoutObserver: AnyCancellable?
     private var approval: BadgePanel?
@@ -177,6 +182,17 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
                 }
             captions = panel(LiveCaptions(live: live), width: 440, height: live.textMode || live.writtenReplies ? 266 : 122)
             captions?.ignoresMouseEvents = true
+            // Re-evaluate once per utterance. Keep the bubble and a streaming
+            // answer stable even while the screen changes behind them.
+            captionObserver = live.$heard.merge(with: live.$spoken).dropFirst(2)
+                .receive(on: RunLoop.main).sink { [weak self] text in
+                    guard let self, !text.isEmpty else { return }
+                    let now = Date()
+                    defer { self.lastCaptionUpdate = now }
+                    guard now.timeIntervalSince(self.lastCaptionUpdate) > 1.4 else { return }
+                    self.captionAnchor = nil
+                    self.position()
+                }
             reviewObserver = live.$review.sink { [weak self] review in
                 guard let self else { return }
                 self.remove(self.approval)
@@ -220,6 +236,57 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
         bubble?.orderFrontRegardless()
     }
 
+    // Capture only the two local AppKit surfaces. Never open a screen picker,
+    // copy a text draft, or include an approval, caption or desktop window.
+    func captureControls() async throws -> NSImage? {
+        let live = LiveSession.shared
+        guard launcherEnabled, !captureInProgress, live.phase == .talking, !live.fromPhone,
+              !live.offscreen, live.review == nil, !live.compactHandoff,
+              let bubble, bubble.isVisible, let bar = controls else { return nil }
+        captureInProgress = true
+        // A text field may hold a private draft. Reveal the voice controls on
+        // a separate non-key surface without switching the microphone mode.
+        let alternate = live.textMode || live.muted || live.status == "Your turn" || live.status == "Playing 2048"
+        let target = alternate ? panel(FloatingComposer(live: live, captureVoice: true),
+                                       width: FloatingComposer.panelWidth, height: 44) : bar
+        defer {
+            if alternate { remove(target) }
+            captureInProgress = false
+            position()
+        }
+        if alternate {
+            target.ignoresMouseEvents = true
+            target.setFrameTopLeftPoint(.init(x: bubble.frame.midX - target.frame.width / 2, y: bar.frame.maxY))
+        }
+        target.orderFrontRegardless()
+        // Let SwiftUI finish its entrance animation and commit the visible views.
+        try await Task.sleep(for: .milliseconds(360))
+        guard self.bubble === bubble, controls === bar, bubble.isVisible, target.isVisible,
+              live.phase == .talking, live.review == nil, !live.offscreen, !live.compactHandoff,
+              alternate || (!live.textMode && !live.muted), bubble.screen == target.screen else { return nil }
+        let bounds = bubble.frame.union(target.frame).insetBy(dx: -6, dy: -6)
+        let image = NSImage(size: bounds.size)
+        image.lockFocus()
+        defer { image.unlockFocus() }
+        for window in [bubble, target] {
+            guard let view = window.contentView else { return nil }
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            guard bitmap.draw(in: window.frame.offsetBy(dx: -bounds.minX, dy: -bounds.minY)) else { return nil }
+        }
+        return image
+    }
+
+    static func copyControls(_ image: NSImage, to board: NSPasteboard) -> Bool {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return false }
+        let item = NSPasteboardItem()
+        guard item.setData(png, forType: .png), item.setData(tiff, forType: .tiff) else { return false }
+        board.clearContents()
+        return board.writeObjects([item])
+    }
+
     private func remove(_ panel: BadgePanel?) {
         panel?.delegate = nil
         panel?.orderOut(nil)
@@ -229,6 +296,10 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
 
     func hide() {
         notchState.menuOpen = false
+        lastControlHover = nil
+        captionObserver = nil
+        captionAnchor = nil
+        lastCaptionUpdate = .distantPast
         modeObserver = nil
         layoutObserver = nil
         reviewObserver = nil
@@ -318,6 +389,9 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
     // without monitoring clicks, keys or other applications' events.
     @objc private func trackPointer() {
         followPointer()
+        if let bubble, bubble.isVisible, let bar = controls {
+            updateControls(bar, bubble: bubble, at: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
+        }
         guard let layout, let notch else { return }
         if LiveSession.shared.offscreen { trackTask(layout); return }
         let expanded = notchState.expanded
@@ -342,6 +416,23 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
         }
         position()
+    }
+
+    private func updateControls(_ bar: BadgePanel, bubble: BadgePanel, at point: CGPoint, now: TimeInterval) {
+        let live = LiveSession.shared
+        let persistent = live.phase != .talking || live.fromPhone || live.compactHandoff ||
+            live.review != nil || live.offscreen || placement == .menuBar || NSWorkspace.shared.isVoiceOverEnabled
+        // The animated drop is 56 points across, a little above panel center.
+        // Include its border and the path down to the bar, but never let an
+        // invisible bar intercept clicks or reveal itself under the pointer.
+        let overDrop = hypot(point.x - bubble.frame.midX, point.y - bubble.frame.midY - 5) <= 33
+        let overBar = bar.isVisible && bar.frame.insetBy(dx: -3, dy: -7).contains(point)
+        if overDrop || overBar { lastControlHover = now }
+        let linger = lastControlHover.map { now - $0 < 0.24 } ?? false
+        let visible = persistent || bar.isKeyWindow || captureInProgress || linger
+        if visible != bar.isVisible {
+            if visible { bar.orderFrontRegardless() } else { bar.orderOut(nil) }
+        }
     }
 
     private func updateNotch(on screen: NSScreen) {
@@ -463,8 +554,10 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             place(bubble, top - (phone ? 0 : 4))
             let barTop = top - (compact ? 6 : phone ? 70 : 4 + FloatingComposer.voiceOffset)
             place(bar, barTop)
-            if !bar.isVisible { bar.orderFrontRegardless() }
-            if let bubble, !compact, !bubble.isVisible { bubble.orderFrontRegardless() }
+            if let bubble, !compact {
+                updateControls(bar, bubble: bubble, at: NSEvent.mouseLocation, now: ProcessInfo.processInfo.systemUptime)
+                if !bubble.isVisible { bubble.orderFrontRegardless() }
+            } else if !bar.isVisible { bar.orderFrontRegardless() }
             bottom = barTop - bar.frame.height
         }
         place(approval, bottom - 6)
@@ -484,7 +577,21 @@ private final class BadgeHost<Content: View>: NSHostingView<Content> {
             if height >= 60 {
                 let x = area.minX + (area.width - width) * CGFloat(style.x) / 100
                 let y = captionTop - height - (captionTop - height - area.minY) * CGFloat(style.y) / 100
-                captions.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height), display: true)
+                var rect = NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
+                if style.automatic, live.phase == .talking, !live.fromPhone, !live.compactHandoff,
+                   !live.spoken.isEmpty || !live.heard.isEmpty {
+                    let usable = CGRect(x: area.minX, y: area.minY, width: area.width, height: captionTop - area.minY)
+                    if let anchor = captionAnchor, anchor.area == usable, anchor.size == rect.size {
+                        rect = anchor.rect
+                    } else {
+                        let map = displayID(screen).flatMap { live.captionSpace(on: $0) }
+                        let windows = map == nil ? CaptionSpace.windows(primaryTop: screens.first?.frame.maxY ?? 0) : []
+                        rect = CaptionSpace.choose(preferred: rect, area: usable, screen: screen.frame,
+                                                   pointer: NSEvent.mouseLocation, grid: map, windows: windows)
+                        captionAnchor = (usable, rect.size, rect)
+                    }
+                }
+                if captions.frame != rect { captions.setFrame(rect, display: true) }
                 if !captions.isVisible { captions.orderFrontRegardless() }
             } else {
                 captions.orderOut(nil)
@@ -586,6 +693,7 @@ private struct FloatingComposer: View {
     // Keep the control bar clear of the moving drop and its shadow.
     static let voiceOffset: CGFloat = 68
     @ObservedObject var live: LiveSession
+    var captureVoice = false
     @State private var draft = ""
     @FocusState private var focused: Bool
     @State private var appeared = false
@@ -601,6 +709,7 @@ private struct FloatingComposer: View {
     }
 
     private var status: String {
+        if captureVoice { return "Talk or type" }
         if live.phase != .talking { return "Connecting…" }
         if live.iPhone != nil { return "iPhone" }
         if live.status == "Your turn" || live.status == "Playing 2048" { return live.status }
@@ -693,7 +802,7 @@ private struct FloatingComposer: View {
     }
 
     var body: some View {
-        let typing = live.textMode
+        let typing = live.textMode && !captureVoice
         if live.compactHandoff {
             HStack(spacing: 5) {
                 Button { live.expandHandoff() } label: {
@@ -802,7 +911,6 @@ private struct LiveCaptions: View {
         }
         .onChange(of: live.heard) { _, value in
             guard showCaptions && !live.writtenReplies else { return }
-            if lastOutput.timeIntervalSinceNow < -0.75 { reply = false }
             heard = !value.isEmpty
             lastInput = Date()
         }
@@ -824,7 +932,9 @@ private struct LiveCaptions: View {
         .task(id: lastOutput) {
             guard reply else { return }
             if lastInput.timeIntervalSinceNow < -0.85 { heard = false }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            // Time from the last fragment. Incoming speech has its own timer.
+            let seconds = min(14, max(7, 2 + Double(live.spoken.count) / 14))
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             reply = false
         }
     }

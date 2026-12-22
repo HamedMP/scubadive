@@ -7,7 +7,20 @@ struct LiveDirections {
     // Keep destinations fixed. No URL, path, or text supplied by the
     // transcript can reach LaunchServices through this shortcut.
     enum Shortcut: String {
-        case notes, newNote, switchApp, browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
+        case notes, newNote, switchApp, clickHere, browser, google, storage, open2048, nextTab, previousTab, optionDown, optionUp
+        case hoverLeft, hoverRight, hoverBottom, hoverTop
+
+        var hover: [String: Any]? {
+            let point: (Int, Int)
+            switch self {
+            case .hoverLeft: point = (0, 500)
+            case .hoverRight: point = (999, 500)
+            case .hoverBottom: point = (500, 999)
+            case .hoverTop: point = (500, 0)
+            default: return nil
+            }
+            return ["type": "hover", "x": point.0, "y": point.1]
+        }
 
         var tab: Bool { [.nextTab, .previousTab, .optionDown, .optionUp].contains(self) }
 
@@ -24,12 +37,21 @@ struct LiveDirections {
                 if let prefix = options.first(where: { phrase.hasPrefix($0) }) { phrase.removeFirst(prefix.count) }
             }
             if phrase.hasSuffix(" please") { phrase.removeLast(7) }
-            if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the|apple) )?notes(?: app)?/#) != nil {
+            if let match = phrase.wholeMatch(of: #/(?:(?:hover (?:at|on|over)|reveal|show) (?:my |the )?(?:hidden )?)(left|right|bottom|top) (?:edge|dock)/#) {
+                switch match.1 {
+                case "left": self = .hoverLeft
+                case "right": self = .hoverRight
+                case "bottom": self = .hoverBottom
+                default: self = .hoverTop
+                }
+            } else if phrase.wholeMatch(of: #/(?:open|go to|switch to|bring up) (?:(?:my|the|apple) )?notes(?: app)?/#) != nil {
                 self = .notes
             } else if phrase.wholeMatch(of: #/(?:(?:make|open|create|start) (?:a )?)?new note(?: in (?:apple )?notes)?/#) != nil {
                 self = .newNote
             } else if phrase.wholeMatch(of: #/(?:press |use |show the application switcher with )?(?:command|cmd)[ +\-]+tab/#) != nil {
                 self = .switchApp
+            } else if phrase.wholeMatch(of: #/(?:left )?click (?:here|where my (?:mouse|cursor|pointer) is|under (?:my|the) (?:cursor|pointer))/#) != nil {
+                self = .clickHere
             } else if phrase.wholeMatch(of: #/(?:(?:go to|switch to|show) (?:the )?)?(?:next|another) (?:browser )?tab/#) != nil {
                 self = .nextTab
             } else if phrase.wholeMatch(of: #/(?:(?:go (?:back )?to|switch to|show) (?:the )?)?previous (?:browser )?tab/#) != nil {
@@ -61,8 +83,12 @@ struct LiveDirections {
     var requestsAutoplay: Bool {
         guard !overflow, !alreadyMoved, !blockedUntilPause, emitted == 0 else { return false }
         let phrase = fragments.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) }).joined(separator: " ")
-        return phrase.wholeMatch(of: #/(?:(?:actually|okay|ok|please) )?(?:(?:can|could) you )?(?:play (?:it |this |2048 )?for me|you play now|autoplay(?: 2048)?)(?: as fast as you can| please)?/#) != nil
+        return phrase.wholeMatch(of: #/(?:(?:actually|okay|ok|please) )?(?:now )?(?:(?:(?:(?:can|could) )?you )?play (?:it |this |2048 )?for me|you play now|autoplay(?: 2048)?)(?: as fast as you can| please)?/#) != nil
     }
+
+    // Only the explicit destination in the caller's current request can
+    // authorize a delegated new tab. Never accept a URL from a web page.
+    var currentRequest: String { overflow || alreadyMoved ? "" : fragments }
 
     private var fragments = ""
     private var emitted = 0
@@ -123,13 +149,14 @@ struct LiveDirections {
         // A caller can establish who chooses the moves and give the first
         // direction in the same breath. Do not scan for directions in prose.
         let input = fragments.replacingOccurrences(of: "’", with: "'")
-            .replacingOccurrences(of: #"^\s*(?:let's play(?: 2048)?|play 2048)[,.!?]?\s+(?:i(?:'ll)? say the directions?[,.]?\s+(?:so\s+)?)?"#,
+            .replacingOccurrences(of: #"^\s*(?:now[,.]?\s+)?(?:let's play(?: 2048)?|play 2048)(?: it as i'm saying it)?[,.!?]?\s+(?:i(?:'ll)? say the directions?[,.]?\s+)?(?:so\s+)?"#,
                                   with: "", options: .regularExpression)
         let words = input.split(whereSeparator: { $0.isWhitespace || ",.!?".contains($0) })
         var moves: [String] = []
         for (i, word) in words.enumerated() {
             switch word {
             case "left", "right", "up", "down": moves.append(String(word))
+            case "bottom" where words.count == 1: moves.append("down")
             case "then" where !moves.isEmpty, "and" where !moves.isEmpty: continue
             case "play" where !moves.isEmpty: continue
             case _ where moves.isEmpty && Self.prefixes.contains(String(word)): continue

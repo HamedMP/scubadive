@@ -41,7 +41,8 @@ cat tests/PreviewReply.swift >>"$work/LiveSession.swift"
 cat tests/PreviewPointer.swift >>"$work/LiveDesktop.swift"
 cat tests/MacPreviews.swift >>"$work/LiveHUD.swift"
 swiftc -j 5 -swift-version 5 -parse-as-library -target arm64-apple-macosx14.0 \
-    -F "$framework" -Xlinker -rpath -Xlinker "$framework" \
+    -F "$framework" -import-objc-header "$framework/../ios-arm64/WebRTC.framework/Headers/RTCAudioDevice.h" \
+    -Xlinker -rpath -Xlinker "$framework" \
     ios/Scubadive/CanvasVector.swift mac/AudioDevices.swift "$work"/*.swift -o "$work/preview"
 "$work/preview" -live.quietReplies YES
 "$work/preview" --assistant

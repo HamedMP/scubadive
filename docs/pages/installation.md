@@ -1,15 +1,15 @@
 # Install Scubadive on Mac
 
-Scubadive alpha.6 (build 16) runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
+Scubadive alpha.7 (build 77) runs on Apple silicon Macs with macOS 14 or later. It includes phone pairing, native Live calls and a transparent Canvas. The download includes no audio driver.
 
 ## Install the preview
 
 1. Choose **Apple menu → About This Mac**. Check for an Apple chip and macOS 14 or newer.
-2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.6/Scubadive-macOS-arm64.zip). This [alpha.6 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.6) is signed with Developer ID and notarized by Apple.
+2. [Download Scubadive for Apple silicon](https://github.com/HamedMP/scubadive/releases/download/v0.1.0-alpha.7/Scubadive-macOS-arm64.zip). This [alpha.7 build](https://github.com/HamedMP/scubadive/releases/tag/v0.1.0-alpha.7) is signed with Developer ID and notarized by Apple.
 3. Quit older copies, unzip the download and drag **Scubadive** into **Applications**. Open it there.
 4. Scubadive opens **Home**. Choose **Getting started** in the sidebar to check [permissions](/docs/permissions), review audio setup or read the iPhone guide. Click the Dock icon or choose **Home** in the dive mask menu to reopen the window.
 
-![Scubadive Home with Live selected, a Start Live button and a sidebar for Phone, Canvas, Getting started and Settings.](/shots/live.png "Mac preview shown. The alpha.6 download has no History tab and starts with screen sharing off. Phone and Canvas work without an API key.")
+![Scubadive Home with Live selected, a Start Live button and a sidebar for Phone, Canvas, Getting started and Settings.](/shots/live.png "Screen sharing and local History start on. Phone and Canvas work without an API key.")
 
 ## Keep Scubadive in the Dock
 
@@ -32,7 +32,7 @@ Leave your usual speakers and physical microphone selected in **System Settings 
 
 ## Build from source
 
-This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.6 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.6.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
+This optional route requires Rust and full Xcode. In **Xcode → Settings → Locations**, select your Xcode installation under **Command Line Tools**. [Download the alpha.7 source](https://github.com/HamedMP/scubadive/archive/refs/tags/v0.1.0-alpha.7.zip), unzip it and run these commands from the folder containing `Cargo.toml`.
 
 ```sh
 ./mac/Menu/build.sh

@@ -34,6 +34,9 @@ struct LiveRoutingSmoke {
                     precondition(voice.contains("active app’s active tab") == screen)
                     precondition(policy.contains("active app’s active tab") == screen)
                     precondition(policy.contains("verified result") && policy.contains("Never bypass review"))
+                    for prompt in [voice, policy] {
+                        precondition(prompt.contains("required app or method") && prompt.contains("Never claim payment"))
+                    }
                     for tool in ["open_browser", "update_canvas", "mac_desktop", "write_text", "open_app",
                                  "browse_workspace", "annotate_screen", "find_memory", "remember_memory"] {
                         precondition(policy.contains(tool) == tools.contains(tool), tool)
@@ -55,6 +58,8 @@ struct LiveRoutingSmoke {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         precondition(LiveBehavior.local(defaults).backend == .luna)
+        precondition(LiveBehavior.local(defaults).eagerness == .high)
+        defaults.set("medium", forKey: LiveBehavior.eagernessKey)
         defaults.set("other-model", forKey: LiveBehavior.backendKey)
         precondition(LiveBehavior.local(defaults).backend == .luna)
         defaults.set("private preference", forKey: LiveBehavior.instructionsKey)
@@ -79,7 +84,7 @@ struct LiveRoutingSmoke {
                     let backend = (config["delegation"] as! JSON)["responses"] as! JSON
                     let policy = backend["instructions"] as! String
                     precondition(voice.contains("delegate the full restart") && voice.contains("carry a clear yes"))
-                    precondition(policy.contains("click Start New Game once") && !policy.contains("Never confirm a reset"))
+                    precondition(policy.contains("confirm the restart once") && !policy.contains("Never confirm a reset"))
                     precondition(policy.contains("play or move alone never authorizes a restart"))
                     precondition(policy.contains("Stop on denial or expiry") == !policy.contains("Hands-free dispatches input"))
                 }
@@ -91,6 +96,9 @@ struct LiveRoutingSmoke {
                     precondition(session["model"] as? String == "gpt-live-1.2")
                     precondition(backend["model"] as? String == id)
                     precondition((backend["reasoning"] as? JSON)?["effort"] as? String == speed.effort)
+                    precondition(session["speech_eagerness"] as? String == "medium")
+                    precondition((backend["service_tier"] as? String) == (speed == .priority ? "priority" : nil))
+                    precondition(speed.isFast == (speed.effort == "low"))
                     precondition(backend["parallel_tool_calls"] as? Bool == false)
                     precondition(voice.contains("Backchannel policy:") && voice.contains("Interruption policy:"))
                     precondition(voice.contains("Delegation policy:") && voice.contains("Keep listening"))
@@ -102,7 +110,7 @@ struct LiveRoutingSmoke {
                 defaults.set(id, forKey: LiveBehavior.backendKey)
             }
         }
-        print("PASS 3 backend models × 3 speeds × Mac screen, voice and paired phone")
+        print("PASS 3 backend models × 4 speeds × Mac screen, voice and paired phone")
     }
 
     private static func checkApprovals() throws {
@@ -166,7 +174,47 @@ struct LiveRoutingSmoke {
         }
     }
 
+    private static func checkVideoProgress() throws {
+        var wire = LiveProtocol(desktop: true, memory: false, behavior: .init(approvals: .handsFree), streamInputs: true)
+        func step(_ id: String, _ action: JSON, task: String = "d4") throws -> LiveProtocol.Call? {
+            var event = try request("mac_desktop", ["frame_id":0, "actions":[action]], id:id)
+            event["delegation_id"] = task
+            return try wire.call(event)
+        }
+        let refresh: JSON = ["type":"refresh_view"]
+        guard case .desktop? = try step("view", refresh), try step("view", refresh) == nil else {
+            fatalError("Refresh or deduplication failed")
+        }
+        for index in 2...17 {
+            let id = String(index)
+            do {
+                _ = try step(id, ["type":"wait"])
+                fatalError("Unbounded video polling")
+            } catch LiveProtocol.Failure.repeatedView(let callID, let first) {
+                precondition(id == callID && first == (index == 2))
+            }
+        }
+        guard case .desktop? = try step("other", refresh, task:"independent"),
+              case .desktop? = try step("move", ["type":"drag", "keys":[String](), "path":[["x":450,"y":700],["x":450,"y":500]]]),
+              case .desktop? = try step("after", refresh) else { fatalError("A real action must reset the guard") }
+        let site: JSON = ["type":"open_site", "host":"chess.com"]
+        guard case .desktop? = try step("new", site),
+              LiveBrowser.requestedSite("That worked. Can you open in a new tab chess.com")?.absoluteString == "https://chess.com/",
+              LiveBrowser.requestedSite("Open example.org in a new tab.")?.host == "example.org"
+        else { fatalError("Missing new tab route") }
+        for host in ["localhost", "127.0.0.1", "demo.local", "example.org/path", "other@example.org",
+                     "example.org:443", "https://example.org", "example.org?x", "example.org#fragment"] {
+            precondition(LiveBrowser.siteURL(host) == nil)
+        }
+        for phrase in ["Don't open chess.com in a new tab", "I said open chess.com in a new tab",
+                       "Open in a new tab chess.com and buy", "Open chess.com/settings in a new tab"] {
+            precondition(LiveBrowser.requestedSite(phrase) == nil)
+        }
+        print("PASS 17-refresh replay, independent goals, action recovery and new tab scope")
+    }
+
     static func main() throws {
+        try checkVideoProgress()
         checkModels()
         var wire = LiveProtocol(desktop: true, memory: false)
         guard let session = wire.start()["session"] as? JSON,

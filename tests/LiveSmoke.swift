@@ -62,6 +62,7 @@ import CryptoKit
         h.add(.result, "Verified")
         h.add(.error, "sk-test-syntheticsecret")
         h.diagnostic("First frame")
+        for _ in 0..<610 { h.diagnostic("Frame encoding · 8 ms") }
         h.clear()
         try check(h.sessions.count == 1, "Cannot erase active call")
         try check(h.recallCandidates().isEmpty, "Do not recall an active session")
@@ -225,17 +226,27 @@ import CryptoKit
 
     static func main() throws {
         try checkKeychain()
-        for line in ["Working…", "Checking.", "[done]", "On it.", "Playing e4.", "Opening Chess.com.",
+        for line in ["Understood.", "Will do.", "Move it, got it.", "Got it—opening your browser.", "Working…", "Checking.", "[done]", "On it.", "Playing e4.", "Opening Chess.com.",
+                     "Going ahead.", "Trying again.", "All right.", "Checking the account details.", "Continuing from the visible board.",
                      "Switching back to chess now.", "Showing the application switcher.", "Sending that prompt to the right pane."] {
             try check(LiveProtocol.visibleReply(line).isEmpty && LiveProtocol.visibleReply(line, streaming: true).isEmpty,
                       "Unexpected progress line: " + line)
         }
         for line in ["Go", "On", "Playing e4 controls d5.", "Opening Notes failed.", "Checking failed.", "Sending failed.", "Opening denied.",
+                     "No payment was processed.", "The transfer failed.", "The payment wasn’t saved.", "Did the payment go through?",
                      "I couldn’t send it.", "Which tab?", "Done. Should I close it?", "Your next move is c3."] {
             try check(LiveProtocol.visibleReply(line) == line && LiveProtocol.visibleReply(line, streaming: true) == line,
                       "Lost a reply: " + line)
         }
         print("PASS quiet captions preserve answers, errors and questions")
+        for line in ["The payment was processed successfully.", "The payment is processing now.", "I saved the card limit.",
+                     "I paid the invoice.", "Your transfer went through. Anything else?"] {
+            try check(LiveProtocol.visibleReply(line).contains("can’t verify") &&
+                      LiveProtocol.visibleReply(line, streaming: true).contains("can’t verify"), "Unsupported transaction claim")
+        }
+        try check(LiveProtocol.requiresTerminal("Check the weather from my terminal.") &&
+                  !LiveProtocol.requiresTerminal("Open Terminal") && !LiveProtocol.requiresTerminal("Don’t use the shell") &&
+                  !LiveProtocol.requiresTerminal("Write 'use the terminal' here"), "Caller-specified method")
         try check(LiveProtocol.sideband("live_123")?.path == "/v1/live/sessions/live_123/attach", "Control connection")
         try check(LiveProtocol.sideband("../other") == nil && LiveProtocol.sideband("a?b") == nil, "Reject malformed session identifiers")
         let screen = CGRect(x: 0, y: 0, width: 1800, height: 1169)
@@ -301,6 +312,13 @@ import CryptoKit
             try check(size.width % 2 == 0 && size.height % 2 == 0 && size.width <= w && size.height <= h, "NV12 size")
         }
         let start = ContinuousClock.now
+        var startup = LiveVideo.Startup()
+        try check(!startup.shouldRestart(submitted: 0, sent: 0, now: start), "no capture yet")
+        let first = start + .seconds(3)
+        try check(!startup.shouldRestart(submitted: 1, sent: 0, now: first), "slow first capture")
+        try check(!startup.shouldRestart(submitted: 4, sent: 0, now: first + .seconds(1)), "encoder warming")
+        try check(startup.shouldRestart(submitted: 4, sent: 0, now: first + .milliseconds(1200)), "four frames stuck at startup")
+        try check(!startup.shouldRestart(submitted: 4, sent: 1, now: first + .seconds(2)), "first frame sent")
         var progress = LiveVideo.Progress()
         try check(!progress.stalled(submitted: 4, sent: 3, now: start), "sender started")
         try check(!progress.stalled(submitted: 4, sent: 3, now: start + .seconds(20)), "unchanged display")
@@ -489,7 +507,7 @@ import CryptoKit
                               "Voice-only audio format")
                 }
                 let tools = backend["tools"] as? [JSON] ?? []
-                var expected = ["open_browser", "update_canvas", "set_canvas_visibility", "style_transcript"]
+                var expected = ["open_browser", "update_canvas", "set_canvas_visibility", "style_transcript", "capture_call_controls"]
                 if memory { expected += ["find_memory", "remember_memory"] }
                 let phone = wire.start(fromPhone: true)
                 let phoneData = try JSONSerialization.data(withJSONObject: phone)
@@ -578,11 +596,18 @@ import CryptoKit
         try reject(mark, desktop: false)
         let style: JSON = ["type":"function_call", "name":"style_transcript", "call_id":"caption",
                            "arguments":#"{"x":0,"y":100,"size":30,"text":"red","background":"yellow"}"#]
+        let capture: JSON = ["type":"function_call", "name":"capture_call_controls", "call_id":"capture", "arguments":"{}"]
+        guard case .captureControls("capture")? = try wire.call(envelope(capture)),
+              case nil = try wire.call(envelope(capture)) else { throw Failure("Call control capture") }
+        try reject(capture.merging(["arguments": #"{"full_screen":true}"#]) { _, new in new })
         var appearance = CaptionStyle()
+        try check(appearance.automatic, "Automatic caption placement")
         guard case .captions(_, let change)? = try wire.call(envelope(style)) else { throw Failure("Caption style") }
         appearance.apply(change)
-        try check(appearance.x == 0 && appearance.y == 100 && appearance.size == 30 &&
+        try check(!appearance.automatic && appearance.x == 0 && appearance.y == 100 && appearance.size == 30 &&
                   appearance.ink?.svg == "#FF0000" && appearance.background?.svg == "#FFFF00", "Caption update")
+        appearance.apply(CaptionStyle.Change(["x":50,"y":0,"size":0,"text":"default","background":"default"])!)
+        try check(appearance.automatic, "Caption reset")
         for value: Any in [true, 3.5, 65, 1, -2] {
             try check(CaptionStyle.Change(["x":0,"y":0,"size":value,"text":"","background":""]) == nil, "Invalid size")
         }

@@ -22,11 +22,30 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     let queue = DispatchQueue(label: "dev.scubadive.live.display", qos: .userInitiated)
     let source: RTCVideoSource
     private let capturer: RTCVideoCapturer
+    private let copyFrames: Bool
     private let display: CGDirectDisplayID
     private let failed: (String) -> Void
     private let lock = NSLock()
     private var running = true
+    private var enabledAfter: UInt64?
+    private var discarded = false
+
+    // ScreenCaptureKit can start locally while the network connects. Drop
+    // all samples until session.started and attachment, including queued ones.
+    func enable() {
+        lock.withLock { enabledAfter = CVGetCurrentHostTime() }
+    }
+
+    var waitingForChange: Bool { lock.withLock { discarded && submitted == 0 } }
     private var submitted = 0
+    private var grid: CaptionSpace?
+    private var sampled: ContinuousClock.Instant?
+
+    var captionSpace: CaptionSpace? {
+        lock.lock()
+        defer { lock.unlock() }
+        return running ? grid : nil
+    }
     // Keep at most one requested buffer and never pin the stream pool while idle.
     private var lastSubmission: ContinuousClock.Instant?
     private var requestedAfter: UInt64?
@@ -61,8 +80,9 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         return submitted
     }
 
-    init(display: CGDirectDisplayID, source: RTCVideoSource, failed: @escaping (String) -> Void) {
+    init(display: CGDirectDisplayID, source: RTCVideoSource, copyFrames: Bool = false, failed: @escaping (String) -> Void) {
         self.display = display
+        self.copyFrames = copyFrames
         self.source = source
         self.capturer = RTCVideoCapturer(delegate: source)
         self.failed = failed
@@ -106,20 +126,36 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             failed("Screen video stopped. Check the primary display and Screen Recording access.")
             return
         }
-        let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer: pixels), rotation: ._0,
+        let stamp = (info.first?[.displayTime] as? NSNumber)?.uint64Value
+        guard lock.withLock({
+            guard running, let enabledAfter, stamp.map({ $0 > enabledAfter }) ?? true else {
+                discarded = true
+                return false
+            }
+            return true
+        }) else { return }
+        // Sampling runs on the serial display queue, outside the capture lock.
+        let sampleSpace = sampled.map { ContinuousClock.now - $0 >= .milliseconds(500) } ?? true
+        let space = sampleSpace ? CaptionSpace(pixels) : nil
+        if sampleSpace { sampled = .now }
+        // The recovery source owns its pixels, so the encoder cannot pin
+        // all the capture pool surfaces. Never replay an old frame.
+        let native = RTCCVPixelBuffer(pixelBuffer: pixels)
+        let buffer: RTCVideoFrameBuffer = copyFrames ? native.toI420() : native
+        let frame = RTCVideoFrame(buffer: buffer, rotation: ._0,
                                   timeStampNs: Int64(DispatchTime.now().uptimeNanoseconds))
         lock.lock()
         defer { lock.unlock() }
         if running {
             source.capturer(capturer, didCapture: frame)
+            if sampleSpace { grid = space }
             submitted += 1
             lastSubmission = .now
             // SCK displayTime and mach_absolute_time use the same host ticks.
             // A queued sample delivered after the request may predate the action.
             if let requestedAfter, requestedPixels == nil,
-               let stamp = info.first?[.displayTime] as? NSNumber,
-               stamp.uint64Value > requestedAfter {
-                requestedPixels = (stamp.uint64Value, pixels)
+               let stamp, stamp > requestedAfter {
+                requestedPixels = (stamp, pixels)
             }
         }
     }
@@ -134,19 +170,25 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
 
     static let instantKey = "live.instantConnect"
     private static let channelID: Int32 = 4
-    private static let factory: RTCPeerConnectionFactory = {
+    private static let initializeRTC: Void = {
         // Field trials are process-wide. The bundled framework exposes SPED
         // and SNAP. Don't force a DTLS version the build hasn't advertised.
         if UserDefaults.standard.bool(forKey: instantKey) {
             RTCInitFieldTrialDictionary(["WebRTC-IceHandshakeDtls": "Enabled", "WebRTC-Sctp-Snap": "Enabled"])
         }
         RTCInitializeSSL()
-        let encoder = RTCDefaultVideoEncoderFactory()
+    }()
+    private let screenEncoder = LiveScreenEncoderFactory()
+    private let builtIn = AudioDevices.useBuiltInMic ? LiveBuiltInAudio() : nil
+    private lazy var mediaFactory = Self.makeFactory(builtIn, encoder: screenEncoder)
+
+    private static func makeFactory(_ device: LiveBuiltInAudio?, encoder: LiveScreenEncoderFactory = LiveScreenEncoderFactory()) -> RTCPeerConnectionFactory {
+        _ = initializeRTC
         if let h264 = RTCDefaultVideoEncoderFactory.supportedCodecs().first(where: { $0.name == "H264" }) {
             encoder.preferredCodec = h264
         }
-        return RTCPeerConnectionFactory(encoderFactory: encoder, decoderFactory: RTCDefaultVideoDecoderFactory())
-    }()
+        return RTCPeerConnectionFactory(encoderFactory: encoder, decoderFactory: RTCDefaultVideoDecoderFactory(), audioDevice: device)
+    }
 
     private var peer: RTCPeerConnection?
     private var events: RTCDataChannel?
@@ -179,6 +221,11 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // LiveDesktop checks the foreground app, display and input revision on
     // both sides of this call. Wait at most one 8 fps interval plus jitter.
+    func captionSpace(_ id: CGDirectDisplayID) -> CaptionSpace? {
+        guard videoReady, !ending, id == primary else { return nil }
+        return display?.captionSpace
+    }
+
     func freshFrame(_ id: CGDirectDisplayID) async throws -> CGImage? {
         try await nextFrame(id, log: true)
     }
@@ -218,6 +265,17 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     private var project: SHA256.Digest?
     private var expiresAt: TimeInterval = 0
 
+    static func standbyLifetime(expiresAt: TimeInterval, now: TimeInterval) -> TimeInterval {
+        // Leave time for activation. Never keep an unused peer indefinitely.
+        min(5 * 3600, max(0, expiresAt - now - 10))
+    }
+
+    func standbyLifetime() async -> TimeInterval {
+        guard let task = prepared, (try? await task.value) != nil,
+              !Task.isCancelled, prepared != nil, peer != nil else { return 0 }
+        return Self.standbyLifetime(expiresAt: expiresAt, now: Date().timeIntervalSince1970)
+    }
+
     // Before Start we only negotiate an offer. No local media tracks, ICE
     // activation or session events until the user actually starts the call.
     func prepare(key: String, session: [String: Any]) {
@@ -233,7 +291,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        guard let pc = Self.factory.peerConnection(with: config, constraints: constraints, delegate: self)
+        guard let pc = mediaFactory.peerConnection(with: config, constraints: constraints, delegate: self)
         else { throw Failure("Couldn’t create a WebRTC connection.") }
         peer = pc
         do {
@@ -298,11 +356,14 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         if let pending = prepared {
             prepared = nil
             let current = try JSONSerialization.data(withJSONObject: session, options: .sortedKeys)
+            let ready = expiresAt > 0
             if configuration == current, project == SHA256.hash(data: Data(key.utf8)),
                let answer = try? await pending.value, peer != nil,
                expiresAt > Date().timeIntervalSince1970 + 5 {
+                diagnostic?(ready ? "Instant Connect · ready at Start" : "Instant Connect · completed during Start")
                 ticket = answer
             } else {
+                diagnostic?("Instant Connect · unavailable, changed or expired")
                 pending.cancel()
                 close()
                 muted = inputMuted
@@ -335,6 +396,10 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             }
             try check(pc)
+            // Only connect() runs this, never hover/standby. The video sender
+            // stays empty until the server confirms the session.
+            if !started && startStream == nil { beginCapture(pc, copyFrames: false) }
+            diagnostic?("WebRTC · remote answer applied")
             applyOutputPolicy()
         } catch {
             if peer === pc { close() }
@@ -347,7 +412,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         guard peer === pc, !ending else { throw CancellationError() }
     }
 
-    private func exchange(key: String, session: [String: Any], sdp: String, instant: Bool) async throws -> RTCSessionDescription {
+    func exchange(key: String, session: [String: Any], sdp: String, instant: Bool) async throws -> RTCSessionDescription {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpCookieStorage = nil
@@ -433,11 +498,16 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         return true
     }
 
-    private func startVideo(_ pc: RTCPeerConnection, initial event: [String: Any]?) {
-        let generation = videoGeneration
+    private func startVideo(_ pc: RTCPeerConnection, initial event: [String: Any]?,
+                            retryDeadline: ContinuousClock.Instant? = nil) {
+        if startStream == nil {
+            beginCapture(pc, copyFrames: retryDeadline != nil)
+        } else if let output = display, !attachVideo(output) { return }
         screenWatch = Task { [weak self, weak pc] in
-            let deadline = ContinuousClock.now.advanced(by: .seconds(8))
-            var nextReport = ContinuousClock.now
+            let deadline = retryDeadline ?? ContinuousClock.now.advanced(by: .seconds(8))
+            var startup = LiveVideo.Startup()
+            let watchStart = ContinuousClock.now
+            var nextReport = watchStart
             var progress = LiveVideo.Progress()
             while let self, let pc, self.peer === pc, !self.ending, !Task.isCancelled {
                 guard LiveDisplay.canCapture(self.primary) else {
@@ -450,7 +520,17 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                         self.fail("No screen frames arrived. Check Screen Recording access and reopen Scubadive.")
                         return
                     }
-                    do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    // A completely static display can go idle after a discarded
+                    // startup frame. Request a fresh stream rather than replay it.
+                    if retryDeadline == nil, !self.videoReady, event != nil,
+                       self.display?.waitingForChange == true,
+                       ContinuousClock.now - watchStart >= .milliseconds(600) {
+                        self.diagnostic?("Video startup · refreshing idle display")
+                        self.stopVideo()
+                        self.startVideo(pc, initial: event, retryDeadline: deadline)
+                        return
+                    }
+                    do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
                     continue
                 }
                 guard let sender = self.videoSender, sender.track?.isEnabled == true else {
@@ -460,7 +540,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 let (encoded, sent, bytes, _) = await Self.counters(pc, sender: sender)
                 guard self.peer === pc, !self.ending, !Task.isCancelled else { return }
                 if ContinuousClock.now >= nextReport || !self.videoReady && sent > 0 {
-                    self.diagnostic?("Video submitted=\(frames) framesEncoded=\(encoded) framesSent=\(sent) bytesSent=\(bytes)")
+                    self.diagnostic?("Video submitted=\(frames) framesEncoded=\(encoded) framesSent=\(sent) bytesSent=\(bytes) encoder=\(self.screenEncoder.route)")
                     if let audio = self.audioSender, audio.track?.isEnabled == true {
                         let stats = await Self.counters(pc, sender: audio)
                         guard self.peer === pc, !self.ending, !Task.isCancelled else { return }
@@ -474,7 +554,17 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                         self.fail("Screen capture started, but no video was sent. Try again or switch to voice only.")
                         return
                     }
-                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                    if retryDeadline == nil, !self.videoReady, event != nil,
+                       startup.shouldRestart(submitted: frames, sent: sent) {
+                        // Replace only the failed source. Keep the paid session,
+                        // screen exclusions, audio gate and original timeout.
+                        self.diagnostic?("Video startup stalled · restarting capture once · submitted=\(frames) encoded=\(encoded)")
+                        self.stopVideo()
+                        self.startVideo(pc, initial: event, retryDeadline: deadline)
+                        return
+                    }
+                    let delay = ContinuousClock.now - watchStart < .seconds(1) ? 30 : 150
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
                     continue
                 }
                 if stalled {
@@ -493,8 +583,27 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
             }
         }
+    }
+
+    private func attachVideo(_ output: LiveDisplay) -> Bool {
+        guard started, !ending, display === output, video == nil else { return false }
+        let track = mediaFactory.videoTrack(with: output.source, trackId: "primary")
+        video = track
+        videoSender?.track = track
+        guard videoSender?.track?.isEnabled == true else {
+            fail("WebRTC couldn’t attach the screen video track.")
+            return false
+        }
+        output.enable()
+        return true
+    }
+
+    private func beginCapture(_ pc: RTCPeerConnection, copyFrames: Bool) {
+        let generation = videoGeneration
         startStream = Task {
             do {
+                try check(pc)
+                guard generation == videoGeneration else { return }
                 let priorApps = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
                 let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
                 try check(pc)
@@ -510,12 +619,12 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 config.height = size.height
                 self.diagnostic?("Video size \(size.width)×\(size.height)")
                 config.minimumFrameInterval = CMTime(value: 1, timescale: 8)
-                config.queueDepth = 3
+                config.queueDepth = 5
                 config.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                 config.showsCursor = true
                 config.capturesAudio = false
-                let source = Self.factory.videoSource(forScreenCast: true)
-                let output = LiveDisplay(display: primary, source: source) { [weak self = self, weak pc = pc] reason in
+                let source = mediaFactory.videoSource(forScreenCast: true)
+                let output = LiveDisplay(display: primary, source: source, copyFrames: copyFrames) { [weak self = self, weak pc = pc] reason in
                     DispatchQueue.main.async {
                         guard let self, let pc, self.peer === pc, !self.ending, self.videoGeneration == generation else { return }
                         self.fail(reason)
@@ -523,15 +632,9 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
                 let capture = SCStream(filter: filter, configuration: config, delegate: output)
                 try capture.addStreamOutput(output, type: .screen, sampleHandlerQueue: output.queue)
-                let track = Self.factory.videoTrack(with: source, trackId: "primary")
-                video = track
-                videoSender?.track = track
-                guard videoSender?.track?.isEnabled == true else {
-                    fail("WebRTC couldn’t attach the screen video track.")
-                    return
-                }
                 display = output
                 stream = capture
+                if started && !attachVideo(output) { return }
                 try await capture.startCapture()
                 if peer !== pc || ending || generation != videoGeneration {
                     try? await capture.stopCapture()
@@ -603,6 +706,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
     func setMuted(_ value: Bool) {
         muted = value
         if value || ending {
+            builtIn?.permitInput(false)
             mic?.isEnabled = false
             audioSender?.track = nil
             mic = nil
@@ -616,10 +720,15 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
-        let track = Self.factory.audioTrack(with: Self.factory.audioSource(with: constraints), trackId: "microphone")
+        let track = mediaFactory.audioTrack(with: mediaFactory.audioSource(with: constraints), trackId: "microphone")
         mic = track
         audioSender?.track = track
-        if audioSender?.track == nil { fail("WebRTC couldn’t attach the microphone track.") }
+        guard audioSender?.track != nil else { fail("WebRTC couldn’t attach the microphone track."); return }
+        guard builtIn?.permitInput(true) != false else {
+            fail("Couldn’t open the built-in mic. Check Live input in Settings.")
+            return
+        }
+        diagnostic?(builtIn == nil ? "Live microphone · system default" : "Live microphone · built-in")
     }
 
     private func stopMedia() {
@@ -629,6 +738,7 @@ private final class LiveDisplay: NSObject, SCStreamOutput, SCStreamDelegate {
         ending = true
         applyOutputPolicy()
         videoReady = false
+        builtIn?.permitInput(false)
         mic?.isEnabled = false
         audioSender?.track = nil
         mic = nil

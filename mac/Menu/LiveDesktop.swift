@@ -6,6 +6,14 @@ import QuartzCore
 /// One screenshot authorizes coordinate mapping for at most one approved batch.
 /// The caller presents preview(_:) and retains the same actions for execute(_:).
 @MainActor final class LiveDesktop {
+    // Emit only fixed stage names and monotonic elapsed times. The desktop
+    // also runs outside calls, where no history sink is installed.
+    var diagnostic: ((String) -> Void)?
+    private func elapsed(_ stage: String, since start: ContinuousClock.Instant) {
+        let d = start.duration(to: .now).components
+        diagnostic?("\(stage) · \(d.seconds * 1000 + d.attoseconds / 1_000_000_000_000_000) ms")
+    }
+
     private struct Failure: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
@@ -35,17 +43,17 @@ import QuartzCore
 
         // Keep speed independent from double-click timing and the 20s safety deadline.
         var glide: TimeInterval {
-            switch self { case .slow: return 0.46; case .normal: return 0.26; case .fast: return 0.14 }
+            switch self { case .slow: return 0.46; case .normal: return 0.12; case .fast: return 0.055 }
         }
-        func approachTime(distance: CGFloat, board: Bool) -> TimeInterval {
+        func approachTime(distance: CGFloat, directDrag: Bool) -> TimeInterval {
             let duration = glide * min(1.35, 0.5 + sqrt(distance / 1400))
-            guard board, self != .slow else { return duration }
+            guard directDrag, self != .slow else { return duration }
             return min(duration, self == .fast ? 0.045 : 0.08)
         }
 
         // Pace the entire move, including time spent validating each sample.
         // Preserve the deliberately slower setting and all drawing gestures.
-        func boardDuration(steps: Int) -> Duration {
+        func dragDuration(steps: Int) -> Duration {
             min(dragStep * steps, .milliseconds(self == .fast ? 80 : 140))
         }
 
@@ -232,17 +240,17 @@ import QuartzCore
             position = point
         }
 
-        func approach(_ point: CGPoint, in bounds: CGRect, board: Bool = false, validate: () throws -> Void = {}) async throws {
+        func approach(_ point: CGPoint, in bounds: CGRect, directDrag: Bool = false, validate: () throws -> Void = {}) async throws {
             try Task.checkCancellation()
             dismissal?.cancel()
             dismissal = nil
             alphaValue = 1
-            let previous = position ?? NSEvent.mouseLocation
+            let previous = position ?? CGPoint(x: bounds.midX, y: bounds.maxY - 44)
             let start = bounds.contains(previous) ? previous : CGPoint(x: bounds.midX, y: bounds.midY)
             let dx = point.x - start.x, dy = point.y - start.y
             let distance = hypot(dx, dy)
             if !reduced, distance > 1, let screen = NSScreen.screens.first(where: { $0.frame.contains(start) }) {
-                let duration = speed.approachTime(distance: distance, board: board)
+                let duration = speed.approachTime(distance: distance, directDrag: directDrag)
                 let ticks = Ticks()
                 let link = screen.displayLink(target: ticks, selector: #selector(Ticks.tick(_:)))
                 let begin = CACurrentMediaTime()
@@ -268,6 +276,15 @@ import QuartzCore
             try Task.checkCancellation()
             try validate()
             place(point, in: bounds)
+        }
+
+        // The visual overlay sits directly over the hit point. Mouse event
+        // transparency alone doesn't guarantee an unobstructed AX hit test.
+        func withoutOverlay<T>(_ read: () throws -> T) rethrows -> T {
+            guard isVisible else { return try read() }
+            orderOut(nil)
+            defer { orderFrontRegardless() }
+            return try read()
         }
 
         func pulse() {
@@ -309,16 +326,25 @@ import QuartzCore
 
     struct Takeover: Error {}
 
+    // Raised only before input begins. Never retry an uncertain mouse-down,
+    // keystroke or AX operation under this classification.
+    struct TargetChanged: LocalizedError {
+        let reason: String
+        var errorDescription: String? { "The action target changed. Request a fresh view." }
+    }
+
     // Keep only timing and a revision. No key values, mouse coordinates or
     // window contents are recorded by the monitor.
     struct Activity {
         private(set) var revision: UInt64 = 0
         private var resumeAt: ContinuousClock.Instant = .now
 
-        mutating func record(source: pid_t, now: ContinuousClock.Instant = .now) {
+        mutating func record(source: pid_t, motionOnly: Bool = false, now: ContinuousClock.Instant = .now) {
             guard source != getpid() else { return }
             revision &+= 1
-            resumeAt = now.advanced(by: .milliseconds(1400))
+            // Motion yields immediately, but don't prolong a handoff for a
+            // full typing interval. Never shorten an existing click/key hold.
+            resumeAt = max(resumeAt, now.advanced(by: .milliseconds(motionOnly ? 450 : 1400)))
         }
 
         func waiting(at now: ContinuousClock.Instant, buttons: Int) -> Bool {
@@ -326,6 +352,7 @@ import QuartzCore
         }
     }
 
+    var onInteraction: (() -> Void)?
     private var monitor: Any?
     private var localMotionMonitor: Any?
     private(set) var activity = Activity()
@@ -348,7 +375,8 @@ import QuartzCore
                 guard let self, self.monitor != nil else { return }
                 let pid = pid_t(truncatingIfNeeded: event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) ?? 0)
                 guard pid != getpid() else { return }
-                self.activity.record(source: pid)
+                self.activity.record(source: pid, motionOnly: event.type == .mouseMoved)
+                if event.type != .mouseMoved { self.onInteraction?() }
                 if self.pointer?.isVisible == true { self.pointer?.hide() }
                 yieldControl()
             }
@@ -369,6 +397,7 @@ import QuartzCore
         let height: Int
         let taken: ContinuousClock.Instant
         var revision: UInt64 = 0
+        var videoHover: CGPoint?
         var expires: ContinuousClock.Instant { taken.advanced(by: .seconds(20)) }
 
         func relative(_ point: CGPoint) -> CGPoint {
@@ -440,6 +469,8 @@ import QuartzCore
 
     // A snapshot expires after one batch. The visual pointer belongs to the call.
     func endSession() {
+        diagnostic = nil
+        onInteraction = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         if let localMotionMonitor { NSEvent.removeMonitor(localMotionMonitor) }
@@ -494,12 +525,16 @@ import QuartzCore
         let image: CGImage
         if !forVideo, let streamFrame, let fresh = try await streamFrame(before.display) {
             image = fresh
+            elapsed("Fresh stream frame", since: taken)
         } else {
             try Task.checkCancellation()
             image = try await Self.captureDisplay(before.display, forVideo: forVideo)
+            if !forVideo { elapsed("Display capture", since: taken) }
         }
         try Task.checkCancellation()
+        let encoding = ContinuousClock.now
         let (scaled, jpeg) = try Self.encodeFrame(image, jpegLimit: jpegLimit, compact: compact && !forVideo)
+        if !forVideo { elapsed("Frame encoding", since: encoding) }
         let after = try Self.desktop()
         if forVideo, after.display == before.display { return jpeg }
         guard forVideo || revision == activity.revision else { throw Takeover() }
@@ -557,6 +592,7 @@ import QuartzCore
         case capture
         case click(CGMouseButton, Int)
         case move
+        case hover
         case drag([CGPoint], CGMouseButton)
         case scroll(Int32, Int32)
         case key(CGKeyCode)
@@ -731,6 +767,9 @@ import QuartzCore
             if kind == "keypress" {
                 try fields("keys")
                 guard let key else { throw invalid }
+                if key.1 == codes["escape"], flags.contains([.maskCommand, .maskAlternate]) {
+                    throw Failure("Force Quit is unavailable.")
+                }
                 let global = sessionShortcut(key.1, flags)
                 guard !global || actions.count == 1 else { throw invalid }
                 return Command(input: .key(key.1), label: "Press " + prefix + key.0 + (global ? " (system shortcut)" : ""),
@@ -792,7 +831,15 @@ import QuartzCore
                 try fields("x", "y", "keys")
                 input = .click(.left, 2)
                 label = "Double click"
-            case "move":
+            case "hover":
+                try fields("x", "y")
+                guard actions.count == 1 else { throw invalid }
+                // The final video sample can be several points short of a display edge.
+                var point = frame.location(x, y)
+                if x == frame.width - 1 { point.x = frame.desktop.bounds.maxX - 1 }
+                if y == frame.height - 1 { point.y = frame.desktop.bounds.maxY - 1 }
+                return Command(input: .hover, label: "Hover at (\(x), \(y))", point: point, flags: [])
+            case "move", "point_visual":
                 try fields("x", "y", "keys")
                 input = .move
                 label = "Move pointer"
@@ -888,17 +935,88 @@ import QuartzCore
         guard let current = frame else { return } // Screenshot only, captured by the caller.
         let targets = handsFreeTargets
         discard()
-        if let targets, targets.map(\.label) != commands.map(\.label) { throw Failure("The requested input changed.") }
+        if let point = current.videoHover {
+            guard commands.count == 1, case .hover = commands[0].input, commands[0].point == point
+            else { throw Failure("The hover target changed.") }
+        }
+        if let targets { try Self.validateBindings(targets, commands) }
         busy = true
         defer { busy = false }
         for (index, command) in commands.enumerated() {
             if case .capture = command.input { continue }
             try check(current)
             try await post(command, frame: current, target: targets?[index])
+            switch command.input {
+            case .capture, .move, .hover: break
+            default: onInteraction?()
+            }
             // The halo animates independently. Only pace intermediate events.
             if index < commands.count - 1 {
                 try await Task.sleep(for: .milliseconds(command.plainArrow ? (localDirections ? 55 : 85) : 100))
             }
+        }
+    }
+
+    // Scubadive's cursor is a panel. Only the verified foreground window
+    // receives pointer events. Never post mouse input to the system or move
+    // the user's pointer back after the fact.
+    @MainActor private struct PointerWindow {
+        let pid: pid_t
+        let number: Int
+        let bounds: CGRect
+        let screenHeight: CGFloat
+
+        static func resolve(_ point: CGPoint, desktop: Desktop) throws -> Self {
+            let number = NSWindow.windowNumber(at: desktop.appKitPoint(point), belowWindowWithWindowNumber: 0)
+            guard let id = CGWindowID(exactly: number), id != kCGNullWindowID,
+                  let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+                  let row = list.first,
+                  let result = bind(row, number: number, at: point, desktop: desktop) else {
+                throw Failure("No active app window at that point. Use a keyboard shortcut or focus the target app.")
+            }
+            return result
+        }
+
+        static func bind(_ row: [String: Any], number: Int, at point: CGPoint, desktop: Desktop) -> Self? {
+            guard number > 0, desktop.front > 0, desktop.front != getpid(),
+                  row[kCGWindowNumber as String] as? Int == number,
+                  row[kCGWindowOwnerPID as String] as? pid_t == desktop.front,
+                  row[kCGWindowIsOnscreen as String] as? Bool == true,
+                  let rect = row[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: rect as CFDictionary),
+                  bounds.contains(point) else { return nil }
+            return Self(pid: desktop.front, number: number, bounds: bounds, screenHeight: desktop.bounds.height)
+        }
+
+        // AppKit can't look up another process's NSWindow. Seed the window
+        // number and its top-left offset through NSEvent, which flips Y using
+        // the primary screen height. Setting cg.location afterwards loses the
+        // window-relative position. The receiver flips Y in its own window.
+        func addressed(_ source: CGEvent) throws -> CGEvent {
+            let point = source.location
+            let local = CGPoint(x: point.x - bounds.minX, y: screenHeight - (point.y - bounds.minY))
+            let wheel = source.type == .scrollWheel
+            let count = Int(source.getIntegerValueField(.mouseEventClickState))
+            guard let type = NSEvent.EventType(rawValue: UInt(source.type.rawValue)),
+                  let event = NSEvent.mouseEvent(with: wheel ? .mouseMoved : type, location: local,
+                      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                      context: nil, eventNumber: count, clickCount: count, pressure: 0)?.cgEvent else {
+                throw Failure("Couldn’t address the app window.")
+            }
+            event.flags = source.flags
+            if wheel {
+                event.type = .scrollWheel
+                for key in [CGEventField.scrollWheelEventIsContinuous, .scrollWheelEventDeltaAxis1,
+                            .scrollWheelEventDeltaAxis2, .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2,
+                            .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2] {
+                    event.setIntegerValueField(key, value: source.getIntegerValueField(key))
+                }
+            } else {
+                event.setIntegerValueField(.mouseEventButtonNumber, value: source.getIntegerValueField(.mouseEventButtonNumber))
+            }
+            event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(number))
+            event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(number))
+            return event
         }
     }
 
@@ -913,6 +1031,14 @@ import QuartzCore
                                   to sink: (CGEvent, Route) -> Void) throws {
         let failure = Failure("Couldn’t create a desktop input event.")
         switch command.input {
+        case .hover:
+            guard !secure, held.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift, .maskSecondaryFn]).isEmpty
+            else { throw Takeover() }
+            guard let point = command.point,
+                  let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                      mouseCursorPosition: point, mouseButton: .left) else { throw failure }
+            event.flags = []
+            sink(event, .mouse)
         case .key(let code):
             var route = Route.application(pid)
             if sessionShortcut(code, command.flags) {
@@ -991,23 +1117,44 @@ import QuartzCore
         let failure = Failure("Couldn’t create a desktop input event.")
         func verify() throws {
             guard let target else { return }
-            guard let current = Self.resolve(command, frame: frame, liveVideo: target.board != nil || target.info.playback),
-                  current.board == target.board,
-                  CFEqual(current.window, target.window), CFEqual(current.element, target.element),
-                  current.info == target.info else { throw Failure("The action target changed. Request a fresh view.") }
+            let live = target.document != nil || target.info.playback || target.videoNavigation
+            func revalidate() throws {
+                guard let current = Self.resolve(command, frame: frame, liveVideo: live)
+                else { throw TargetChanged(reason: "unresolved") }
+                guard CFEqual(current.window, target.window) else { throw TargetChanged(reason: "window") }
+                guard CFEqual(current.element, target.element) else { throw TargetChanged(reason: "element") }
+                guard current.document == target.document else { throw TargetChanged(reason: "document or destination") }
+                guard current.info == target.info, current.videoNavigation == target.videoNavigation
+                else { throw TargetChanged(reason: "control") }
+            }
+            if let pointer, command.point != nil {
+                try pointer.withoutOverlay(revalidate)
+            } else {
+                try revalidate()
+            }
             try check(frame)
         }
-        func press() throws {
+        func press(in window: PointerWindow? = nil) throws {
             // A reviewed command or a revalidated local Hands-free target.
             // Global shortcuts must still pass the secure input and held-key checks.
             let authorized = target.map { Self.permits(command, on: $0.info) } ?? true
+            var events: [(CGEvent, Route)] = []
             try Self.emitPress(command, pid: frame.desktop.front, sessionAuthorized: authorized,
                                held: CGEventSource.flagsState(.combinedSessionState), secure: IsSecureEventInputEnabled()) {
-                event, route in
+                events.append(($0, $1))
+            }
+            if let window {
+                guard events.allSatisfy({ $0.1 == .mouse }) else { throw failure }
+                let addressed = try events.map { try window.addressed($0.0) }
+                for event in addressed { event.postToPid(window.pid) }
+                diagnostic?("Pointer · app window")
+                return
+            }
+            for (event, route) in events {
                 switch route {
                 case .application(let pid): event.postToPid(pid)
                 case .session: event.post(tap: .cgSessionEventTap)
-                case .mouse: event.post(tap: .cghidEventTap)
+                case .mouse: throw failure
                 }
             }
         }
@@ -1037,7 +1184,7 @@ import QuartzCore
                 }
                 try await Task.sleep(for: .milliseconds(5))
             }
-        case .move, .click, .scroll, .drag:
+        case .move, .hover, .click, .scroll, .drag:
             guard let point = command.point else { throw failure }
             // Own windows are absent from the model's screenshot. A four-point
             // margin covers the gaps between consecutive eight-point samples.
@@ -1053,6 +1200,7 @@ import QuartzCore
             // Use local action names only. Never echo a request, typed text or a window title.
             switch command.input {
             case .drag: cursor.setAction(target?.info.windowOrigin == nil ? "Dragging" : "Moving window")
+            case .hover: cursor.setAction("Hover")
             case .click(_, 2): cursor.setAction("Double click")
             case .click(.right, _): cursor.setAction("Right click")
             case .click: cursor.setAction("Click")
@@ -1060,14 +1208,21 @@ import QuartzCore
             default: cursor.setAction("Pointing")
             }
             defer { cursor.retireWhenIdle() }
-            let board = target?.board != nil
-            try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds, board: board) {
+            let directDrag = command.straightDrag && target?.document != nil
+            let glide = ContinuousClock.now
+            try await cursor.approach(frame.desktop.appKitPoint(point), in: frame.desktop.bounds, directDrag: directDrag) {
                 guard frame.revision == activity.revision else { throw Takeover() }
             }
+            elapsed("Pointer approach", since: glide)
             // Revalidate after the visual glide, before dispatching any input.
             try check(frame)
             try checkTarget(point)
             try verify()
+            func destination() throws -> PointerWindow {
+                let window = try cursor.withoutOverlay { try PointerWindow.resolve(point, desktop: frame.desktop) }
+                try check(frame)
+                return window
+            }
             switch command.input {
             case .drag(let points, let button):
                 for target in points { try checkTarget(target, margin: 4) }
@@ -1098,16 +1253,19 @@ import QuartzCore
                     cursor.pulse()
                     return
                 }
-                down.post(tap: .cghidEventTap)
+                let window = try destination()
+                var release = try window.addressed(up)
+                try window.addressed(down).postToPid(window.pid)
+                diagnostic?("Drag · app window")
                 cursor.pulse()
                 // Cancellation, expiry or focus loss must release at the last
                 // checked position, never jump ahead to the intended drop.
-                defer { up.post(tap: .cghidEventTap) }
+                defer { release.postToPid(window.pid) }
                 let start = ContinuousClock.now
                 let steps = points.count - 1
-                let duration = cursor.speed.boardDuration(steps: steps)
+                let duration = cursor.speed.dragDuration(steps: steps)
                 for (index, target) in points.dropFirst().enumerated() {
-                    if board && cursor.speed != .slow {
+                    if directDrag && cursor.speed != .slow {
                         try await Task.sleep(until: start + duration * (index + 1) / steps, clock: .continuous)
                     } else {
                         try await Task.sleep(for: cursor.speed.dragStep)
@@ -1116,7 +1274,9 @@ import QuartzCore
                     try checkTarget(target, margin: 4)
                     let drag = try Self.dragEvent(.move, button: button, point: target, flags: command.flags)
                     up.location = target
-                    drag.post(tap: .cghidEventTap)
+                    let move = try window.addressed(drag)
+                    release = try window.addressed(up)
+                    move.postToPid(window.pid)
                     cursor.place(frame.desktop.appKitPoint(target), in: frame.desktop.bounds)
                 }
                 cursor.pulse()
@@ -1128,15 +1288,14 @@ import QuartzCore
                     }
                     return
                 }
-                try press()
+                try press(in: destination())
                 cursor.pulse()
+            case .hover:
+                guard NSEvent.pressedMouseButtons == 0 else { throw Takeover() }
+                try press(in: destination())
             case .move: break // The overlay moved. Leave the user’s pointer alone.
-            case .scroll(let x, let y):
-                guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-                                          wheelCount: 2, wheel1: -y, wheel2: -x, wheel3: 0) else { throw failure }
-                event.flags = command.flags
-                event.location = point
-                event.post(tap: .cghidEventTap)
+            case .scroll:
+                try press(in: destination())
                 cursor.pulse()
             default: break
             }
@@ -1198,15 +1357,61 @@ import QuartzCore
     static let newNote: [String: Any] = ["type": "keypress", "keys": ["command", "n"]]
 
     func prepareVideoInput(_ action: [String: Any], notesOnly: Bool = false) -> String? {
-        guard !busy, !userBusy, !interrupted, let view = videoView,
-              let command = try? Self.parse([action], frame: view).first,
-              (try? check(view)) != nil, let target = Self.resolve(command, frame: view, liveVideo: true),
-              !notesOnly || target.info.app == "com.apple.Notes" else { return nil }
+        func miss(_ reason: String) -> String? {
+            diagnostic?("Video target unavailable · " + reason)
+            return nil
+        }
+        guard !busy else { return miss("desktop busy") }
+        guard !userBusy, !interrupted else { return miss("manual input") }
+        guard let view = videoView else { return miss("no video binding") }
+        guard let command = try? Self.parse([action], frame: view).first else { return miss("invalid or blocked input") }
+        guard view.expires > .now else { return miss("expired") }
+        guard view.revision == activity.revision else { return miss("input changed") }
+        guard (try? check(view)) != nil else { return miss("focus, display or permissions") }
+        // A hover may have no AX element. Check the foreground window at dispatch.
+        if case .hover = command.input, let point = command.point, !notesOnly {
+            videoView = nil
+            discard()
+            frame = view
+            frame?.videoHover = point
+            return command.label
+        }
+        // The previous pointer label can still be floating over the next hit.
+        // Use the same unobstructed hit test here and after the glide.
+        func hit() -> Target? { Self.resolve(command, frame: view, liveVideo: true) }
+        let resolved: Target?
+        if let pointer, command.point != nil { resolved = pointer.withoutOverlay(hit) }
+        else { resolved = hit() }
+        guard let target = resolved,
+              !notesOnly || target.info.app == "com.apple.Notes" else { return miss("unresolved AX control") }
         videoView = nil
         discard()
         frame = view
         handsFreeTargets = [target]
         return command.label
+    }
+
+    // Resolve “click here” against the actual cursor on the shared display.
+    // Keep this separate from model frames. A cancelled phrase cannot replace
+    // a pending desktop target. post() rechecks the same AX element and label.
+    func pointerClick() -> (@MainActor () -> [String: Any]?)? {
+        guard !busy, !userBusy, let point = CGEvent(source: nil)?.location,
+              let current = try? Self.desktop(), current.bounds.contains(point) else { return nil }
+        let view = Frame(desktop: current, width: current.pixelsWide, height: current.pixelsHigh,
+                         taken: .now, revision: activity.revision)
+        let fraction = view.relative(point)
+        let action: [String: Any] = ["type":"click", "button":"left", "keys":[String](),
+            "x":Int(fraction.x * CGFloat(view.width)), "y":Int(fraction.y * CGFloat(view.height))]
+        guard (try? check(view)) != nil, let command = try? Self.parse([action], frame: view).first,
+              let target = Self.resolve(command, frame: view, liveVideo: true) else { return nil }
+        return { [weak self] in
+            guard let self, !self.busy, !self.userBusy, CGEvent(source: nil)?.location == point,
+                  (try? self.check(view)) != nil else { return nil }
+            self.discard()
+            self.frame = view
+            self.handsFreeTargets = [target]
+            return action
+        }
     }
 
     func prepareTab(_ action: [String: Any], in pid: pid_t) -> String? {
@@ -1256,7 +1461,7 @@ import QuartzCore
         if validateOnly { return Self.numbered(commands) }
         discard()
         frame = keyboard
-        handsFreeTargets = Array(repeating: target, count: commands.count)
+        handsFreeTargets = Self.arrowTargets(commands, on: target)
         return Self.numbered(commands)
     }
 
@@ -1276,7 +1481,7 @@ import QuartzCore
         if commands.allSatisfy({ $0.plainArrow }), let first = commands.first,
            let target = Self.resolve(first, frame: frame), target.info.arrowSurface {
             // Every step re-resolves the same window and element in post().
-            handsFreeTargets = Array(repeating: target, count: commands.count)
+            handsFreeTargets = Self.arrowTargets(commands, on: target)
             return true
         }
         var targets = [Target]()
@@ -1292,21 +1497,38 @@ import QuartzCore
         return true
     }
 
+    // The focus binding is shared, but the approved key is different at each
+    // position. Keep the sequence immutable between preparation and execution.
+    private static func arrowTargets(_ commands: [Command], on target: Target) -> [Target] {
+        commands.map { command in
+            var step = target
+            step.label = command.label
+            return step
+        }
+    }
+
+    private static func validateBindings(_ targets: [Target], _ commands: [Command]) throws {
+        guard targets.map(\.label) == commands.map(\.label) else {
+            throw Failure("The requested input changed.")
+        }
+    }
+
     private struct Target {
         let window: AXUIElement
         let element: AXUIElement
         let info: Control
-        let label: String
+        var label: String
         let canPress: Bool
-        var board: BoardTarget?
+        var document: DocumentTarget?
+        var videoNavigation = false
     }
 
-    // Only the Hands-free stream path can bind a two-point move. A URL alone
-    // is insufficient. Hit-test both ends in the same foreground document.
-    private struct BoardTarget: Equatable {
+    // Bind live gestures to a native canvas or a single top-level web document.
+    // Revalidate both ends after pointer animation. No app or game identifiers.
+    private struct DocumentTarget: Equatable {
         let page: AXUIElement
         let drop: AXUIElement
-        let url: URL
+        let url: URL?
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.url == rhs.url && CFEqual(lhs.page, rhs.page) && CFEqual(lhs.drop, rhs.drop)
@@ -1321,7 +1543,7 @@ import QuartzCore
         static func supports(_ url: URL) -> Bool {
             guard url.scheme == "https", url.user == nil, url.password == nil,
                   url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
-            return ["www.chess.com", "chess.com", "lichess.org"].contains(host)
+            return LiveBrowser.siteURL(host) != nil
         }
 
         static func bind(_ start: AXUIElement, _ drop: AXUIElement, window: AXUIElement,
@@ -1330,15 +1552,19 @@ import QuartzCore
             func document(_ item: AXUIElement) -> AXUIElement? {
                 var node = item
                 var page: AXUIElement?
+                var canvas: AXUIElement?
                 for _ in 0..<32 {
-                    if CFEqual(node, window) { return page }
+                    if CFEqual(node, window) { return page ?? canvas }
                     guard let role = read(node, kAXRoleAttribute) as? String else { return nil }
                     let subrole = read(node, kAXSubroleAttribute) as? String ?? ""
-                    guard !subrole.contains("Dialog"), role != "AXSheet", role != "AXDialog" else { return nil }
+                    guard !subrole.contains("Dialog"), role != "AXSheet", role != "AXDialog",
+                          subrole != "AXSecureTextField", read(node, "AXProtectedContent") as? Bool != true,
+                          read(node, kAXEnabledAttribute) as? Bool != false else { return nil }
                     if page == nil {
                         guard ["AXGroup", "AXWebArea", "AXCanvas", "AXImage", "AXStaticText",
-                               "AXGrid", "AXRow", "AXCell"].contains(role), subrole != "AXSecureTextField",
-                              read(node, "AXProtectedContent") as? Bool != true else { return nil }
+                               "AXScrollArea", "AXGrid", "AXRow", "AXCell", "AXTable", "AXList",
+                               "AXOutline", "AXOutlineRow"].contains(role) else { return nil }
+                        if role == "AXCanvas", canvas == nil { canvas = node }
                         if role == "AXWebArea" { page = node }
                     } else if role == "AXWebArea" { return nil } // embedded frame
                     guard let parent = child(node, kAXParentAttribute) else { return nil }
@@ -1346,10 +1572,15 @@ import QuartzCore
                 }
                 return nil
             }
-            guard let page = document(start), let raw = read(page, "AXURL"),
-                  let url = (raw as? URL) ?? (raw as? String).flatMap(URL.init(string:)), supports(url),
-                  read(drop, kAXEnabledAttribute) as? Bool != false,
-                  let destination = document(drop), CFEqual(page, destination) else { return nil }
+            guard let page = document(start) else { return nil }
+            if !CFEqual(start, drop) {
+                guard let destination = document(drop), CFEqual(page, destination) else { return nil }
+            }
+            if read(page, kAXRoleAttribute) as? String == "AXCanvas" {
+                return Self(page: page, drop: drop, url: nil)
+            }
+            guard let raw = read(page, "AXURL"),
+                  let url = (raw as? URL) ?? (raw as? String).flatMap(URL.init(string:)), supports(url) else { return nil }
             return Self(page: page, drop: drop, url: url)
         }
     }
@@ -1365,6 +1596,7 @@ import QuartzCore
         var insertionPoint: Int?
         var windowOrigin: CGPoint?
         var defaultBrowser = false
+        var registeredBrowser = false
         var viewportBounds: CGRect?
         var finderFolder: URL?
         var navigationRow = false
@@ -1377,7 +1609,7 @@ import QuartzCore
             return blender && ["3d viewport", "3d view", "viewport"].contains(title)
         }
         var browser: Bool {
-            defaultBrowser || ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
+            defaultBrowser || registeredBrowser || ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac",
              "org.mozilla.firefox", "com.brave.Browser"].contains(app)
         }
         var gameOrigin: Bool {
@@ -1439,6 +1671,29 @@ import QuartzCore
                  "checkout", "approve", "authorize", "confirm", "cancel", "unsubscribe", "install", "download",
                  "upload", "publish", "share", "reset", "password", "token", "connect", "invite", "accept",
                  "transfer", "purchase", "subscribe", "enable", "disable", "save"].contains(where: combined.contains)
+    }
+
+    // Live Hands-free can navigate a focused control in an unfamiliar app
+    // without first asking the model for another frame. Editing, submission
+    // and system shortcuts continue through their existing checks.
+    private static func navigationKey(_ command: Command, on control: Control) -> Bool {
+        guard case .key(let key) = command.input, control.subrole != "AXSecureTextField",
+              ["AXList","AXOutline","AXTable","AXGrid","AXTextArea","AXTextField","AXCanvas"].contains(control.role)
+        else { return false }
+        if command.flags == .maskCommand { return key == codes["f"] }
+        guard command.flags.isEmpty || command.flags == .maskShift else { return false }
+        return ["tab","left","right","up","down","pageup","pagedown","home","end"].contains { codes[$0] == key }
+    }
+
+    private static func tabControl(_ control: Control, command: Command) -> Control? {
+        guard case .key(let key) = command.input, browserTab(key, command.flags),
+              control.browser, permits(command, on: control),
+              !control.subrole.contains("Dialog"),
+              !["AXSheet", "AXDialog", "AXMenu", "AXMenuItem", "AXSecureTextField"].contains(control.role)
+        else { return nil }
+        // Loading a page can change its title while the same field has focus.
+        return Control(app: control.app, role: control.role, subrole: control.subrole,
+                       title: "", defaultBrowser: control.defaultBrowser, registeredBrowser: control.registeredBrowser)
     }
 
     private static func permits(_ command: Command, on control: Control) -> Bool {
@@ -1564,6 +1819,27 @@ import QuartzCore
         return url.standardizedFileURL
     }
 
+    // Some AX descendants expose only AXParent. Never override an explicit
+    // different window, and never walk across a sheet or protected content.
+    private static func belongsToWindow(_ element: AXUIElement, _ window: AXUIElement,
+                                        read: (AXUIElement, String) -> CFTypeRef?,
+                                        child: (AXUIElement, String) -> AXUIElement?) -> Bool {
+        if CFEqual(element, window) { return true }
+        if let direct = child(element, kAXWindowAttribute) { return CFEqual(direct, window) }
+        var node = element
+        for _ in 0..<32 {
+            guard let parent = child(node, kAXParentAttribute) else { break }
+            if CFEqual(parent, window) { return true }
+            guard let role = read(parent, kAXRoleAttribute) as? String,
+                  !["AXWindow", "AXSheet", "AXDialog", "AXMenu", "AXApplication"].contains(role),
+                  read(parent, "AXProtectedContent") as? Bool != true else { break }
+            let subrole = read(parent, kAXSubroleAttribute) as? String ?? ""
+            guard subrole != "AXSecureTextField", !subrole.contains("Dialog") else { break }
+            node = parent
+        }
+        return false
+    }
+
     private static func resolve(_ command: Command, frame: Frame, liveVideo: Bool = false,
                                 blocked: ((ArrowBlock) -> Void)? = nil) -> Target? {
         let pid = frame.desktop.front
@@ -1631,7 +1907,7 @@ import QuartzCore
         guard AXUIElementGetPid(element, &owner) == .success, owner == pid,
               let role = read(element, kAXRoleAttribute) as? String,
               read(element, kAXEnabledAttribute) as? Bool != false,
-              CFEqual(element, window) || child(element, kAXWindowAttribute).map({ CFEqual($0, window) }) == true
+              belongsToWindow(element, window, read: read, child: child)
         else { return nil }
         var subrole = ""
         for name in [kAXSubroleAttribute, "AXProtectedContent"] {
@@ -1674,22 +1950,54 @@ import QuartzCore
         }
         // Apply the same native toolbar and web-content boundaries to the
         // registered default browser, including browsers outside the known list.
-        if !info.browser,
-           let bundle = app.bundleURL, let handler = NSWorkspace.shared.urlForApplication(
-              toOpen: URL(string: "https://example.invalid")!) {
-            info.defaultBrowser = bundle.standardizedFileURL == handler.standardizedFileURL
+        if !info.browser, let bundle = app.bundleURL {
+            let url = URL(string: "https://example.invalid")!
+            let workspace = NSWorkspace.shared
+            info.defaultBrowser = bundle.standardizedFileURL == workspace.urlForApplication(toOpen: url)?.standardizedFileURL
+            if !info.browser, case .key(let key) = command.input, browserTab(key, command.flags),
+               workspace.urlsForApplications(toOpen: url).contains(where: { $0.standardizedFileURL == bundle.standardizedFileURL }),
+               workspace.urlsForApplications(toOpen: URL(string: "http://example.invalid")!).contains(where: {
+                   $0.standardizedFileURL == bundle.standardizedFileURL
+               }) {
+                info.registeredBrowser = true
+            }
+        }
+        // A tab chord is delivered to the active browser, never to an AX
+        // button. Chromium can omit the AXParent chain of a sidebar or a
+        // focused web child. Its PID and AXWindow were checked above. Keep
+        // the actual focus identity for revalidation just before key-down.
+        if case .key(let key) = command.input, browserTab(key, command.flags) {
+            guard let bound = tabControl(info, command: command) else { return nil }
+            return Target(window: window, element: element, info: bound, label: command.label, canPress: false)
+        }
+        if liveVideo, !info.browser, !info.settings, id != "com.apple.Spotlight",
+           navigationKey(command, on: info) {
+            return Target(window: window, element: element, info: info, label: command.label,
+                          canPress: false, videoNavigation: true)
+        }
+        if liveVideo, command.flags.isEmpty {
+            // A click, scroll or drag on passive content needs no second model
+            // turn. Links, buttons, forms and dialogs retain their own checks.
+            let endpoint: AXUIElement?
+            switch command.input {
+            case .drag:
+                var drop: AXUIElement?
+                if let end = DocumentTarget.destination(command),
+                   AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(end.x),
+                                                     Float(end.y), &drop) == .success, let drop,
+                   AXUIElementGetPid(drop, &owner) == .success, owner == pid {
+                    endpoint = drop
+                } else { endpoint = nil }
+            case .click(_, 1), .scroll: endpoint = element
+            default: endpoint = nil
+            }
+            if let endpoint, let doc = DocumentTarget.bind(element, endpoint, window: window, read: read, child: child),
+               doc.url != nil || !info.browser {
+                return Target(window: window, element: element, info: info, label: command.label,
+                              canPress: false, document: doc)
+            }
         }
         if info.browser {
-            if liveVideo, let end = BoardTarget.destination(command) {
-                var drop: AXUIElement?
-                if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(end.x),
-                                                     Float(end.y), &drop) == .success, let drop,
-                   AXUIElementGetPid(drop, &owner) == .success, owner == pid,
-                   let board = BoardTarget.bind(element, drop, window: window, read: read, child: child) {
-                    return Target(window: window, element: element, info: info, label: command.label,
-                                  canPress: false, board: board)
-                }
-            }
             // A web page can imitate a native toolbar button or search field.
             var node = element
             var inDialog = false
@@ -1712,7 +2020,7 @@ import QuartzCore
                             if info.gameOrigin { blocked?(inDialog ? .dialog : .control) }
                             return nil
                         }
-                    case .key(let key) where command.flags == .maskCommand || browserTab(key, command.flags): break
+                    case .key where command.flags == .maskCommand: break
                     case .click(.left, 1) where liveVideo && !inDialog && role == "AXButton" && info.source == nil:
                         let url = read(node, "AXURL")
                         info.source = (url as? URL) ?? (url as? String).flatMap(URL.init(string:))
@@ -1787,6 +2095,14 @@ import QuartzCore
             }
             return result
         }
+        for chord in [["command", "option", "esc"], ["Alt+Cmd+Escape"], ["shift", "⌘", "⌥", "escape"]] {
+            precondition((try? events(key(chord))) == nil)
+        }
+        let hover: [String: Any] = ["type":"hover", "x":0, "y":0]
+        precondition((try? events(hover, held: .maskControl)) == nil)
+        precondition((try? events(hover, secure: true)) == nil)
+        precondition((try? parse([hover, key(["enter"])], frame: frame)) == nil)
+        precondition((try? events(["type":"hover", "x":0, "y":0, "button":"left"])) == nil)
         let cases: [([String], Int64, CGEventFlags, Route)] = [
             (["cmd","K"], 40, .maskCommand, app),
             (["⌘K"], 40, .maskCommand, app),
@@ -1853,6 +2169,12 @@ import QuartzCore
     static func selfTest() throws {
         let mock = Desktop(display: 1, bounds: CGRect(x: 0, y: 0, width: 2880, height: 1800),
                            pixelsWide: 5760, pixelsHigh: 3600, front: 123)
+        for distance in [CGFloat(0), 1400, 6000] {
+            guard PointerSpeed.fast.approachTime(distance: distance, directDrag: false) <= 0.075,
+                  PointerSpeed.normal.approachTime(distance: distance, directDrag: false) <= 0.165,
+                  PointerSpeed.slow.approachTime(distance: distance, directDrag: false) > 0.2
+            else { throw Failure("Pointer motion budget exceeded.") }
+        }
         for x in [mock.bounds.minX, mock.bounds.maxX] {
             for y in [mock.bounds.minY, mock.bounds.maxY] {
                 let transform = Pointer.orientation(at: CGPoint(x: x, y: y), in: mock.bounds)
@@ -1982,6 +2304,13 @@ import QuartzCore
               activity.waiting(at: now.advanced(by: .seconds(3)), buttons: 1),
               !activity.waiting(at: now.advanced(by: .seconds(3)), buttons: 0)
         else { throw Failure("Manual takeover timing failed.") }
+        var motion = Activity()
+        motion.record(source: 0, motionOnly: true, now: now)
+        guard motion.waiting(at: now + .milliseconds(430), buttons: 0),
+              !motion.waiting(at: now + .milliseconds(460), buttons: 0) else { throw Failure("Motion hold failed.") }
+        motion.record(source: 0, now: now)
+        motion.record(source: 0, motionOnly: true, now: now + .milliseconds(100))
+        guard motion.waiting(at: now + .seconds(1), buttons: 0) else { throw Failure("Motion shortened click hold.") }
         var stale = frame
         stale.revision = 42
         do {

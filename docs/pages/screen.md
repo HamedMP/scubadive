@@ -14,9 +14,9 @@ Zooming and panning affect only the phone view. The viewer sends no clicks or ke
 
 ## Check which display Live shares
 
-The [public Mac alpha.6 download](/docs/installation) asks you to enable screen sharing for Live. In **Mac preview build 19**, **Share primary screen and allow actions** is on by default for calls started on the Mac. Turn it off before starting a voice-only call. The app remembers your choice. Sharing with the paired viewer is a separate setting.
+In **Mac alpha.7**, **Share primary screen and allow actions** is on by default for calls started on the Mac. Turn it off before starting a voice-only call. The app remembers your choice. Sharing with the paired viewer is a separate setting.
 
-In build 19 the controls follow your pointer onto an external display. The capture stays on the primary display. Check which windows and notifications are visible there before starting. [Local History](/docs/privacy#local-history-in-mac-preview-build-19) can record which apps were in front during screen-enabled calls.
+In build 19 the controls follow your pointer onto an external display. The capture stays on the primary display. Check which windows and notifications are visible there before starting. [Local History](/docs/privacy#local-history) can record which apps were in front during screen-enabled calls.
 
 ## Review a Live desktop action
 
@@ -42,7 +42,7 @@ Live checks the foreground app and display, but mistakes can still change docume
 
 To take over, click, drag, scroll or type in another app. In Hands-free, moving the mouse alone also pauses desktop input. After about 1.4 seconds of quiet, Live gets a fresh screenshot before continuing an interrupted action. To end the call, press your enabled start shortcut again or use **Control + Option + Escape**.
 
-In Mac preview build 51, a dark pointer glides between targets with a short action label and fades after a second of inactivity. It can point independently. Supported controls use macOS Accessibility directly. Other clicks and drags can move the system pointer and change focus.
+In Mac build 77, Scubadive draws its own pointer. Supported controls use macOS Accessibility directly. Other pointer events go to the active app’s window. Your Mac pointer stays in place. Focus is shared, so clicks can still change which field receives keyboard input. Some apps, games and system edges require a physical pointer and may ignore these events.
 
 ## Try a screen annotation
 

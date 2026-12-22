@@ -6,6 +6,7 @@ if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
     echo "Run the Live eval in a logged-in Apple silicon Mac session." >&2
     exit 2
 fi
+bash tests/live-latency.sh
 mkdir -p target
 work=$(mktemp -d "$PWD/target/live-eval.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT

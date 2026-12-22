@@ -5,6 +5,20 @@ extension LiveDesktop {
         let pointer = Pointer.make()
         defer { pointer.close() }
         precondition(pointer.ignoresMouseEvents && !pointer.canBecomeKey && !pointer.canBecomeMain)
+        pointer.setFrameOrigin(NSPoint(x: -100000, y: -100000))
+        pointer.orderFrontRegardless()
+        precondition(pointer.isVisible)
+        do {
+            try pointer.withoutOverlay {
+                precondition(!pointer.isVisible)
+                throw TargetChanged(reason: "test")
+            }
+        } catch is TargetChanged {}
+        precondition(pointer.isVisible)
+        pointer.orderOut(nil)
+        pointer.withoutOverlay { precondition(!pointer.isVisible) }
+        precondition(!pointer.isVisible)
+        print("PASS cursor panel excluded during target validation and restored after rejection")
         let bounds = CGRect(x: 0, y: 0, width: 300, height: 120)
         let start = CGPoint(x: 10, y: 25), end = CGPoint(x: 200, y: 95)
         var previous = start
